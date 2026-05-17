@@ -93,6 +93,10 @@ func (s *Service) UpgradePackages(ctx context.Context, packages []update.Package
 	eventCB(update.NewProgressEvent("apt upgrade", aptUpgradeProgress))
 	err := runAptUpgradeCommand(ctx, names, func(line string) { eventCB(update.NewDataEvent(update.UpgradeLineEvent, line)) })
 	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			eventCB(update.NewCancelEvent("Run upgrade operation canceled"))
+			return nil
+		}
 		return err
 	}
 
@@ -100,6 +104,10 @@ func (s *Service) UpgradePackages(ctx context.Context, packages []update.Package
 	eventCB(update.NewProgressEvent("apt cache cleanup", aptCacheCleanProgress))
 	err = runAptCleanCommand(ctx, func(line string) { eventCB(update.NewDataEvent(update.UpgradeLineEvent, line)) })
 	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			eventCB(update.NewCancelEvent("Run apt clean operation canceled"))
+			return nil
+		}
 		return err
 	}
 	eventCB(update.NewProgressEvent("docker images download", imagesDownloadProgress))
@@ -122,6 +130,10 @@ func (s *Service) UpgradePackages(ctx context.Context, packages []update.Package
 	for result, err := range runSystemInit(ctx) {
 		if err != nil {
 			// In case of errors, including "out of disk space" erros, do a cleanup and then retry once.
+			if errors.Is(ctx.Err(), context.Canceled) {
+				eventCB(update.NewCancelEvent("Run system init operation canceled"))
+				return nil
+			}
 
 			eventCB(update.NewDataEvent(update.UpgradeLineEvent, "Stop and destroy docker containers and images, to free up space ..."))
 			streamCleanup := cleanupDockerContainers(ctx)
@@ -137,6 +149,10 @@ func (s *Service) UpgradePackages(ctx context.Context, packages []update.Package
 			eventCB(update.NewDataEvent(update.UpgradeLineEvent, "Pulling the latest docker images (again) ..."))
 			for result, err := range runSystemInit(ctx) {
 				if err != nil {
+					if errors.Is(ctx.Err(), context.Canceled) {
+						eventCB(update.NewCancelEvent("Run system init operation canceled"))
+						return nil
+					}
 					return fmt.Errorf("error pulling docker images: %w", err)
 				}
 				handleInitResult(result)

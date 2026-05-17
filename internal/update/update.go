@@ -60,8 +60,10 @@ type Manager struct {
 	// Overridden by the tests to avoid real network I/O.
 	connected func() bool
 
-	mu   sync.RWMutex
-	subs map[chan Event]struct{}
+	mu                   sync.RWMutex
+	subs                 map[chan Event]struct{}
+	currentUpgradeCancel atomic.Pointer[context.CancelFunc]
+	currentCheckCancel   atomic.Pointer[context.CancelFunc]
 }
 
 func NewManager(debUpdateService ServiceUpdater, arduinoPlatformUpdateService ServiceUpdater) *Manager {
@@ -91,6 +93,10 @@ func (m *Manager) ListUpgradablePackages(ctx context.Context, matcher func(Upgra
 	if !m.connected() {
 		return nil, ErrNoInternetConnection
 	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	m.currentCheckCancel.Store(&cancel)
+	defer m.currentCheckCancel.Store(nil)
 
 	// Get the list of upgradable packages from two sources (deb and platform) in parallel.
 	g, ctx := errgroup.WithContext(ctx)
@@ -147,6 +153,12 @@ func (m *Manager) UpgradePackages(ctx context.Context, pkgs []UpgradablePackage)
 	go func() {
 		defer m.lock.Unlock()
 		defer m.isUpgrading.Store(false)
+
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+
+		m.currentUpgradeCancel.Store(&cancel)
+		defer m.currentUpgradeCancel.Store(nil)
 
 		const arduinoWeight float32 = 20.0
 		const aptWeight float32 = 80.0
@@ -206,6 +218,28 @@ func (m *Manager) UpgradePackages(ctx context.Context, pkgs []UpgradablePackage)
 		}
 	}()
 	return nil
+}
+
+func (m *Manager) StopUpgrade() bool {
+	stoppedUpgrade := m.stopUpgrade()
+	stoppedCheck := m.stopCheck()
+	return stoppedUpgrade || stoppedCheck
+}
+
+func (m *Manager) stopUpgrade() bool {
+	if cancelFuncPtr := m.currentUpgradeCancel.Swap(nil); cancelFuncPtr != nil {
+		(*cancelFuncPtr)()
+		return true
+	}
+	return false
+}
+
+func (m *Manager) stopCheck() bool {
+	if cancelFuncPtr := m.currentCheckCancel.Swap(nil); cancelFuncPtr != nil {
+		(*cancelFuncPtr)()
+		return true
+	}
+	return false
 }
 
 // Subscribe creates a new channel for receiving APT events.

@@ -17,6 +17,7 @@ const (
 	ProgressEvent
 	DoneEvent
 	ErrorEvent
+	CancelEvent
 )
 
 // Event represents a single event in the upgrade process.
@@ -48,6 +49,8 @@ func (t EventType) String() string {
 		return "progress"
 	case ErrorEvent:
 		return "error"
+	case CancelEvent:
+		return "cancel"
 	default:
 		panic("unreachable")
 	}
@@ -74,6 +77,13 @@ func NewErrorEvent(err error) Event {
 	return Event{
 		Type: ErrorEvent,
 		err:  err,
+	}
+}
+
+func NewCancelEvent(str string) Event {
+	return Event{
+		Type: CancelEvent,
+		data: str,
 	}
 }
 
