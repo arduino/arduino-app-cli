@@ -18,7 +18,7 @@ import (
 	"github.com/arduino/arduino-app-cli/cmd/arduino-app-cli/completion"
 	"github.com/arduino/arduino-app-cli/cmd/arduino-app-cli/internal/servicelocator"
 	"github.com/arduino/arduino-app-cli/cmd/feedback"
-	"github.com/arduino/arduino-app-cli/internal/appbook"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app/generator"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricks"
@@ -55,7 +55,7 @@ The brick is generated in the bricks folder of the app. Add it to the app with
 		},
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			if len(args) == 0 {
-				return completion.ApplicationNamesWithFilterFunc(cfg, func(a appbook.AppInfo) bool { return !a.Example && !a.Release })(cmd, args, toComplete)
+				return completion.ApplicationNamesWithFilterFunc(cfg, func(a orchestrator.AppInfo) bool { return !a.Example && !a.Release })(cmd, args, toComplete)
 			}
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		},
@@ -126,7 +126,7 @@ index. A brick of the bricks index can be pinned to a version.`,
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			switch len(args) {
 			case 0:
-				return completion.ApplicationNamesWithFilterFunc(cfg, func(a appbook.AppInfo) bool { return !a.Example && !a.Release })(cmd, args, toComplete)
+				return completion.ApplicationNamesWithFilterFunc(cfg, func(a orchestrator.AppInfo) bool { return !a.Example && !a.Release })(cmd, args, toComplete)
 			case 1:
 				return completion.AppBrickIDs(args[0], toComplete)
 			}
@@ -201,7 +201,7 @@ where it is, so the app can take it back.`,
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			switch len(args) {
 			case 0:
-				return completion.ApplicationNamesWithFilterFunc(cfg, func(a appbook.AppInfo) bool { return !a.Example && !a.Release })(cmd, args, toComplete)
+				return completion.ApplicationNamesWithFilterFunc(cfg, func(a orchestrator.AppInfo) bool { return !a.Example && !a.Release })(cmd, args, toComplete)
 			case 1:
 				return completion.AppListedBrickIDs(args[0])
 			}
@@ -265,7 +265,7 @@ On an App Release, only secret variables can be changed.`,
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			switch len(args) {
 			case 0:
-				return completion.ApplicationNamesWithFilterFunc(cfg, func(a appbook.AppInfo) bool { return !a.Example })(cmd, args, toComplete)
+				return completion.ApplicationNamesWithFilterFunc(cfg, func(a orchestrator.AppInfo) bool { return !a.Example })(cmd, args, toComplete)
 			case 1:
 				// Only a brick the app lists can be configured.
 				return completion.AppListedBrickIDs(args[0])

@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/arduino/arduino-app-cli/internal/appbook"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator"
 	appmodel "github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
@@ -35,7 +34,7 @@ func TestNewAppDetailsResult(t *testing.T) {
 			{Name: "HIDDEN", Hidden: true},
 		},
 	}}}
-	result := newAppDetailsResult(appbook.AppDetailedInfo{
+	result := newAppDetailsResult(orchestrator.AppDetailedInfo{
 		Name:        "Weather",
 		Path:        "/apps/weather",
 		Description: "Weather station",
@@ -90,7 +89,7 @@ func TestNewAppDetailsResultThirdPartyBricks(t *testing.T) {
 		}},
 	}
 	bricksIndex := &bricksindex.BricksIndex{BuiltInBricks: []bricksindex.Brick{{ID: "arduino:cloud", Name: "Cloud"}}}
-	result := newAppDetailsResult(appbook.AppDetailedInfo{Name: "Weather", Status: orchestrator.StatusStopped}, arduinoApp, bricksIndex)
+	result := newAppDetailsResult(orchestrator.AppDetailedInfo{Name: "Weather", Status: orchestrator.StatusStopped}, arduinoApp, bricksIndex)
 
 	require.Equal(t, []appDetailsBrick{
 		{ID: "acme:weather", Status: "not_found", Version: "1.2.0"},  // the remote index is not checked

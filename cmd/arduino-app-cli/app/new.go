@@ -15,7 +15,7 @@ import (
 	"github.com/arduino/arduino-app-cli/cmd/arduino-app-cli/completion"
 	"github.com/arduino/arduino-app-cli/cmd/arduino-app-cli/internal/servicelocator"
 	"github.com/arduino/arduino-app-cli/cmd/feedback"
-	"github.com/arduino/arduino-app-cli/internal/appbook"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricks"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
@@ -73,7 +73,7 @@ func createHandler(
 			return nil
 		}
 
-		resp, err := appbook.CloneApp(appbook.CloneAppRequest{
+		resp, err := orchestrator.CloneApp(orchestrator.CloneAppRequest{
 			Name:   &name,
 			FromID: id,
 		}, servicelocator.GetAppIDProvider(), cfg)
@@ -100,7 +100,7 @@ func createHandler(
 			appBricks = append(appBricks, brick)
 		}
 
-		resp, err := appbook.CreateApp(appbook.CreateAppRequest{
+		resp, err := orchestrator.CreateApp(orchestrator.CreateAppRequest{
 			Name:        name,
 			Icon:        icon,
 			Description: description,
