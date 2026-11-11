@@ -6,6 +6,7 @@
 package bricks
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,7 +30,7 @@ var unoQPlatform = platform.Platform{BoardName: "unoq"}
 func TestBrickCreate(t *testing.T) {
 	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 	require.Nil(t, err)
-	brickService := NewService(nil, bricksIndex, nil)
+	brickService := NewService(NoModelLookup, bricksIndex, nil)
 
 	t.Run("fails if brick id is not valid", func(t *testing.T) {
 		err = brickService.BrickCreate(t.Context(), BrickCreateUpdateRequest{ID: "not-existing-id"}, mustEdit(t, paths.New("testdata/dummy-app")))
@@ -99,7 +100,7 @@ func TestBrickCreate(t *testing.T) {
 		require.Nil(t, err)
 		bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 		require.Nil(t, err)
-		brickService := NewService(nil, bricksIndex, nil)
+		brickService := NewService(NoModelLookup, bricksIndex, nil)
 
 		deviceID := "this-is-a-device-id"
 		secret := "this-is-a-secret"
@@ -136,7 +137,7 @@ func TestBrickCreateThirdParty(t *testing.T) {
 
 	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 	require.NoError(t, err)
-	brickService := NewService(nil, bricksIndex.WithInstalledBricks(bricksDir), nil)
+	brickService := NewService(NoModelLookup, bricksIndex.WithInstalledBricks(bricksDir), nil)
 
 	newApp := func(t *testing.T) *paths.Path {
 		appDir := paths.New(t.TempDir(), "app")
@@ -237,7 +238,7 @@ func TestBrickCreateThirdParty(t *testing.T) {
 func TestUpdateBrick(t *testing.T) {
 	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 	require.Nil(t, err)
-	brickService := NewService(nil, bricksIndex, nil)
+	brickService := NewService(NoModelLookup, bricksIndex, nil)
 
 	t.Run("fails if brick id does not exist into brick index", func(t *testing.T) {
 		err = brickService.BrickUpdate(t.Context(), BrickCreateUpdateRequest{ID: "not-existing-id"}, f.Must(app.Load(paths.New("testdata/dummy-app"))))
@@ -302,7 +303,7 @@ func TestUpdateBrick(t *testing.T) {
 		require.Nil(t, paths.New("testdata/dummy-app").CopyDirTo(tempDummyApp))
 		bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 		require.Nil(t, err)
-		brickService := NewService(nil, bricksIndex, nil)
+		brickService := NewService(NoModelLookup, bricksIndex, nil)
 
 		deviceID := "updated-device-id"
 		secret := "updated-secret"
@@ -331,7 +332,7 @@ func TestUpdateBrick(t *testing.T) {
 		require.Nil(t, paths.New("testdata/dummy-app-for-update").CopyDirTo(tempDummyApp))
 		bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 		require.Nil(t, err)
-		brickService := NewService(nil, bricksIndex, nil)
+		brickService := NewService(NoModelLookup, bricksIndex, nil)
 
 		secret := "updated-the-secret"
 		req := BrickCreateUpdateRequest{
@@ -361,7 +362,7 @@ func TestUpdateBrick(t *testing.T) {
 		require.NoError(t, err)
 		modelsIndex, err := modelsindex.Load(unoQPlatform, paths.New("testdata"), paths.New("not_exixsting_path"), paths.New("not_exixsting_path"), nil, config.Configuration{})
 		require.NoError(t, err)
-		brickService := NewService(modelsIndex, bricksIndex, nil)
+		brickService := NewService(modelsOf(modelsIndex), bricksIndex, nil)
 
 		modelPath := "/home/arduino/.arduino-bricks/ei-model-123-1/model.eim"
 		modelId := "ei-model-123-1"
@@ -397,7 +398,7 @@ func TestUpdateBrick(t *testing.T) {
 		require.NoError(t, err)
 		modelsIndex, err := modelsindex.Load(unoQPlatform, paths.New("testdata"), paths.New("not_exixsting_path"), paths.New("not_exixsting_path"), nil, config.Configuration{})
 		require.NoError(t, err)
-		brickService := NewService(modelsIndex, bricksIndex, nil)
+		brickService := NewService(modelsOf(modelsIndex), bricksIndex, nil)
 
 		modelID := "ei-model-123-1"
 		req := BrickCreateUpdateRequest{
@@ -593,7 +594,7 @@ bricks:
 
 	svc := &Service{
 		bricksIndex: bIndex,
-		modelsIndex: mIndex,
+		models:      modelsOf(mIndex),
 	}
 	idProvider := appid.NewAppProvider(cfg, unoQPlatform)
 
@@ -780,7 +781,7 @@ bricks:
 
 	svc := &Service{
 		bricksIndex: bIndex,
-		modelsIndex: mIndex,
+		models:      modelsOf(mIndex),
 	}
 
 	tests := []struct {
@@ -1200,7 +1201,7 @@ func TestAppBrickInstancesList(t *testing.T) {
 			require.NoError(t, err)
 			svc := &Service{
 				bricksIndex: bIndex,
-				modelsIndex: modelsIdx,
+				models:      modelsOf(modelsIdx),
 			}
 			result := svc.AppBrickInstancesList(tt.app)
 			if tt.validate != nil {
@@ -1226,7 +1227,7 @@ func TestAppBrickInstancesOfARelease(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
 	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 	require.NoError(t, err)
-	svc := NewService(&modelsindex.ModelsIndex{}, bricksIndex.WithInstalledBricks(bricksDir), nil)
+	svc := NewService(NoModelLookup, bricksIndex.WithInstalledBricks(bricksDir), nil)
 
 	// Before the prepare the brick is not installed, but the release knows it: it can be configured.
 	list := svc.AppBrickInstancesList(&a).BrickInstances
@@ -1272,7 +1273,7 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 	remoteIndex := &bricksindex.RemoteIndex{Bricks: []bricksindex.RemoteBrick{
 		{ID: "acme:audio", Namespace: "acme", Author: "ACME Audio", Name: "Audio", Description: "Plays audio", RepoURL: "https://github.com/acme/audio", License: "MPL-2.0"},
 	}}
-	svc := NewService(&modelsindex.ModelsIndex{}, bricksIndex.WithInstalledBricks(bricksDir), remoteIndex)
+	svc := NewService(NoModelLookup, bricksIndex.WithInstalledBricks(bricksDir), remoteIndex)
 
 	a := &app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{
 		{ID: "acme:weather", Version: "1.0.0"},
@@ -1410,7 +1411,7 @@ func TestLocalBrickRename(t *testing.T) {
 
 	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 	require.NoError(t, err)
-	svc := NewService(nil, bricksIndex, nil)
+	svc := NewService(NoModelLookup, bricksIndex, nil)
 
 	t.Run("fails when old and new id are the same", func(t *testing.T) {
 		a := setup(t)
@@ -1503,7 +1504,7 @@ func mustEdit(t *testing.T, appPath *paths.Path) app.Editable {
 func TestAppBrickInstancesLocalSource(t *testing.T) {
 	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 	require.NoError(t, err)
-	svc := NewService(&modelsindex.ModelsIndex{}, bricksIndex, &bricksindex.RemoteIndex{})
+	svc := NewService(NoModelLookup, bricksIndex, &bricksindex.RemoteIndex{})
 	a, err := app.Load(paths.New("testdata/dummy-app-with-local-brick"))
 	require.NoError(t, err)
 
@@ -1513,4 +1514,23 @@ func TestAppBrickInstancesLocalSource(t *testing.T) {
 	res, err := svc.AppBrickInstanceDetails(t.Context(), &a, "my-local-brick")
 	require.NoError(t, err)
 	require.Equal(t, bricksindex.Local, res.Source)
+}
+
+// modelsOf reads the models of a brick from the models index, as the service locator does.
+func modelsOf(idx *modelsindex.ModelsIndex) ModelLookup {
+	return ModelLookup{
+		ForBrick: func(ctx context.Context, brickID string) ([]AIModel, error) {
+			matches, err := idx.NewLookup().ByBrick(ctx, brickID)
+			return f.Map(matches, func(m modelsindex.AIModelLite) AIModel {
+				return AIModel{ID: m.ID, Name: m.Name, Description: m.Description}
+			}), err
+		},
+		ModelForBrick: func(ctx context.Context, modelID, brickID string) (string, bool, error) {
+			model, err := idx.NewLookup().ModelForBrick(ctx, modelID, brickID)
+			if err != nil || model == nil {
+				return "", false, err
+			}
+			return model.ID, true, nil
+		},
+	}
 }
