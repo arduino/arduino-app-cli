@@ -118,7 +118,7 @@ func StartApp(
 		return err
 	}
 
-	modelsIndex = appToStart.Models(modelsIndex, docker, cfg, platform)
+	modelsIndex = appModels(&appToStart, modelsIndex, docker, cfg, platform)
 
 	if prepare && !appToStart.IsRelease() {
 		if err := prepareModels(ctx, docker, appToStart.Descriptor.Bricks, bricksIndex, modelsIndex, platform, cb); err != nil {
@@ -1116,7 +1116,7 @@ func restartInPlace(
 	if err := ensureBricks(ctx, docker, cfg, servicesIndex, platform, appToStart, bricksIndex, true, cb); err != nil {
 		return err
 	}
-	modelsIndex = appToStart.Models(modelsIndex, docker, cfg, platform)
+	modelsIndex = appModels(&appToStart, modelsIndex, docker, cfg, platform)
 	if err := prepareModels(ctx, docker, appToStart.Descriptor.Bricks, bricksIndex, modelsIndex, platform, cb); err != nil {
 		return err
 	}
