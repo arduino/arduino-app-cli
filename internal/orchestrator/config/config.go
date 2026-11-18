@@ -54,14 +54,16 @@ type RequiredRuntime struct {
 	Group string
 }
 
-// New is the configuration of the app CRUD only: its directories.
+// New is the configuration of the app CRUD only: its directories, and the bricks index published by Arduino.
 func New(appsDir, dataDir, assetDir *paths.Path) Configuration {
+	bricksIndexURL, _ := url.Parse(defaultBricksIndexURL) // a constant, always valid
 	return Configuration{
 		appsDir:       appsDir,
 		dataDir:       dataDir,
 		releasesDir:   dataDir.Join("releases"),
 		assetDir:      assetDir,
 		RunnerVersion: RunnerVersion,
+		BricksIndex:   bricksindex.NewSignedIndexResource(bricksIndexURL),
 	}
 }
 
