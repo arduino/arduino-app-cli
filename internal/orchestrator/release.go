@@ -102,7 +102,7 @@ func BuildRelease(
 	if err := checkReleaseBricks(appToBuild, bricksIndex); err != nil {
 		return BuildReleaseResult{}, nil, err
 	}
-	if err := checkBricks(ctx, appToBuild.Descriptor.Bricks, bricksIndex, modelsIndex, false); err != nil {
+	if err := checkBricks(ctx, appToBuild.Descriptor.Bricks, bricksIndex, modelsIndex); err != nil {
 		return BuildReleaseResult{}, nil, err
 	}
 
