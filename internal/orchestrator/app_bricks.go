@@ -128,7 +128,7 @@ func loadOrUpdateRemoteIndex(ctx context.Context, downloadConfig downloader.Conf
 	dir := cfg.BricksIndexDir()
 	update := func() (*bricksindex.RemoteIndex, error) {
 		cb(StreamMessage{data: "updating the bricks index"})
-		return bricksindex.UpdateRemoteIndex(ctx, downloadConfig, cfg.BricksIndexURL, dir)
+		return bricksindex.UpdateRemoteIndex(ctx, downloadConfig, cfg.BricksIndex, dir)
 	}
 
 	index, err := bricksindex.LoadRemoteIndex(dir)
