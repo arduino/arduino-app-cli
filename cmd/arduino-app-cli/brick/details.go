@@ -28,7 +28,7 @@ func newBricksDetailsCmd(cfg config.Configuration) *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			bricksDetailsHandler(cmd.Context(), args[0], cfg)
 		},
-		ValidArgsFunction: completion.BrickIDs(),
+		ValidArgsFunction: completion.BrickIDsWithFilterFunc(func(bricks.BrickListItem) bool { return true }),
 	}
 }
 

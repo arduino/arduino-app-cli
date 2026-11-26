@@ -113,8 +113,9 @@ func ModelIDsWithFilterFunc(filter func(model modelsindex.AIModel) bool) cobra.C
 	}
 }
 
+// BrickIDs completes the ids of the installed bricks.
 func BrickIDs() cobra.CompletionFunc {
-	return BrickIDsWithFilterFunc(func(_ bricks.BrickListItem) bool { return true })
+	return BrickIDsWithFilterFunc(func(b bricks.BrickListItem) bool { return b.Status == "installed" })
 }
 
 func BrickIDsWithFilterFunc(filter func(apps bricks.BrickListItem) bool) cobra.CompletionFunc {

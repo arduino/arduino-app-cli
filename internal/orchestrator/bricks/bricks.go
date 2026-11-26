@@ -65,12 +65,12 @@ func (s *Service) List(query string, platform platform.Platform) BrickListResult
 	brickIDs := make(map[string]bool, len(bricks))
 	for _, brick := range bricks {
 
-		isbuiltin := false
-		if brick.Version == "" {
-			isbuiltin = true
-		}
 		brickIDs[brick.ID] = true
 
+		isBuiltin := false
+		if brick.Version == "" {
+			isBuiltin = true
+		}
 		res.Bricks = append(res.Bricks, BrickListItem{
 			ID:           brick.ID,
 			Name:         brick.Name,
@@ -81,7 +81,7 @@ func (s *Service) List(query string, platform platform.Platform) BrickListResult
 			RequireModel: brick.RequireModel,
 			Version:      brick.Version,
 			Namespace:    brick.Namespace,
-			BuiltIn:      isbuiltin,
+			BuiltIn:      isBuiltin,
 		})
 	}
 
@@ -95,6 +95,7 @@ func (s *Service) List(query string, platform platform.Platform) BrickListResult
 			Author:      brick.Author,
 			Description: brick.Description,
 			Status:      "not-installed",
+			Version:     brick.Latest(platform).Version.String(), // Search returns only bricks with a latest release
 			Namespace:   brick.Namespace,
 		})
 	}

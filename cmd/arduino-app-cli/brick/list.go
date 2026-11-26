@@ -39,7 +39,7 @@ type brickListResult struct {
 func (r brickListResult) String() string {
 	t := table.NewWriter()
 	t.SetStyle(tablestyle.CustomCleanStyle)
-	t.AppendHeader(table.Row{"ID", "VERSION", "NAME", "AUTHOR"})
+	t.AppendHeader(table.Row{"ID", "VERSION", "NAME", "AUTHOR", "STATUS"})
 
 	for _, brick := range r.Bricks {
 		t.AppendRow(table.Row{
@@ -47,6 +47,7 @@ func (r brickListResult) String() string {
 			brick.Version,
 			brick.Name,
 			brick.Author,
+			brick.Status,
 		})
 	}
 	return t.Render()

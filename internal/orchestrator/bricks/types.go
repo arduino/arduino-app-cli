@@ -18,7 +18,7 @@ type BrickListItem struct {
 	Status       string `json:"status"`
 	RequireModel bool   `json:"require_model"`
 	BuiltIn      bool   `json:"built_in"`
-	// set only for the bricks installed from the remote bricks index.
+	// set only for the bricks of the remote bricks index: the installed version, or the latest for the board if not installed.
 	Version   string `json:"version,omitempty"`
 	Namespace string `json:"namespace,omitempty"`
 }
