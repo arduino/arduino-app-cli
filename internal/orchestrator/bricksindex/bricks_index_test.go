@@ -371,7 +371,7 @@ func TestLoadMissingBricksList(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, index)
 	assert.Empty(t, index.ListBricks())
-	assert.True(t, dir.Join(bricksListFileName).Exist())
+	assert.False(t, dir.Join(bricksListFileName).Exist())
 }
 
 func TestLoadBrickYamlBrickIndex(t *testing.T) {

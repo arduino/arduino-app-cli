@@ -245,13 +245,13 @@ func TestModelsIndex(t *testing.T) {
 		}, eimodel)
 	})
 
-	t.Run("it creates an empty models-list.yaml if it does not exist", func(t *testing.T) {
+	t.Run("it returns empty models-list.yaml if the model file does not exist", func(t *testing.T) {
 		dir := paths.New(t.TempDir()).Join("missing")
 		modelsIndex, err := Load(platform.GetPlatform(nil), dir, paths.New(t.TempDir()), nil, nil, config.Configuration{})
 		require.NoError(t, err)
 		require.NotNil(t, modelsIndex)
 		assert.Empty(t, modelsIndex.InternalModels)
-		assert.True(t, dir.Join(modelsListFileName).Exist())
+		assert.False(t, dir.Join(modelsListFileName).Exist())
 	})
 
 	t.Run("it gets models by a brick", func(t *testing.T) {
