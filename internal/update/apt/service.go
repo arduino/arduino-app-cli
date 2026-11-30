@@ -7,7 +7,6 @@ package apt
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -184,20 +183,24 @@ func runAptUpdateCommand(ctx context.Context) error {
 		return err
 	}
 
-	if err = runAptCommand(ctx, cmd, nil); err != nil {
-		return fmt.Errorf("running apt update command: %w", err)
+	if out, err := cmd.RunAndCaptureCombinedOutput(ctx); err != nil {
+		if isAptLockHeldErr(string(out), err) {
+			return update.NewLockHeldError(fmt.Errorf("%w: %s", err, string(out)))
+		}
+		return fmt.Errorf("%w: %s", err, string(out))
 	}
+
 	return nil
 }
 
-func isAptLockHeldErr(out []byte, err error) bool {
+func isAptLockHeldErr(out string, err error) bool {
 	exitErr, ok := errors.AsType[*exec.ExitError](err)
 	if !ok || exitErr.ExitCode() != 100 {
 		return false
 	}
 	// check "/lock"" as all files locked by apt are "*/lock*"
 	// just checking "lock" may result in a false positive for words like "block"
-	return bytes.Contains(out, []byte("/lock"))
+	return strings.Contains(out, "/lock")
 }
 
 // checkAptLockHeld probes whether the dpkg lock is held by another process
@@ -243,30 +246,21 @@ func runAptUpgradeCommand(ctx context.Context, names []string, onLine func(strin
 		return err
 	}
 
-	if err = runAptCommand(ctx, cmd, onLine); err != nil {
-		return fmt.Errorf("running apt upgrade command: %w", err)
-	}
-	return nil
-}
-
-func runAptCommand(ctx context.Context, cmd *paths.Process, onLine func(string)) error {
-	// TODO: buffering all output just to check the error might not be wise
-	//  maybe we can gather only the last line? not sure
-	out := &bytes.Buffer{}
-
-	var w io.Writer = out
-	if onLine != nil {
-		w = io.MultiWriter(w, orchestrator.NewCallbackWriter(onLine))
-	}
+	tail := tail{}
+	w := orchestrator.NewCallbackWriter(func(line string) {
+		onLine(line)
+		tail.writeLine(line)
+	})
 
 	cmd.RedirectStderrTo(w)
 	cmd.RedirectStdoutTo(w)
 
 	if err := cmd.RunWithinContext(ctx); err != nil {
-		if isAptLockHeldErr(out.Bytes(), err) {
-			return update.NewLockHeldError(fmt.Errorf("%w: %s", err, out.String()))
+		tailString := tail.String()
+		if isAptLockHeldErr(tailString, err) {
+			return update.NewLockHeldError(fmt.Errorf("%w: %s", err, tailString))
 		}
-		return fmt.Errorf("%w: %s", err, out.String())
+		return fmt.Errorf("%w: %s", err, tailString)
 	}
 	return nil
 }
@@ -277,8 +271,21 @@ func runAptCleanCommand(ctx context.Context, onLine func(line string)) error {
 		return err
 	}
 
-	if err = runAptCommand(ctx, cmd, onLine); err != nil {
-		return fmt.Errorf("running apt clean command: %w", err)
+	tail := tail{}
+	w := orchestrator.NewCallbackWriter(func(line string) {
+		onLine(line)
+		tail.writeLine(line)
+	})
+
+	cmd.RedirectStderrTo(w)
+	cmd.RedirectStdoutTo(w)
+
+	if err := cmd.RunWithinContext(ctx); err != nil {
+		tailString := tail.String()
+		if isAptLockHeldErr(tailString, err) {
+			return update.NewLockHeldError(fmt.Errorf("%w: %s", err, tailString))
+		}
+		return fmt.Errorf("%w: %s", err, tailString)
 	}
 	return nil
 }
@@ -403,4 +410,46 @@ func parseSimulatedUpgradeOutput(r io.Reader) []update.UpgradablePackage {
 		res = append(res, pkg)
 	}
 	return res
+}
+
+const defaultTailN = 10
+
+// TODO: this is a good candidate for pkg folder. Example: pkg/io
+type tail struct {
+	lines []string
+	n     int
+	next  int
+}
+
+func (t *tail) writeLine(line string) {
+	if t.n == 0 {
+		t.n = defaultTailN
+	}
+
+	if t.next >= len(t.lines) {
+		t.lines = append(t.lines, line)
+	} else {
+		t.lines[t.next] = line
+	}
+	t.next = (t.next + 1) % t.n
+}
+
+func (t *tail) String() string {
+	if len(t.lines) == 0 {
+		return ""
+	}
+
+	i := t.next
+	if i >= len(t.lines) {
+		i = 0
+	}
+
+	sb := strings.Builder{}
+	for range len(t.lines) {
+		_, _ = sb.WriteString(t.lines[i])
+		_, _ = sb.WriteRune('\n')
+		i = (i + 1) % t.n
+	}
+
+	return sb.String()
 }

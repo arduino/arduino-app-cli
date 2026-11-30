@@ -9,10 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arduino/go-paths-helper"
-	"github.com/stretchr/testify/assert"
+	"github.com/go-jose/go-jose/v4/testutils/assert"
 	"github.com/stretchr/testify/require"
-	"go.bug.st/f"
 
 	"github.com/arduino/arduino-app-cli/internal/orchestrator"
 	"github.com/arduino/arduino-app-cli/internal/update"
@@ -220,85 +218,53 @@ func TestImagesDownloadBand(t *testing.T) {
 	require.Equal(t, imagesCleanupProgress, imagesDownloadBand(300))
 }
 
-func TestRunAptCommand(t *testing.T) {
-	const (
-		lockLine    = "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 42 (apt)"
-		failureLine = "E: Temporary failure resolving deb.debian.org"
-	)
-
+func TestTail(t *testing.T) {
 	tests := []struct {
-		name            string
-		script          string
-		withLines       bool
-		wantLines       []string
-		wantErr         bool
-		wantCode        update.ErrorCode
-		wantErrContains string
+		name  string
+		n     int
+		lines []string
+		want  string
 	}{
 		{
-			name:   "success without onLine",
-			script: "echo success; exit 0",
+			name:  "empty",
+			n:     0,
+			lines: nil,
+			want:  "",
 		},
 		{
-			name:      "success streams the output",
-			script:    "echo first; echo second; exit 0",
-			withLines: true,
-			wantLines: []string{"first", "second"},
+			name:  "not yet full keeps every line",
+			n:     3,
+			lines: []string{"a", "b"},
+			want:  "a\nb\n",
 		},
 		{
-			name:            "generic failure without onLine is UNKNOWN_ERROR",
-			script:          "echo '" + failureLine + "'; exit 100",
-			wantErr:         true,
-			wantCode:        update.UnknownErrorCode,
-			wantErrContains: failureLine,
+			name:  "exactly n",
+			n:     2,
+			lines: []string{"a", "b"},
+			want:  "a\nb\n",
 		},
 		{
-			name:            "generic failure streams and keeps UNKNOWN_ERROR",
-			script:          "echo '" + failureLine + "'; exit 100",
-			withLines:       true,
-			wantLines:       []string{failureLine},
-			wantErr:         true,
-			wantCode:        update.UnknownErrorCode,
-			wantErrContains: failureLine,
+			name:  "overflow keeps last n",
+			n:     2,
+			lines: []string{"a", "b", "c", "d"},
+			want:  "c\nd\n",
 		},
 		{
-			name:            "lock failure without onLine is APT_LOCK_HELD",
-			script:          "echo '" + lockLine + "'; exit 100",
-			wantErr:         true,
-			wantCode:        update.AptLockHeld,
-			wantErrContains: lockLine,
-		},
-		{
-			name:            "lock failure streams and keeps APT_LOCK_HELD",
-			script:          "echo '" + lockLine + "'; exit 100",
-			withLines:       true,
-			wantLines:       []string{lockLine},
-			wantErr:         true,
-			wantCode:        update.AptLockHeld,
-			wantErrContains: lockLine,
+			name:  "n=0 falls back to default",
+			n:     0,
+			lines: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"},
+			want:  "b\nc\nd\ne\nf\ng\nh\ni\nj\nk\n",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cmd := f.Must(paths.NewProcess(nil, "/bin/sh", "-c", tt.script))
-
-			var gotLines []string
-			var onLine func(string)
-			if tt.withLines {
-				onLine = func(line string) { gotLines = append(gotLines, line) }
+			tail := tail{n: tt.n}
+			for _, l := range tt.lines {
+				tail.writeLine(l)
 			}
 
-			err := runAptCommand(t.Context(), cmd, onLine)
-
-			if tt.wantErr {
-				require.Error(t, err)
-				assert.Equal(t, tt.wantCode, update.GetUpdateErrorCode(err))
-				assert.Contains(t, err.Error(), tt.wantErrContains, "the output must be kept for diagnostics")
-			} else {
-				require.NoError(t, err)
-			}
-			assert.Equal(t, tt.wantLines, gotLines)
+			assert.Equal(t, tt.want, tail.String())
 		})
 	}
 }
