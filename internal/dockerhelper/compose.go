@@ -62,8 +62,7 @@ func ComposeUp(ctx context.Context, docker command.Cli, prj *types.Project, line
 	if err != nil {
 		return err
 	}
-	// recreate is the policy for the containers the project already has: by default
-	// compose keeps the ones that still fit it.
+	// Perform a docker compose up, allowing a "recreate" parameter (needed if the existing network is missing).
 	up := func(recreate string) error {
 		return backend.Up(ctx, prj, api.UpOptions{
 			Create: api.CreateOptions{RemoveOrphans: true, Inherit: true, Build: &api.BuildOptions{}, Recreate: recreate},
