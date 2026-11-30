@@ -180,15 +180,11 @@ type AppBrickInstanceDetails struct {
 	Name             *string                `json:"name,omitempty"`
 	Readme           *string                `json:"readme,omitempty"`
 	RequireModel     *bool                  `json:"require_model,omitempty"`
-
-	// Status installed or not_installed. not_installed is a third-party brick that is not installed in the version the app uses, the start of the app installs it: until then, only its id and version are known.
-	Status *string `json:"status,omitempty"`
+	Status           *string                `json:"status,omitempty"`
 
 	// Variables Deprecated: use config_variables instead. This field is kept for backward compatibility.
 	Variables *map[string]string `json:"variables,omitempty"`
-
-	// Version The version of a third-party brick: the installed one the app uses or, if it is not installed, the one the app pins it to.
-	Version *string `json:"version,omitempty"`
+	Version   *string            `json:"version,omitempty"`
 }
 
 // AppBrickInstanceListItem defines model for AppBrickInstanceListItem.
@@ -226,6 +222,12 @@ type AppDetailedBrick struct {
 	Id           string  `json:"id"`
 	Name         string  `json:"name"`
 	RequireModel *bool   `json:"require_model,omitempty"`
+
+	// Status installed, not_installed or not_found. not_installed is a third-party brick that is not installed in the version the app uses, the start of the app installs it.
+	Status string `json:"status"`
+
+	// Version The version of a third-party brick: the installed one the app uses or, if it is not installed, the one the app pins it to.
+	Version *string `json:"version,omitempty"`
 }
 
 // AppDetailedInfo defines model for AppDetailedInfo.

@@ -98,6 +98,26 @@ func (b *BricksIndex) CheckAppBrick(id, version string) (*Brick, error) {
 	return brick, nil
 }
 
+type AppBrickStatus string
+
+const (
+	AppBrickInstalled    AppBrickStatus = "installed"
+	AppBrickNotInstalled AppBrickStatus = "not_installed"
+	AppBrickNotFound     AppBrickStatus = "not_found"
+)
+
+// FindAppBrick returns the definition of a brick of an app, in the version the app pins it to,
+// and its status. The definition is nil if the status is not AppBrickInstalled.
+func (b *BricksIndex) FindAppBrick(id, version string) (*Brick, AppBrickStatus) {
+	if brick, found := b.FindBrick(id, version); found {
+		return brick, AppBrickInstalled
+	}
+	if _, err := b.CheckAppBrick(id, version); err == nil {
+		return nil, AppBrickNotInstalled
+	}
+	return nil, AppBrickNotFound
+}
+
 // ListBricks returns the bricks of the app, the built-in ones and the installed ones, sorted by name.
 // TODO: use iterator instead of returning a slice
 func (b *BricksIndex) ListBricks() []Brick {

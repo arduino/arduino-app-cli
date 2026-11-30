@@ -1010,6 +1010,7 @@ func TestAppDetails(t *testing.T) {
 				Name:         "Image Classification",
 				Category:     new("video"),
 				RequireModel: new(true),
+				Status:       "installed",
 			},
 			(*detailsResp.JSON200.Bricks)[0],
 		)
@@ -1019,6 +1020,40 @@ func TestAppDetails(t *testing.T) {
 		require.NotEmpty(t, detailsResp.JSON200.Path)
 		require.Equal(t, new("release notes from manifest"), detailsResp.JSON200.Notes)
 	})
+}
+
+func TestAppDetailsThirdPartyBrick(t *testing.T) {
+	cli := e2e.CreateEnvForDaemon(t)
+	httpClient, err := client.NewClientWithResponses(cli.DaemonAddr)
+	require.NoError(t, err)
+
+	createResp, err := httpClient.CreateAppWithResponse(
+		t.Context(),
+		&client.CreateAppParams{SkipSketch: new(true)},
+		client.CreateAppRequest{Icon: new("💻"), Name: "test-app-details-third-party"},
+	)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, createResp.StatusCode())
+	appID := *createResp.JSON201.Id
+
+	resp, err := httpClient.UpsertAppBrickInstanceWithResponse(
+		t.Context(), appID, "acme:not_installed",
+		client.BrickCreateUpdateRequest{Version: new("1.2.0")},
+		func(ctx context.Context, req *http.Request) error { return nil },
+	)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode())
+
+	detailsResp, err := httpClient.GetAppDetailsWithResponse(t.Context(), appID)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, detailsResp.StatusCode())
+	require.Equal(t, []client.AppDetailedBrick{{
+		Id:           "acme:not_installed",
+		Name:         "acme:not_installed",
+		RequireModel: new(false),
+		Status:       "not_installed",
+		Version:      new("1.2.0"),
+	}}, *detailsResp.JSON200.Bricks)
 }
 
 func TestAppPorts(t *testing.T) {
