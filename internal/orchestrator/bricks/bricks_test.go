@@ -8,6 +8,7 @@ package bricks
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/arduino/go-paths-helper"
@@ -30,10 +31,10 @@ func TestBrickCreate(t *testing.T) {
 	require.Nil(t, err)
 	brickService := NewService(nil, bricksIndex, nil)
 
-	t.Run("fails if brick id does not exist", func(t *testing.T) {
+	t.Run("fails if brick id is not valid", func(t *testing.T) {
 		err = brickService.BrickCreate(t.Context(), BrickCreateUpdateRequest{ID: "not-existing-id"}, mustEdit(t, paths.New("testdata/dummy-app")))
-		require.Error(t, err)
-		require.Equal(t, "brick \"not-existing-id\" not found", err.Error())
+		require.ErrorIs(t, err, bricksindex.ErrInvalidAppBrick)
+		require.ErrorContains(t, err, `invalid brick id "not-existing-id"`)
 	})
 
 	t.Run("fails if the requestes variable is not present in the brick definition", func(t *testing.T) {
@@ -122,6 +123,117 @@ func TestBrickCreate(t *testing.T) {
 	})
 }
 
+func TestBrickCreateThirdParty(t *testing.T) {
+	bricksDir := paths.New(t.TempDir())
+	writeInstalled := func(version, variable string) {
+		dir := bricksDir.Join("acme", "weather", version, "src", "weather")
+		require.NoError(t, dir.MkdirAll())
+		config := "id: acme:weather\nname: Weather\nvariables:\n  - name: " + variable + "\n    default_value: x\n"
+		require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte(config)))
+	}
+	writeInstalled("1.0.0", "CITY")
+	writeInstalled("2.0.0", "LOCATION")
+
+	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
+	require.NoError(t, err)
+	brickService := NewService(nil, bricksIndex.WithInstalledBricks(bricksDir))
+
+	newApp := func(t *testing.T) *paths.Path {
+		appDir := paths.New(t.TempDir(), "app")
+		require.NoError(t, paths.New("testdata/dummy-app").CopyDirTo(appDir))
+		return appDir
+	}
+	// brickOf returns the brick with the given id in the app at appDir.
+	brickOf := func(t *testing.T, appDir *paths.Path, id string) app.Brick {
+		a, err := app.Load(appDir)
+		require.NoError(t, err)
+		i := slices.IndexFunc(a.Descriptor.Bricks, func(b app.Brick) bool { return b.ID == id })
+		require.NotEqual(t, -1, i, "brick %s not in the app", id)
+		return a.Descriptor.Bricks[i]
+	}
+	create := func(t *testing.T, appDir *paths.Path, req BrickCreateUpdateRequest) error {
+		return brickService.BrickCreate(t.Context(), req, mustEdit(t, appDir))
+	}
+
+	t.Run("a brick that is not installed is added", func(t *testing.T) {
+		appDir := newApp(t)
+		require.NoError(t, create(t, appDir, BrickCreateUpdateRequest{ID: "acme:audio"}))
+		require.Equal(t, app.Brick{ID: "acme:audio"}, brickOf(t, appDir, "acme:audio"))
+	})
+
+	t.Run("a brick that is not installed is added pinned to a version", func(t *testing.T) {
+		appDir := newApp(t)
+		require.NoError(t, create(t, appDir, BrickCreateUpdateRequest{ID: "acme:audio", Version: new("1.2.0")}))
+		require.Equal(t, app.Brick{ID: "acme:audio", Version: "1.2.0"}, brickOf(t, appDir, "acme:audio"))
+	})
+
+	t.Run("a version that is not installed is added", func(t *testing.T) {
+		appDir := newApp(t)
+		require.NoError(t, create(t, appDir, BrickCreateUpdateRequest{ID: "acme:weather", Version: new("3.0.0")}))
+		require.Equal(t, "3.0.0", brickOf(t, appDir, "acme:weather").Version)
+	})
+
+	t.Run("a brick that is not installed cannot be configured", func(t *testing.T) {
+		appDir := newApp(t)
+		err := create(t, appDir, BrickCreateUpdateRequest{ID: "acme:audio", Variables: map[string]string{"VOLUME": "10"}})
+		require.ErrorIs(t, err, ErrBrickNotInstalled)
+		err = create(t, appDir, BrickCreateUpdateRequest{ID: "acme:audio", Model: new("a-model")})
+		require.ErrorIs(t, err, ErrBrickNotInstalled)
+
+		a, err := app.Load(appDir)
+		require.NoError(t, err)
+		require.Len(t, a.Descriptor.Bricks, 1)
+	})
+
+	t.Run("the variables are checked against the pinned version", func(t *testing.T) {
+		appDir := newApp(t)
+		err := create(t, appDir, BrickCreateUpdateRequest{ID: "acme:weather", Version: new("1.0.0"), Variables: map[string]string{"LOCATION": "Turin"}})
+		require.ErrorContains(t, err, `variable "LOCATION" does not exist on brick "acme:weather"`)
+
+		require.NoError(t, create(t, appDir, BrickCreateUpdateRequest{ID: "acme:weather", Version: new("1.0.0"), Variables: map[string]string{"CITY": "Turin"}}))
+		require.Equal(t, app.Brick{ID: "acme:weather", Version: "1.0.0", Variables: map[string]string{"CITY": "Turin"}}, brickOf(t, appDir, "acme:weather"))
+	})
+
+	t.Run("an unpinned brick is checked against the latest installed version", func(t *testing.T) {
+		appDir := newApp(t)
+		require.NoError(t, create(t, appDir, BrickCreateUpdateRequest{ID: "acme:weather", Variables: map[string]string{"LOCATION": "Turin"}}))
+		require.Equal(t, app.Brick{ID: "acme:weather", Variables: map[string]string{"LOCATION": "Turin"}}, brickOf(t, appDir, "acme:weather"))
+	})
+
+	t.Run("without a version the pinned one is kept", func(t *testing.T) {
+		appDir := newApp(t)
+		require.NoError(t, create(t, appDir, BrickCreateUpdateRequest{ID: "acme:weather", Version: new("1.0.0")}))
+		require.NoError(t, create(t, appDir, BrickCreateUpdateRequest{ID: "acme:weather", Variables: map[string]string{"CITY": "Turin"}}))
+		require.Equal(t, app.Brick{ID: "acme:weather", Version: "1.0.0", Variables: map[string]string{"CITY": "Turin"}}, brickOf(t, appDir, "acme:weather"))
+	})
+
+	t.Run("a version that is not installed replaces the variables", func(t *testing.T) {
+		appDir := newApp(t)
+		require.NoError(t, create(t, appDir, BrickCreateUpdateRequest{ID: "acme:weather", Version: new("1.0.0"), Variables: map[string]string{"CITY": "Turin"}}))
+		require.NoError(t, create(t, appDir, BrickCreateUpdateRequest{ID: "acme:weather", Version: new("3.0.0")}))
+		require.Equal(t, app.Brick{ID: "acme:weather", Version: "3.0.0"}, brickOf(t, appDir, "acme:weather"))
+	})
+
+	t.Run("an empty version unpins the brick", func(t *testing.T) {
+		appDir := newApp(t)
+		require.NoError(t, create(t, appDir, BrickCreateUpdateRequest{ID: "acme:weather", Version: new("1.0.0")}))
+		require.NoError(t, create(t, appDir, BrickCreateUpdateRequest{ID: "acme:weather", Version: new("")}))
+		require.Equal(t, app.Brick{ID: "acme:weather"}, brickOf(t, appDir, "acme:weather"))
+	})
+
+	t.Run("a built-in brick cannot be pinned", func(t *testing.T) {
+		appDir := newApp(t)
+		err := create(t, appDir, BrickCreateUpdateRequest{ID: "arduino:dbstorage_sqlstore", Version: new("1.0.0")})
+		require.ErrorIs(t, err, bricksindex.ErrInvalidAppBrick)
+	})
+
+	t.Run("an invalid version", func(t *testing.T) {
+		appDir := newApp(t)
+		err := create(t, appDir, BrickCreateUpdateRequest{ID: "acme:weather", Version: new("1.0.0+")})
+		require.ErrorIs(t, err, bricksindex.ErrInvalidAppBrick)
+	})
+}
+
 func TestUpdateBrick(t *testing.T) {
 	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 	require.Nil(t, err)
@@ -131,6 +243,11 @@ func TestUpdateBrick(t *testing.T) {
 		err = brickService.BrickUpdate(t.Context(), BrickCreateUpdateRequest{ID: "not-existing-id"}, f.Must(app.Load(paths.New("testdata/dummy-app"))))
 		require.Error(t, err)
 		require.Equal(t, "brick \"not-existing-id\" not found into the brick index", err.Error())
+	})
+
+	t.Run("fails if the version is set", func(t *testing.T) {
+		err = brickService.BrickUpdate(t.Context(), BrickCreateUpdateRequest{ID: "arduino:arduino_cloud", Version: new("1.0.0")}, f.Must(app.Load(paths.New("testdata/dummy-app"))))
+		require.ErrorIs(t, err, ErrVersionNotUpdatable)
 	})
 
 	t.Run("fails if brick is present into the index but not in the app ", func(t *testing.T) {

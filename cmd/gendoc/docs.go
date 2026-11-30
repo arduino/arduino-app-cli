@@ -1562,7 +1562,10 @@ also when 'error' events were received.
 				Description: "Successful response",
 				StatusCode:  http.StatusOK,
 			},
-			Description: "Upsert a brick instance for an app. If the instance does not exist, it will be created. If it exists, it will be updated.",
+			Description: "Upsert a brick instance for an app. If the instance does not exist, it will be created. If it exists, it will be updated. " +
+				"A third-party brick can be pinned to a version. If it is not installed in that version, or in any version when it is not pinned, " +
+				"it is added without being looked up in the bricks index, and the start of the app installs it: " +
+				"until then, its variables and model cannot be set.",
 			Summary:     "Upsert a brick instance for an app",
 			Tags:        []Tag{ApplicationTag},
 			PossibleErrors: []ErrorResponse{
@@ -1584,7 +1587,7 @@ also when 'error' events were received.
 				Description: "Successful response",
 				StatusCode:  http.StatusOK,
 			},
-			Description: "Update a brick instance for an app. It update/add only the provided fields.",
+			Description: "Update a brick instance for an app. It update/add only the provided fields. The version of the brick cannot be updated.",
 			Summary:     "Update a brick instance for an app",
 			Tags:        []Tag{ApplicationTag},
 			PossibleErrors: []ErrorResponse{

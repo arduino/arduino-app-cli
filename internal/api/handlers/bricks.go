@@ -17,6 +17,7 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricks"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/platform"
 	"github.com/arduino/arduino-app-cli/internal/render"
@@ -142,8 +143,12 @@ func HandleBrickCreate(
 
 		err = brickService.BrickCreate(r.Context(), req, app)
 		if err != nil {
-			// TODO: handle specific errors
 			slog.Error("Unable to create brick", slog.String("error", err.Error()))
+			// TODO: handle the other errors of an invalid request
+			if errors.Is(err, bricksindex.ErrInvalidAppBrick) || errors.Is(err, bricks.ErrBrickNotInstalled) {
+				render.EncodeResponse(w, http.StatusBadRequest, models.ErrorResponse{Details: err.Error()})
+				return
+			}
 			render.EncodeResponse(w, http.StatusInternalServerError, models.ErrorResponse{Details: "error while creating or updating brick"})
 			return
 		}
@@ -218,6 +223,10 @@ func HandleBrickUpdates(
 			slog.Error("Unable to update the brick", slog.String("error", err.Error()))
 			if errors.Is(err, bricks.ErrReleaseSecretsOnly) {
 				render.EncodeResponse(w, http.StatusForbidden, models.ErrorResponse{Details: err.Error()})
+				return
+			}
+			if errors.Is(err, bricks.ErrVersionNotUpdatable) {
+				render.EncodeResponse(w, http.StatusBadRequest, models.ErrorResponse{Details: err.Error()})
 				return
 			}
 			render.EncodeResponse(w, http.StatusInternalServerError, models.ErrorResponse{Details: "unable to update the brick"})

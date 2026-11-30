@@ -304,6 +304,9 @@ type BrickConfigVariable struct {
 type BrickCreateUpdateRequest struct {
 	Model     *string            `json:"model,omitempty"`
 	Variables *map[string]string `json:"variables,omitempty"`
+
+	// Version The version a third-party brick is pinned to, empty to unpin it. Omitted, the version of the brick in the app is kept. Only for the creation of a brick instance: an update cannot change it.
+	Version *string `json:"version,omitempty"`
 }
 
 // BrickDetailsResult defines model for BrickDetailsResult.
