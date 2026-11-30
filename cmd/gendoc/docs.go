@@ -1566,8 +1566,8 @@ also when 'error' events were received.
 				"A third-party brick can be pinned to a version. If it is not installed in that version, or in any version when it is not pinned, " +
 				"it is added without being looked up in the bricks index, and the start of the app installs it: " +
 				"until then, its variables and model cannot be set.",
-			Summary:     "Upsert a brick instance for an app",
-			Tags:        []Tag{ApplicationTag},
+			Summary: "Upsert a brick instance for an app",
+			Tags:    []Tag{ApplicationTag},
 			PossibleErrors: []ErrorResponse{
 				{StatusCode: http.StatusPreconditionFailed, Reference: "#/components/responses/PreconditionFailed"},
 				{StatusCode: http.StatusBadRequest, Reference: "#/components/responses/BadRequest"},
