@@ -154,11 +154,10 @@ func StartApp(
 	}
 
 	// The app containers give the status of each app and the images already on the board.
-	appContainers, err := dockerhelper.Containers(ctx, docker.Client(), DockerAppLabel+"=true")
+	appsStatus, appContainers, err := getAppsStatus(ctx, docker.Client())
 	if err != nil {
 		return fmt.Errorf("failed to list apps status: %w", err)
 	}
-	appsStatus := parseAppStatus(appContainers)
 
 	// Reject if another app is running/starting; otherwise stop any *other*
 	// failed app so its sibling services release resources (ports, volumes)
@@ -546,7 +545,7 @@ func ListApps(
 	}
 
 	// Get the status of all apps (it will return only the apps that have been started at least once)
-	appsStatus, err := getAppsStatus(ctx, docker.Client())
+	appsStatus, _, err := getAppsStatus(ctx, docker.Client())
 	if err != nil {
 		slog.Error("unable to get running app", slog.String("error", err.Error()))
 	}
@@ -646,7 +645,7 @@ func ListActiveApps(
 ) ([]AppInfo, error) {
 	// The statuses returned by getAppsStatus come only from Docker containers that have
 	// been started, so StatusUninitialized is never present.
-	appsStatus, err := getAppsStatus(ctx, docker.Client())
+	appsStatus, _, err := getAppsStatus(ctx, docker.Client())
 	if err != nil {
 		return nil, fmt.Errorf("failed to list apps status: %w", err)
 	}
