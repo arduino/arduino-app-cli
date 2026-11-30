@@ -4,7 +4,7 @@ FROM ${BASE_IMAGE}
 RUN apt update && \
     apt install -y systemd systemd-sysv dbus initramfs-tools\
     sudo docker.io ca-certificates curl gnupg \
-    dpkg-dev apt-utils adduser gzip python3 && \
+    dpkg-dev apt-utils adduser gzip && \
     rm -rf /var/lib/apt/lists/*
 
 ARG ARCH=amd64
