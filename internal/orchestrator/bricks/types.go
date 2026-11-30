@@ -84,6 +84,8 @@ type AppReference struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Icon string `json:"icon"`
+	// Version is the version of the brick the app pins, empty if it uses the latest installed one.
+	Version string `json:"version,omitempty" description:"The version of the brick the app pins, empty if it uses the latest installed one."`
 }
 
 type LocalBrickRenameResult struct {

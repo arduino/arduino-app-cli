@@ -324,9 +324,10 @@ func getUsedByApps(cfg config.Configuration, brickId string, idProvider *appid.P
 					return []AppReference{}, fmt.Errorf("failed to get app ID for %s: %w", app.FullPath, err)
 				}
 				usedByApps = append(usedByApps, AppReference{
-					Name: app.Name,
-					ID:   id.String(),
-					Icon: app.Descriptor.Icon,
+					Name:    app.Name,
+					ID:      id.String(),
+					Icon:    app.Descriptor.Icon,
+					Version: b.Version,
 				})
 				break
 			}

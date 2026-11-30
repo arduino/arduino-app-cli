@@ -2222,6 +2222,10 @@ components:
           type: string
         name:
           type: string
+        version:
+          description: The version of the brick the app pins, empty if it uses the
+            latest installed one.
+          type: string
       type: object
     BrickConfigVariable:
       properties:

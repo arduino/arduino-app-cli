@@ -290,6 +290,9 @@ type AppReference struct {
 	Icon *string `json:"icon,omitempty"`
 	Id   *string `json:"id,omitempty"`
 	Name *string `json:"name,omitempty"`
+
+	// Version The version of the brick the app pins, empty if it uses the latest installed one.
+	Version *string `json:"version,omitempty"`
 }
 
 // BrickConfigVariable defines model for BrickConfigVariable.

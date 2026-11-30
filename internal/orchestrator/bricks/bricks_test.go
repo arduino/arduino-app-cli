@@ -1162,3 +1162,27 @@ func mustEdit(t *testing.T, appPath *paths.Path) app.Editable {
 	require.NoError(t, err)
 	return editable
 }
+
+func TestGetUsedByAppsVersion(t *testing.T) {
+	appsDir := t.TempDir()
+	t.Setenv("ARDUINO_APP_CLI__APPS_DIR", appsDir)
+	t.Setenv("ARDUINO_APP_CLI__DATA_DIR", t.TempDir())
+	cfg, err := config.NewFromEnv()
+	require.NoError(t, err)
+
+	writeApp := func(dir, appYaml string) {
+		require.NoError(t, os.MkdirAll(filepath.Join(appsDir, dir, "python"), 0755))
+		require.NoError(t, os.WriteFile(filepath.Join(appsDir, dir, "app.yaml"), []byte(appYaml), 0600))
+		require.NoError(t, os.WriteFile(filepath.Join(appsDir, dir, "python", "main.py"), []byte(""), 0600))
+	}
+	writeApp("Pinned", "name: Pinned\nbricks:\n  - acme:camera (1.0.0)\n")
+	writeApp("Latest", "name: Latest\nbricks:\n  - acme:camera\n")
+
+	usedByApps, err := getUsedByApps(cfg, "acme:camera", appid.NewAppProvider(cfg, unoQPlatform), unoQPlatform)
+	require.NoError(t, err)
+	versions := map[string]string{}
+	for _, a := range usedByApps {
+		versions[a.Name] = a.Version
+	}
+	require.Equal(t, map[string]string{"Pinned": "1.0.0", "Latest": ""}, versions)
+}
