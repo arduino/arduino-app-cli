@@ -26,6 +26,8 @@ build: it uses the image of the last build, and fails if there is none.
 
 An App can use third-party Bricks from the bricks index, listed in its `app.yaml` as described in the [App specification](app-specification.md#third-party-bricks).
 
+- `app new --bricks` accepts third-party Bricks as `ID`, or as `ID@VERSION` to pin a version, e.g. `app new my-app -b acme:weather@1.2.0`. The Bricks are not installed and not looked up in the bricks index: `app start` installs them, and fails if a Brick or its version does not exist.
+
 - `app start` downloads the bricks index when it is missing from the board or older than one hour, and installs the Bricks that are not installed yet. If an old index cannot be updated, the saved one is used, so the App still starts offline.
 - `app start --no-prepare` never accesses the network: it fails if a Brick is not installed.
 - The Python code of the App imports a third-party Brick by its name, e.g. `import weather`: `app start` mounts the Python package of each Brick in the App container.

@@ -49,6 +49,7 @@ type AppBrickInstanceListItem struct {
 	Author           string                `json:"author"`
 	Category         string                `json:"category"`
 	Status           string                `json:"status"`
+	Version          string                `json:"version,omitempty"`
 	Variables        map[string]string     `json:"variables,omitempty" description:"Deprecated: use config_variables instead. This field is kept for backward compatibility."`
 	ConfigVariables  []BrickConfigVariable `json:"config_variables,omitempty"`
 	RequireModel     bool                  `json:"require_model"`
@@ -64,6 +65,7 @@ type AppBrickInstanceDetails struct {
 	Author           string                `json:"author"`
 	Category         string                `json:"category"`
 	Status           string                `json:"status"`
+	Version          string                `json:"version,omitempty"`
 	Variables        map[string]string     `json:"variables,omitempty" description:"Deprecated: use config_variables instead. This field is kept for backward compatibility."`
 	ConfigVariables  []BrickConfigVariable `json:"config_variables,omitempty"`
 	RequireModel     bool                  `json:"require_model"`

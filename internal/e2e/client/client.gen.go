@@ -184,6 +184,7 @@ type AppBrickInstanceDetails struct {
 
 	// Variables Deprecated: use config_variables instead. This field is kept for backward compatibility.
 	Variables *map[string]string `json:"variables,omitempty"`
+	Version   *string            `json:"version,omitempty"`
 }
 
 // AppBrickInstanceListItem defines model for AppBrickInstanceListItem.
@@ -203,6 +204,7 @@ type AppBrickInstanceListItem struct {
 
 	// Variables Deprecated: use config_variables instead. This field is kept for backward compatibility.
 	Variables *map[string]string `json:"variables,omitempty"`
+	Version   *string            `json:"version,omitempty"`
 }
 
 // AppBrickInstancesResult defines model for AppBrickInstancesResult.
@@ -216,6 +218,8 @@ type AppDetailedBrick struct {
 	Id           string  `json:"id"`
 	Name         string  `json:"name"`
 	RequireModel *bool   `json:"require_model,omitempty"`
+	Status       string  `json:"status"`
+	Version      *string `json:"version,omitempty"`
 }
 
 // AppDetailedInfo defines model for AppDetailedInfo.
@@ -304,6 +308,9 @@ type BrickConfigVariable struct {
 type BrickCreateUpdateRequest struct {
 	Model     *string            `json:"model,omitempty"`
 	Variables *map[string]string `json:"variables,omitempty"`
+
+	// Version The version a third-party brick is pinned to, empty to unpin it. Omitted, the version of the brick in the app is kept. Only for the creation of a brick instance: an update cannot change it.
+	Version *string `json:"version,omitempty"`
 }
 
 // BrickDetailsResult defines model for BrickDetailsResult.

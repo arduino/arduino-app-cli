@@ -72,6 +72,52 @@ func (b *BricksIndex) IsBuiltIn(id string) bool {
 	return slices.ContainsFunc(b.BuiltInBricks, func(brick Brick) bool { return brick.ID == id })
 }
 
+var ErrInvalidAppBrick = errors.New("invalid brick")
+
+// CheckAppBrick checks that an app can use the brick with the given id, pinned to version if it
+// is not empty, and returns its definition.
+// A third-party brick is returned only if already installed, otherwise only its id and version are checked.
+func (b *BricksIndex) CheckAppBrick(id, version string) (*Brick, error) {
+	if b.IsLocal(id) || b.IsBuiltIn(id) {
+		if version != "" {
+			return nil, fmt.Errorf("%w: %s is not installed from the bricks index, it cannot be pinned to a version", ErrInvalidAppBrick, id)
+		}
+		brick, _ := b.FindBrickByID(id)
+		return brick, nil
+	}
+
+	if err := ValidateBrickID(id); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidAppBrick, err)
+	}
+	if version != "" {
+		if _, err := ParseBrickVersion(version); err != nil {
+			return nil, fmt.Errorf("%w: invalid version %q for %s: %v", ErrInvalidAppBrick, version, id, err)
+		}
+	}
+	brick, _ := b.FindBrick(id, version)
+	return brick, nil
+}
+
+type AppBrickStatus string
+
+const (
+	AppBrickInstalled    AppBrickStatus = "installed"
+	AppBrickNotInstalled AppBrickStatus = "not_installed"
+	AppBrickNotFound     AppBrickStatus = "not_found"
+)
+
+// FindAppBrick returns the definition of a brick of an app, in the version the app pins it to,
+// and its status. The definition is nil if the status is not AppBrickInstalled.
+func (b *BricksIndex) FindAppBrick(id, version string) (*Brick, AppBrickStatus) {
+	if brick, found := b.FindBrick(id, version); found {
+		return brick, AppBrickInstalled
+	}
+	if _, err := b.CheckAppBrick(id, version); err == nil {
+		return nil, AppBrickNotInstalled
+	}
+	return nil, AppBrickNotFound
+}
+
 // ListBricks returns the bricks of the app, the built-in ones and the installed ones, sorted by name.
 // TODO: use iterator instead of returning a slice
 func (b *BricksIndex) ListBricks() []Brick {
@@ -104,6 +150,15 @@ type BrickVersion struct {
 // InstalledFromIndex reports whether the brick was installed from the remote bricks index.
 func (b Brick) InstalledFromIndex() bool {
 	return len(b.Versions) > 0
+}
+
+// Version returns the version the files of the brick are of, empty if it is not installed from
+// the remote bricks index.
+func (b Brick) Version() string {
+	if len(b.Versions) == 0 {
+		return ""
+	}
+	return b.Versions[0].Version
 }
 
 type BrickVariable struct {

@@ -178,6 +178,7 @@ The folder names `python/`, `sketch/`, `assets/` are fixed — don't rename them
 ```bash
 arduino-app-cli app new my-app -d "What it does" -i "🚀" \
     -b arduino:web_ui -b arduino:video_object_detection
+arduino-app-cli app new my-app -b acme:weather@1.2.0        # third-party Brick, pinned to a version
 arduino-app-cli app new my-app --no-sketch                  # Python-only app
 arduino-app-cli app new my-app --from-app /var/lib/arduino-app-cli/examples/blink
 ```
