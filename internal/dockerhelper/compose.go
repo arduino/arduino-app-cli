@@ -91,8 +91,7 @@ func ComposeUp(ctx context.Context, docker command.Cli, prj *types.Project, line
 	return err
 }
 
-// networkGone tells whether a container did not start because the network it was created
-// on does not exist anymore. The engine says so only in the words of its error.
+// Returns true if the given error represents a failure to start a container because its docker network does not exist anymore.
 func networkGone(err error) bool {
 	return err != nil && networkGoneMessage.MatchString(err.Error())
 }
