@@ -63,14 +63,18 @@ func ComposeUp(ctx context.Context, docker command.Cli, prj *types.Project, line
 	backend, err := compose.NewComposeService(builder, compose.WithEventProcessor(reported))
 	if err != nil {
 		return err
-	}
-	// Keeping anonymous volumes costs compose one image inspect per mount: ask for it only when a container has one.
+}
+
+	// Check if the compose project has any containers with an anonymous volume.
+	// If true, the compose up should inherit previous anonymous volumes, to preserve the data.
+	// If not, inherit can be skipped avoiding one image inspect per mount (performance optimization).
 	containers, err := Containers(ctx, docker.Client(), api.ProjectLabel+"="+prj.Name)
 	if err != nil {
 		return err
 	}
 	inherit := holdsAnonymousVolume(prj, containers)
-	// Perform a docker compose up, allowing a "recreate" parameter (needed if the existing network is missing).
+
+// Perform a docker compose up, allowing a "recreate" parameter (needed if the existing network is missing).
 	up := func(recreate string) error {
 		return backend.Up(ctx, prj, api.UpOptions{
 			Create: api.CreateOptions{RemoveOrphans: true, Inherit: inherit, Build: &api.BuildOptions{}, Recreate: recreate},
