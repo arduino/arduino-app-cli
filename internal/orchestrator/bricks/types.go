@@ -114,5 +114,6 @@ type BrickDetailsResult struct {
 	Version   string `json:"version,omitempty"`
 	Namespace string `json:"namespace,omitempty"`
 	// ReadmeURL is the README of the release in the remote index: the installed one, or the latest for the board.
-	ReadmeURL string `json:"readme_url,omitempty"`
+	ReadmeURL         string   `json:"readme_url,omitempty"`
+	SupportedReleases []string `json:"supported_releases,omitempty"`
 }

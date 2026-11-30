@@ -224,27 +224,37 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 	cfg config.Configuration, platform platform.Platform) (BrickDetailsResult, error) {
 	brick, found := s.bricksIndex.FindBrickByID(id)
 	if !found {
+
 		remoteBrick, err := s.remoteIndex.FindBrick(id)
 		if err != nil {
 			return BrickDetailsResult{}, ErrBrickNotFound
 		}
+
 		latest := remoteBrick.Latest(platform)
 		if latest == nil {
 			return BrickDetailsResult{}, ErrBrickNotFound
 		}
+
+		releases := remoteBrick.SupportedReleases(platform)
+		versions := make([]string, 0, len(releases))
+		for _, r := range releases {
+			versions = append(versions, r.Version.String())
+		}
+
 		return BrickDetailsResult{
-			ID:               remoteBrick.ID,
-			Name:             remoteBrick.Name,
-			Author:           remoteBrick.Author,
-			Description:      remoteBrick.Description,
-			Namespace:        remoteBrick.Namespace,
-			Version:          latest.Version.String(),
-			ReadmeURL:        latest.ReadmeURL,
-			Status:           "not-installed",
-			CodeExamples:     []CodeExample{},
-			UsedByApps:       []AppReference{},
-			CompatibleModels: []AIModel{},
-			ConfigVariables:  []BrickConfigVariable{},
+			ID:                remoteBrick.ID,
+			Name:              remoteBrick.Name,
+			Author:            remoteBrick.Author,
+			Description:       remoteBrick.Description,
+			Namespace:         remoteBrick.Namespace,
+			Version:           latest.Version.String(),
+			ReadmeURL:         latest.ReadmeURL,
+			Status:            "not-installed",
+			CodeExamples:      []CodeExample{},
+			UsedByApps:        []AppReference{},
+			CompatibleModels:  []AIModel{},
+			ConfigVariables:   []BrickConfigVariable{},
+			SupportedReleases: versions,
 		}, nil
 	}
 
