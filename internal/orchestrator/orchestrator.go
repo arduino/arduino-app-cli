@@ -802,7 +802,7 @@ type CreateAppRequest struct {
 	Name        string
 	Icon        string
 	Description string
-	Bricks      []string
+	Bricks      []app.Brick
 	SkipSketch  bool
 }
 
@@ -821,11 +821,12 @@ func CreateApp(
 	}
 
 	appBricks := make([]app.Brick, 0, len(req.Bricks))
-	for _, id := range req.Bricks {
-		if _, found := bricksIndex.FindBrickByID(id); !found {
-			return CreateAppResponse{}, fmt.Errorf("%w: brick %q not found", ErrBadRequest, id)
+	for _, brick := range req.Bricks {
+		// A third-party brick that is not installed is not looked up: the start of the app installs it.
+		if _, err := bricksIndex.CheckAppBrick(brick.ID, brick.Version); err != nil {
+			return CreateAppResponse{}, fmt.Errorf("%w: %w", ErrBadRequest, err)
 		}
-		appBricks = append(appBricks, app.Brick{ID: id})
+		appBricks = append(appBricks, app.Brick{ID: brick.ID, Version: brick.Version})
 	}
 
 	basePath, appExists := findAppPathByName(req.Name, cfg)

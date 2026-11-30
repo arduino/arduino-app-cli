@@ -70,6 +70,7 @@ func TestGenerateAppWithBricks(t *testing.T) {
 		Bricks: []app.Brick{
 			{ID: "arduino:air_quality_monitoring"},
 			{ID: "arduino:object_detection"},
+			{ID: "acme:weather", Version: "1.2.0"},
 		},
 	}
 

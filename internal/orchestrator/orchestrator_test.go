@@ -46,6 +46,50 @@ func TestCreateAppAlreadyExisting(t *testing.T) {
 	require.Contains(t, err.Error(), existingApp.ID.String())
 }
 
+func TestCreateAppWithBricks(t *testing.T) {
+	cfg := setTestOrchestratorConfig(t)
+	idProvider := appid.NewAppProvider(cfg, unoQPlatform)
+	bricksIndex := &bricksindex.BricksIndex{BuiltInBricks: []bricksindex.Brick{{ID: "arduino:builtin"}}}
+
+	t.Run("built-in and third-party bricks", func(t *testing.T) {
+		resp, err := CreateApp(CreateAppRequest{
+			Name: "with-bricks",
+			Bricks: []app.Brick{
+				{ID: "arduino:builtin"},
+				{ID: "acme:camera"},
+				{ID: "acme:audio", Version: "1.2.0"},
+			},
+		}, bricksIndex, idProvider, cfg)
+		require.NoError(t, err)
+
+		created, err := app.Load(resp.ID.ToPath())
+		require.NoError(t, err)
+		require.Equal(t, []app.Brick{
+			{ID: "arduino:builtin"},
+			{ID: "acme:camera"},
+			{ID: "acme:audio", Version: "1.2.0"},
+		}, created.Descriptor.Bricks)
+	})
+
+	for _, test := range []struct {
+		name    string
+		brick   app.Brick
+		wantErr string
+	}{
+		{"a pinned built-in brick", app.Brick{ID: "arduino:builtin", Version: "1.0.0"}, "cannot be pinned to a version"},
+		{"an invalid id", app.Brick{ID: "camera"}, `invalid brick id "camera"`},
+		{"an invalid version", app.Brick{ID: "acme:camera", Version: "1.0.0+"}, `invalid version "1.0.0+"`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := CreateApp(CreateAppRequest{Name: "invalid-bricks", Bricks: []app.Brick{test.brick}}, bricksIndex, idProvider, cfg)
+			require.ErrorIs(t, err, ErrBadRequest)
+			require.ErrorIs(t, err, bricksindex.ErrInvalidAppBrick)
+			require.ErrorContains(t, err, test.wantErr)
+			require.NoDirExists(t, cfg.AppsDir().Join("invalid-bricks").String())
+		})
+	}
+}
+
 func TestCloneApp(t *testing.T) {
 	cfg := setTestOrchestratorConfig(t)
 	idProvider := appid.NewAppProvider(cfg, unoQPlatform)
