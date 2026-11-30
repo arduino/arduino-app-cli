@@ -136,7 +136,7 @@ func TestBrickCreateThirdParty(t *testing.T) {
 
 	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 	require.NoError(t, err)
-	brickService := NewService(nil, bricksIndex.WithInstalledBricks(bricksDir))
+	brickService := NewService(nil, bricksIndex.WithInstalledBricks(bricksDir), nil)
 
 	newApp := func(t *testing.T) *paths.Path {
 		appDir := paths.New(t.TempDir(), "app")
@@ -1209,7 +1209,7 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 
 	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 	require.NoError(t, err)
-	svc := NewService(&modelsindex.ModelsIndex{}, bricksIndex.WithInstalledBricks(bricksDir))
+	svc := NewService(&modelsindex.ModelsIndex{}, bricksIndex.WithInstalledBricks(bricksDir), nil)
 
 	a := &app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{
 		{ID: "acme:weather", Version: "1.0.0"},

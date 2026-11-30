@@ -49,7 +49,8 @@ func newCreateCmd(cfg config.Configuration) *cobra.Command {
 	cmd.Flags().BoolVarP(&noSketch, "no-sketch", "", false, "Do not include Sketch files")
 
 	_ = cmd.RegisterFlagCompletionFunc("bricks", completion.BrickIDsWithFilterFunc(func(b bricks.BrickListItem) bool {
-		return b.IsInstalled() && !slices.Contains(brickIDs, b.ID)
+		// The bricks of the index that are not installed are installed when the app starts.
+		return !slices.Contains(brickIDs, b.ID)
 	}))
 	_ = cmd.RegisterFlagCompletionFunc("from-app", completion.ApplicationNames(cfg))
 

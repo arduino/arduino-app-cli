@@ -1002,7 +1002,7 @@ func TestCheckAppBrick(t *testing.T) {
 				return
 			}
 			require.NotNil(t, brick)
-			require.Equal(t, test.want, brick.Name+"@"+brick.Version)
+			require.Equal(t, test.want, brick.Name+"@"+brick.Version())
 		})
 	}
 }

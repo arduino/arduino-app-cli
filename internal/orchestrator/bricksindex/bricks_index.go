@@ -152,6 +152,15 @@ func (b Brick) InstalledFromIndex() bool {
 	return len(b.Versions) > 0
 }
 
+// Version returns the version the files of the brick are of, empty if it is not installed from
+// the remote bricks index.
+func (b Brick) Version() string {
+	if len(b.Versions) == 0 {
+		return ""
+	}
+	return b.Versions[0].Version
+}
+
 type BrickVariable struct {
 	Name         string `yaml:"name"`
 	DefaultValue string `yaml:"default_value"`

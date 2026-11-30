@@ -117,7 +117,7 @@ func newAppDetailsResult(
 		brick := appDetailsBrick{ID: appBrick.ID, Status: string(status), Version: appBrick.Version, Model: appBrick.Model}
 		if definition != nil {
 			brick.Name = definition.Name
-			brick.Version = definition.Version
+			brick.Version = definition.Version()
 			brick.Category = definition.Category
 			for _, variable := range definition.Variables {
 				if variable.Hidden {
