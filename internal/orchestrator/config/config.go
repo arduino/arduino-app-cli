@@ -201,16 +201,10 @@ func (c *Configuration) EnsureFolders() error {
 	if err := mkSharedDirAll(c.AssetDir()); err != nil {
 		return err
 	}
-	if err := chmodSharedDir(c.AssetDir()); err != nil {
-		return err
-	}
 	if err := c.CustomModelsDir().MkdirAll(); err != nil {
 		return err
 	}
 	if err := mkSharedDirAll(c.ReleasesDir()); err != nil {
-		return err
-	}
-	if err := chmodSharedDir(c.ReleasesDir()); err != nil {
 		return err
 	}
 
