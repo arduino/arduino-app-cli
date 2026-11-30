@@ -70,7 +70,7 @@ func (idx *RemoteIndex) bricks() []RemoteBrick {
 // IsOrphan reports whether a brick installed from the index is no longer in it.
 // Without an index to compare with (missing, invalid or empty), no brick is an orphan.
 func (idx *RemoteIndex) IsOrphan(brick Brick) bool {
-	if brick.Version == "" {
+	if !brick.InstalledFromIndex() {
 		return false
 	}
 	bricks := idx.bricks()

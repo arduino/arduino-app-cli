@@ -16,8 +16,7 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
-// installedBricks returns, for each installed brick, its latest version that supports the board,
-// sorted by id.
+// installedBricks returns the installed bricks that support the board, sorted by id.
 func (b *BricksIndex) installedBricks() []Brick {
 	var res []Brick
 	for _, id := range b.installedIDs() {
@@ -47,7 +46,7 @@ func (b *BricksIndex) AllInstalledBricks() []Brick {
 				slog.Warn("skipping invalid installed brick", "path", brickDir, "error", err)
 				continue
 			}
-			brick.Version = version.String()
+			brick.Versions = []BrickVersion{{Version: version.String(), Installed: true}}
 			res = append(res, brick)
 		}
 	}
@@ -83,8 +82,8 @@ func (b *BricksIndex) installedIDs() []string {
 	return res
 }
 
-// findInstalledBrick returns the latest installed version of the brick that supports the board.
-// Versions that are not valid installed bricks are skipped.
+// findInstalledBrick returns the installed brick with every installed version that supports the board.
+// The files are of the latest one. Versions that are not valid installed bricks are skipped.
 func (b *BricksIndex) findInstalledBrick(id string) (Brick, bool) {
 	namespace, name, err := splitBrickID(id)
 	if b.installedDir == nil || err != nil {
@@ -96,6 +95,8 @@ func (b *BricksIndex) findInstalledBrick(id string) (Brick, bool) {
 		slog.Warn("cannot read the installed bricks", "error", err)
 		return Brick{}, false
 	}
+	var res Brick
+	var installed []BrickVersion
 	for _, version := range slices.Backward(versions) {
 		brickDir := nameDir.Join(version.String())
 		brick, err := loadInstalledBrick(b.platform, brickDir, namespace, name)
@@ -103,12 +104,19 @@ func (b *BricksIndex) findInstalledBrick(id string) (Brick, bool) {
 			slog.Warn("skipping invalid installed brick", "path", brickDir, "error", err)
 			continue
 		}
-		if brick.SupportsBoard(b.platform) {
-			brick.Version = version.String()
-			return brick, true
+		if !brick.SupportsBoard(b.platform) {
+			continue
 		}
+		if installed == nil {
+			res = brick
+		}
+		installed = append(installed, BrickVersion{Version: version.String(), Installed: true})
 	}
-	return Brick{}, false
+	if installed == nil {
+		return Brick{}, false
+	}
+	res.Versions = installed
+	return res, true
 }
 
 // FindBrick returns the brick with the given id in the given version. Without a version, it is
@@ -149,7 +157,7 @@ func (b *BricksIndex) FindBrick(id, version string) (*Brick, bool) {
 	if !brick.SupportsBoard(b.platform) {
 		return nil, false
 	}
-	brick.Version = installed.String()
+	brick.Versions = []BrickVersion{{Version: installed.String(), Installed: true}}
 	return &brick, true
 }
 

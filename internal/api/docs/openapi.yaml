@@ -1096,9 +1096,19 @@ paths:
       - Application
   /v1/bricks:
     get:
-      description: Returns all the existing bricks. Bricks that are ready to use are
-        marked as installed.
+      description: Returns the built-in bricks and the bricks of the bricks index,
+        one entry per brick. The bricks of the index list their versions that support
+        the board, from the newest, marking the installed ones.
       operationId: getBricks
+      parameters:
+      - description: Return only the bricks that contain every word of the query,
+          ignoring case.
+        in: query
+        name: query
+        schema:
+          description: Return only the bricks that contain every word of the query,
+            ignoring case.
+          type: string
       responses:
         "200":
           content:
@@ -2255,6 +2265,8 @@ components:
           type: string
         author:
           type: string
+        built_in:
+          type: boolean
         category:
           type: string
         code_examples:
@@ -2278,12 +2290,16 @@ components:
           type: string
         name:
           type: string
+        namespace:
+          type: string
+        orphan:
+          type: boolean
         readme:
+          type: string
+        readme_url:
           type: string
         require_model:
           type: boolean
-        status:
-          type: string
         used_by_apps:
           items:
             $ref: '#/components/schemas/AppReference'
@@ -2295,6 +2311,10 @@ components:
           description: 'Deprecated: use config_variables instead. This field is kept
             for backward compatibility.'
           type: object
+        versions:
+          items:
+            $ref: '#/components/schemas/BrickVersion'
+          type: array
       type: object
     BrickExamples:
       properties:
@@ -2312,6 +2332,8 @@ components:
       properties:
         author:
           type: string
+        built_in:
+          type: boolean
         category:
           type: string
         description:
@@ -2320,12 +2342,16 @@ components:
           type: string
         name:
           type: string
+        namespace:
+          type: string
+        orphan:
+          type: boolean
         require_model:
           type: boolean
-        status:
-          type: string
-        version:
-          type: string
+        versions:
+          items:
+            $ref: '#/components/schemas/BrickVersion'
+          type: array
       type: object
     BrickListResult:
       properties:
@@ -2370,6 +2396,13 @@ components:
           type: string
         required:
           type: boolean
+      type: object
+    BrickVersion:
+      properties:
+        installed:
+          type: boolean
+        version:
+          type: string
       type: object
     BrokenAppInfo:
       properties:

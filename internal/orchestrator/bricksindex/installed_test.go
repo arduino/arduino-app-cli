@@ -6,6 +6,7 @@
 package bricksindex
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/arduino/go-paths-helper"
@@ -27,12 +28,21 @@ func writeInstalledBrick(t *testing.T, bricksDir *paths.Path, folder, config str
 	}
 }
 
+// versionsOf returns the versions of the brick, comma separated.
+func versionsOf(b Brick) string {
+	versions := make([]string, len(b.Versions))
+	for i, v := range b.Versions {
+		versions[i] = v.Version
+	}
+	return strings.Join(versions, ",")
+}
+
 func TestInstalledBricks(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
 	write := func(folder, config string) { writeInstalledBrick(t, bricksDir, folder, config) }
 	write("acme/camera/1.10.0", "id: acme:camera\nname: Camera\n")
 	write("acme/camera/1.2.0", "id: acme:camera\nname: Camera\n")
-	write("acme/camera/1.11.0", "id: acme:other\n") // declares another id: the previous version is used
+	write("acme/camera/1.11.0", "id: acme:other\n") // declares another id: skipped
 	write("acme/audio/1.0.0", "id: acme:audio\nname: Audio\n")
 	require.NoError(t, bricksDir.Join("acme", "audio", "1.0.0", "docs").MkdirAll())
 	require.NoError(t, bricksDir.Join("acme", "audio", "1.0.0", "docs", "API.md").WriteFile([]byte("api")))
@@ -47,11 +57,11 @@ func TestInstalledBricks(t *testing.T) {
 	got := make([]string, 0, len(installed))
 	for _, b := range installed {
 		require.Equal(t, "acme", b.Source)
-		got = append(got, b.ID+"@"+b.Version+" "+b.Name)
+		got = append(got, b.ID+"@"+versionsOf(b)+" "+b.Name)
 	}
 	require.Equal(t, []string{
 		"acme:audio@1.0.0 Audio",
-		"acme:camera@1.10.0 Camera",
+		"acme:camera@1.10.0,1.2.0 Camera",
 	}, got)
 	audioDir := bricksDir.Join("acme", "audio", "1.0.0")
 	require.Equal(t, audioDir.Join("src", "audio").String(), installed[0].FullPath.String())
@@ -79,7 +89,7 @@ func TestBricksIndexWithInstalledBricks(t *testing.T) {
 	t.Run("latest supported version", func(t *testing.T) {
 		brick, ok := index.FindBrickByID("acme:camera")
 		require.True(t, ok)
-		require.Equal(t, "1.10.0", brick.Version)
+		require.Equal(t, "1.10.0", brick.Versions[0].Version)
 		require.Equal(t, "acme", brick.Source)
 	})
 
@@ -98,16 +108,16 @@ func TestBricksIndexWithInstalledBricks(t *testing.T) {
 		bricks := index.ListBricks()
 		got := make([]string, 0, len(bricks))
 		for _, b := range bricks {
-			got = append(got, b.ID+"@"+b.Version)
+			got = append(got, b.ID+"@"+versionsOf(b))
 		}
-		require.ElementsMatch(t, []string{"arduino:builtin@", "acme:camera@1.10.0"}, got)
+		require.Equal(t, []string{"arduino:builtin@", "acme:camera@1.10.0,1.2.0"}, got)
 	})
 
 	t.Run("all installed versions", func(t *testing.T) {
 		bricks := index.AllInstalledBricks()
 		got := make([]string, 0, len(bricks))
 		for _, b := range bricks {
-			got = append(got, b.ID+"@"+b.Version)
+			got = append(got, b.ID+"@"+b.Versions[0].Version)
 		}
 		require.Equal(t, []string{
 			"acme:camera@1.2.0", "acme:camera@1.10.0", "acme:camera@2.0.0",
@@ -120,7 +130,7 @@ func TestBricksIndexWithInstalledBricks(t *testing.T) {
 		write("acme/audio/1.0.0", "id: acme:audio\nname: Audio\n")
 		brick, ok := index.FindBrickByID("acme:audio")
 		require.True(t, ok)
-		require.Equal(t, "1.0.0", brick.Version)
+		require.Equal(t, "1.0.0", brick.Versions[0].Version)
 	})
 
 	t.Run("not included without WithInstalledBricks", func(t *testing.T) {
@@ -202,7 +212,11 @@ func TestFindBrick(t *testing.T) {
 				return
 			}
 			require.True(t, found)
-			require.Equal(t, test.want, brick.Name+"@"+brick.Version)
+			var version string
+			if len(brick.Versions) > 0 {
+				version = brick.Versions[0].Version
+			}
+			require.Equal(t, test.want, brick.Name+"@"+version)
 		})
 	}
 }

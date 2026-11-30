@@ -5,6 +5,8 @@
 
 package bricks
 
+import "slices"
+
 type BrickListResult struct {
 	Bricks []BrickListItem `json:"bricks"`
 }
@@ -15,14 +17,26 @@ type BrickListItem struct {
 	Author       string `json:"author"`
 	Description  string `json:"description"`
 	Category     string `json:"category"`
-	Status       string `json:"status"`
 	RequireModel bool   `json:"require_model"`
 	BuiltIn      bool   `json:"built_in"`
-	// set only for the bricks of the remote bricks index: the installed version, or the latest for the board if not installed.
-	Version   string `json:"version,omitempty"`
-	Namespace string `json:"namespace,omitempty"`
+	Namespace    string `json:"namespace,omitempty"`
 	// Orphan is true for an installed brick of the remote index that is no longer in the index.
-	Orphan bool `json:"orphan"`
+	// It is omitted when false, so it is never set for built-in bricks.
+	Orphan bool `json:"orphan,omitempty"`
+	// Versions are set only for the bricks of the remote index.
+	Versions []BrickVersion `json:"versions,omitempty"`
+}
+
+// IsInstalled reports whether the brick can be used: built-in, or with at least one version installed.
+func (b BrickListItem) IsInstalled() bool {
+	return b.BuiltIn || slices.ContainsFunc(b.Versions, func(v BrickVersion) bool { return v.Installed })
+}
+
+// BrickVersion is a version of a brick of the remote index that supports the board: installed,
+// in the index, or both. The versions of a brick are sorted from the newest, so the first is the latest.
+type BrickVersion struct {
+	Version   string `json:"version"`
+	Installed bool   `json:"installed"`
 }
 
 type AppBrickInstancesResult struct {
@@ -100,7 +114,6 @@ type BrickDetailsResult struct {
 	Author                    string                   `json:"author"`
 	Description               string                   `json:"description"`
 	Category                  string                   `json:"category"`
-	Status                    string                   `json:"status"`
 	RequireModel              bool                     `json:"require_model"`
 	Variables                 map[string]BrickVariable `json:"variables,omitempty" description:"Deprecated: use config_variables instead. This field is kept for backward compatibility."`
 	Readme                    string                   `json:"readme"`
@@ -111,11 +124,8 @@ type BrickDetailsResult struct {
 	ConfigVariables           []BrickConfigVariable    `json:"config_variables"`
 	AIFrameworksCompatibility []string                 `json:"ai_frameworks_compatibility,omitempty"`
 	BuiltIn                   bool                     `json:"built_in"`
-	// Version and Namespace are set only for the bricks of the remote index.
-	// Version is the installed one, or the latest for the board if not installed.
-	Version   string `json:"version,omitempty"`
-	Namespace string `json:"namespace,omitempty"`
-	// ReadmeURL is the README of the release in the remote index: the installed one, or the latest for the board.
-	ReadmeURL         string   `json:"readme_url,omitempty"`
-	SupportedReleases []string `json:"supported_releases,omitempty"`
+	Namespace                 string                   `json:"namespace,omitempty"`
+	Orphan                    bool                     `json:"orphan,omitempty"`
+	ReadmeURL                 string                   `json:"readme_url,omitempty"`
+	Versions                  []BrickVersion           `json:"versions,omitempty"`
 }

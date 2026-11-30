@@ -994,14 +994,16 @@ Contains a JSON object with the details of an error.
 			OperationId: "getBricks",
 			Method:      http.MethodGet,
 			Path:        "/v1/bricks",
-			Request:     nil,
+			Request: (*struct {
+				Query string `query:"query" description:"Return only the bricks that contain every word of the query, ignoring case."`
+			})(nil),
 			CustomSuccessResponse: &CustomResponseDef{
 				ContentType:   "application/json",
 				DataStructure: bricks.BrickListResult{},
 				Description:   "Successful response",
 				StatusCode:    http.StatusOK,
 			},
-			Description: "Returns all the existing bricks. Bricks that are ready to use are marked as installed.",
+			Description: "Returns the built-in bricks and the bricks of the bricks index, one entry per brick. The bricks of the index list their versions that support the board, from the newest, marking the installed ones.",
 			Summary:     "Get a list of available bricks",
 			Tags:        []Tag{BrickTag},
 			PossibleErrors: []ErrorResponse{

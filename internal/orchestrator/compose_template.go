@@ -80,7 +80,7 @@ func generateComposeTemplate(
 		}
 
 		// Only the bricks installed from the bricks index have a version.
-		if idxBrick.Version != "" {
+		if len(idxBrick.Versions) > 0 {
 			mount, err := thirdPartyBrickMount(idxBrick)
 			if err != nil {
 				return err

@@ -311,6 +311,7 @@ type BrickDetailsResult struct {
 	AiFrameworksCompatibility *[]string              `json:"ai_frameworks_compatibility,omitempty"`
 	ApiDocsPath               *string                `json:"api_docs_path,omitempty"`
 	Author                    *string                `json:"author,omitempty"`
+	BuiltIn                   *bool                  `json:"built_in,omitempty"`
 	Category                  *string                `json:"category,omitempty"`
 	CodeExamples              *[]CodeExample         `json:"code_examples,omitempty"`
 	CompatibleModels          *[]AIModel             `json:"compatible_models,omitempty"`
@@ -318,13 +319,16 @@ type BrickDetailsResult struct {
 	Description               *string                `json:"description,omitempty"`
 	Id                        *string                `json:"id,omitempty"`
 	Name                      *string                `json:"name,omitempty"`
+	Namespace                 *string                `json:"namespace,omitempty"`
+	Orphan                    *bool                  `json:"orphan,omitempty"`
 	Readme                    *string                `json:"readme,omitempty"`
+	ReadmeUrl                 *string                `json:"readme_url,omitempty"`
 	RequireModel              *bool                  `json:"require_model,omitempty"`
-	Status                    *string                `json:"status,omitempty"`
 	UsedByApps                *[]AppReference        `json:"used_by_apps,omitempty"`
 
 	// Variables Deprecated: use config_variables instead. This field is kept for backward compatibility.
 	Variables *map[string]BrickVariable `json:"variables,omitempty"`
+	Versions  *[]BrickVersion           `json:"versions,omitempty"`
 }
 
 // BrickExamples defines model for BrickExamples.
@@ -336,14 +340,16 @@ type BrickExamples struct {
 
 // BrickListItem defines model for BrickListItem.
 type BrickListItem struct {
-	Author       *string `json:"author,omitempty"`
-	Category     *string `json:"category,omitempty"`
-	Description  *string `json:"description,omitempty"`
-	Id           *string `json:"id,omitempty"`
-	Name         *string `json:"name,omitempty"`
-	RequireModel *bool   `json:"require_model,omitempty"`
-	Status       *string `json:"status,omitempty"`
-	Version      *string `json:"version,omitempty"`
+	Author       *string         `json:"author,omitempty"`
+	BuiltIn      *bool           `json:"built_in,omitempty"`
+	Category     *string         `json:"category,omitempty"`
+	Description  *string         `json:"description,omitempty"`
+	Id           *string         `json:"id,omitempty"`
+	Name         *string         `json:"name,omitempty"`
+	Namespace    *string         `json:"namespace,omitempty"`
+	Orphan       *bool           `json:"orphan,omitempty"`
+	RequireModel *bool           `json:"require_model,omitempty"`
+	Versions     *[]BrickVersion `json:"versions,omitempty"`
 }
 
 // BrickListResult defines model for BrickListResult.
@@ -368,6 +374,12 @@ type BrickVariable struct {
 	DefaultValue *string `json:"default_value,omitempty"`
 	Description  *string `json:"description,omitempty"`
 	Required     *bool   `json:"required,omitempty"`
+}
+
+// BrickVersion defines model for BrickVersion.
+type BrickVersion struct {
+	Installed *bool   `json:"installed,omitempty"`
+	Version   *string `json:"version,omitempty"`
 }
 
 // BrokenAppInfo defines model for BrokenAppInfo.
@@ -719,6 +731,12 @@ type StartAppParams struct {
 	Verbose *bool `form:"verbose,omitempty" json:"verbose,omitempty"`
 }
 
+// GetBricksParams defines parameters for GetBricks.
+type GetBricksParams struct {
+	// Query Return only the bricks that contain every word of the query, ignoring case.
+	Query *string `form:"query,omitempty" json:"query,omitempty"`
+}
+
 // UninstallBrickParams defines parameters for UninstallBrick.
 type UninstallBrickParams struct {
 	// Version The version to uninstall. Without it, every installed version is uninstalled.
@@ -1011,7 +1029,7 @@ type ClientInterface interface {
 	StopApp(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetBricks request
-	GetBricks(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetBricks(ctx context.Context, params *GetBricksParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// UninstallBrick request
 	UninstallBrick(ctx context.Context, id string, params *UninstallBrickParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1539,8 +1557,8 @@ func (c *Client) StopApp(ctx context.Context, id string, reqEditors ...RequestEd
 	return c.Client.Do(req)
 }
 
-func (c *Client) GetBricks(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetBricksRequest(c.Server)
+func (c *Client) GetBricks(ctx context.Context, params *GetBricksParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetBricksRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -3220,7 +3238,7 @@ func NewStopAppRequest(server string, id string) (*http.Request, error) {
 }
 
 // NewGetBricksRequest generates requests for GetBricks
-func NewGetBricksRequest(server string) (*http.Request, error) {
+func NewGetBricksRequest(server string, params *GetBricksParams) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -3236,6 +3254,33 @@ func NewGetBricksRequest(server string) (*http.Request, error) {
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Query != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "query", *params.Query, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -4332,7 +4377,7 @@ type ClientWithResponsesInterface interface {
 	StopAppWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*StopAppResp, error)
 
 	// GetBricksWithResponse request
-	GetBricksWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetBricksResp, error)
+	GetBricksWithResponse(ctx context.Context, params *GetBricksParams, reqEditors ...RequestEditorFn) (*GetBricksResp, error)
 
 	// UninstallBrickWithResponse request
 	UninstallBrickWithResponse(ctx context.Context, id string, params *UninstallBrickParams, reqEditors ...RequestEditorFn) (*UninstallBrickResp, error)
@@ -6346,8 +6391,8 @@ func (c *ClientWithResponses) StopAppWithResponse(ctx context.Context, id string
 }
 
 // GetBricksWithResponse request returning *GetBricksResp
-func (c *ClientWithResponses) GetBricksWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetBricksResp, error) {
-	rsp, err := c.GetBricks(ctx, reqEditors...)
+func (c *ClientWithResponses) GetBricksWithResponse(ctx context.Context, params *GetBricksParams, reqEditors ...RequestEditorFn) (*GetBricksResp, error) {
+	rsp, err := c.GetBricks(ctx, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
