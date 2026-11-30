@@ -167,16 +167,37 @@ func mergeVersions(installed []*semver.Version, released []*semver.Version) []Br
 	return res
 }
 
+const (
+	statusInstalled    = "installed"
+	statusNotInstalled = "not_installed"
+	statusNotFound     = "not_found"
+)
+
+// findInstanceBrick returns the definition of a brick of the app, in the version the app pins it
+// to, and the status of the brick instance. The definition is nil if the brick is not installed.
+func findInstanceBrick(index *bricksindex.BricksIndex, instance app.Brick) (*bricksindex.Brick, string) {
+	if brick, found := index.FindBrick(instance.ID, instance.Version); found {
+		return brick, statusInstalled
+	}
+	// A local or built-in brick is always found, unless it is pinned: only a valid third-party
+	// brick can be installed by the start of the app.
+	if _, err := index.CheckAppBrick(instance.ID, instance.Version); err == nil {
+		return nil, statusNotInstalled
+	}
+	return nil, statusNotFound
+}
+
 func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResult {
 	res := AppBrickInstancesResult{BrickInstances: make([]AppBrickInstanceListItem, len(a.Descriptor.Bricks))}
 	bricksIndex := a.Bricks(s.bricksIndex)
 	for i, brickInstance := range a.Descriptor.Bricks {
-		brick, found := bricksIndex.FindBrickByID(brickInstance.ID)
-		if !found {
+		brick, status := findInstanceBrick(bricksIndex, brickInstance)
+		if brick == nil {
 			res.BrickInstances[i] = AppBrickInstanceListItem{
-				ID:     brickInstance.ID,
-				Name:   brickInstance.ID, // using the ID as name to avoid empty UI element
-				Status: "not_found",
+				ID:      brickInstance.ID,
+				Name:    brickInstance.ID, // using the ID as name to avoid empty UI element
+				Status:  status,
+				Version: brickInstance.Version,
 			}
 			continue
 		}
@@ -188,7 +209,8 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 			Name:            brick.Name,
 			Author:          brick.Source,
 			Category:        brick.Category,
-			Status:          "installed",
+			Status:          status,
+			Version:         brick.Version,
 			RequireModel:    brick.RequireModel,
 			ModelID:         apimodels.EncodeModelID(cmp.Or(brickInstance.Model, brick.ModelName)),
 			Variables:       variablesMap,
@@ -218,17 +240,33 @@ func compatibleModels(ctx context.Context, models *modelsindex.Lookup, brickID s
 }
 
 func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp, brickID string) (AppBrickInstanceDetails, error) {
-	brick, found := a.Bricks(s.bricksIndex).FindBrickByID(brickID)
-	if !found {
-		return AppBrickInstanceDetails{}, ErrBrickNotFound
-	}
+	bricksIndex := a.Bricks(s.bricksIndex)
 	// Check if the brick is already added in the app
 	brickIndex := slices.IndexFunc(a.Descriptor.Bricks, func(b app.Brick) bool { return b.ID == brickID })
 	if brickIndex == -1 {
+		if _, found := bricksIndex.FindBrickByID(brickID); !found {
+			return AppBrickInstanceDetails{}, ErrBrickNotFound
+		}
 		return AppBrickInstanceDetails{}, fmt.Errorf("brick %s not added in the app", brickID)
 	}
+	brickInstance := a.Descriptor.Bricks[brickIndex]
 
-	variables, configVariables := getInstanceBrickConfigVariableDetails(brick, a.Descriptor.Bricks[brickIndex].Variables)
+	brick, status := findInstanceBrick(bricksIndex, brickInstance)
+	switch status {
+	case statusNotFound:
+		return AppBrickInstanceDetails{}, ErrBrickNotFound
+	case statusNotInstalled:
+		// Nothing more is known of the brick until it is installed.
+		return AppBrickInstanceDetails{
+			ID:               brickID,
+			Name:             brickID, // using the ID as name to avoid empty UI element
+			Status:           status,
+			Version:          brickInstance.Version,
+			CompatibleModels: []AIModel{},
+		}, nil
+	}
+
+	variables, configVariables := getInstanceBrickConfigVariableDetails(brick, brickInstance.Variables)
 
 	var readme string
 	if r, err := brick.GetReadmeFile(); err == nil {
@@ -242,11 +280,12 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 		Name:             brick.Name,
 		Author:           brick.Source,
 		Category:         brick.Category,
-		Status:           "installed", // For now every Arduino brick are installed
+		Status:           status,
+		Version:          brick.Version,
 		RequireModel:     brick.RequireModel,
 		Variables:        variables,
 		ConfigVariables:  configVariables,
-		ModelID:          apimodels.EncodeModelID(cmp.Or(a.Descriptor.Bricks[brickIndex].Model, brick.ModelName)),
+		ModelID:          apimodels.EncodeModelID(cmp.Or(brickInstance.Model, brick.ModelName)),
 		CompatibleModels: compatibleModels(ctx, s.modelsIndex.NewLookup(), brick.ID),
 		Readme:           readme,
 	}, nil
@@ -581,7 +620,7 @@ func (s *Service) BrickUpdate(
 		return ErrVersionNotUpdatable
 	}
 
-	brickFromIndex, present := appCurrent.Bricks(s.bricksIndex).FindBrickByID(req.ID)
+	brickFromIndex, present := appCurrent.FindBrick(appCurrent.Bricks(s.bricksIndex), req.ID)
 	if !present {
 		return fmt.Errorf("brick %q not found into the brick index", req.ID)
 	}

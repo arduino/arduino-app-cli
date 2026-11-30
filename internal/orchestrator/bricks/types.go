@@ -48,7 +48,8 @@ type AppBrickInstanceListItem struct {
 	Name             string                `json:"name"`
 	Author           string                `json:"author"`
 	Category         string                `json:"category"`
-	Status           string                `json:"status"`
+	Status           string                `json:"status" description:"installed, not_installed or not_found. not_installed is a third-party brick that is not installed in the version the app uses, the start of the app installs it."`
+	Version          string                `json:"version,omitempty" description:"The version of a third-party brick: the installed one the app uses or, if it is not installed, the one the app pins it to."`
 	Variables        map[string]string     `json:"variables,omitempty" description:"Deprecated: use config_variables instead. This field is kept for backward compatibility."`
 	ConfigVariables  []BrickConfigVariable `json:"config_variables,omitempty"`
 	RequireModel     bool                  `json:"require_model"`
@@ -64,6 +65,7 @@ type AppBrickInstanceDetails struct {
 	Author           string                `json:"author"`
 	Category         string                `json:"category"`
 	Status           string                `json:"status"`
+	Version          string                `json:"version,omitempty"`
 	Variables        map[string]string     `json:"variables,omitempty" description:"Deprecated: use config_variables instead. This field is kept for backward compatibility."`
 	ConfigVariables  []BrickConfigVariable `json:"config_variables,omitempty"`
 	RequireModel     bool                  `json:"require_model"`

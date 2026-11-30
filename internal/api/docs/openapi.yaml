@@ -2058,6 +2058,9 @@ components:
         require_model:
           type: boolean
         status:
+          description: 'installed or not_installed. not_installed is a third-party
+            brick that is not installed in the version the app uses, the start of
+            the app installs it: until then, only its id and version are known.'
           type: string
         variables:
           additionalProperties:
@@ -2065,6 +2068,10 @@ components:
           description: 'Deprecated: use config_variables instead. This field is kept
             for backward compatibility.'
           type: object
+        version:
+          description: 'The version of a third-party brick: the installed one the
+            app uses or, if it is not installed, the one the app pins it to.'
+          type: string
       type: object
     AppBrickInstanceListItem:
       properties:
@@ -2093,6 +2100,9 @@ components:
         require_model:
           type: boolean
         status:
+          description: installed, not_installed or not_found. not_installed is a third-party
+            brick that is not installed in the version the app uses, the start of
+            the app installs it.
           type: string
         variables:
           additionalProperties:
@@ -2100,6 +2110,10 @@ components:
           description: 'Deprecated: use config_variables instead. This field is kept
             for backward compatibility.'
           type: object
+        version:
+          description: 'The version of a third-party brick: the installed one the
+            app uses or, if it is not installed, the one the app pins it to.'
+          type: string
       type: object
     AppBrickInstancesResult:
       properties:
