@@ -56,7 +56,6 @@ func NewService(
 }
 
 func (s *Service) List(query string, platform platform.Platform) BrickListResult {
-	// TODO: implement orphan bricks field
 	res := BrickListResult{Bricks: []BrickListItem{}}
 
 	bricks := s.bricksIndex.Search(query)
@@ -82,6 +81,7 @@ func (s *Service) List(query string, platform platform.Platform) BrickListResult
 			Version:      brick.Version,
 			Namespace:    brick.Namespace,
 			BuiltIn:      isBuiltin,
+			Orphan:       s.remoteIndex.IsOrphan(brick),
 		})
 	}
 

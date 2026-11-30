@@ -21,6 +21,8 @@ type BrickListItem struct {
 	// set only for the bricks of the remote bricks index: the installed version, or the latest for the board if not installed.
 	Version   string `json:"version,omitempty"`
 	Namespace string `json:"namespace,omitempty"`
+	// Orphan is true for an installed brick of the remote index that is no longer in the index.
+	Orphan bool `json:"orphan"`
 }
 
 type AppBrickInstancesResult struct {

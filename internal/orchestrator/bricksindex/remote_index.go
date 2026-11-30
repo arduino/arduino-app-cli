@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/arduino/go-paths-helper"
@@ -64,6 +65,19 @@ func (idx *RemoteIndex) bricks() []RemoteBrick {
 		return nil
 	}
 	return saved.Bricks
+}
+
+// IsOrphan reports whether a brick installed from the index is no longer in it.
+// Without an index to compare with (missing, invalid or empty), no brick is an orphan.
+func (idx *RemoteIndex) IsOrphan(brick Brick) bool {
+	if brick.Version == "" {
+		return false
+	}
+	bricks := idx.bricks()
+	if len(bricks) == 0 {
+		return false
+	}
+	return !slices.ContainsFunc(bricks, func(b RemoteBrick) bool { return b.ID == brick.ID })
 }
 
 // RemoteBrick is a brick in the bricks index, with its releases.
