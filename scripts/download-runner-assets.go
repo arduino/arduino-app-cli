@@ -3,6 +3,8 @@
 // SPDX-FileCopyrightText: Arduino s.r.l. and/or its affiliated companies
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+//go:build ignore
+
 // Command download-runner-assets downloads the python runner's static assets (docs,
 // examples, compose templates, ...) bundled in the arduino/app-bricks-py release wheel.
 // It is what `task download-runner-assets` runs. This fetches the wheel straight from its

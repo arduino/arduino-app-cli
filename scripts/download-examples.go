@@ -3,11 +3,15 @@
 // SPDX-FileCopyrightText: Arduino s.r.l. and/or its affiliated companies
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Package examplesdownload downloads the examples of the arduino/app-bricks-examples
-// release, the same ones the `build-deb:clone-examples` task clones with git. This
-// fetches the release tarball straight from GitHub, so it needs no external tool besides
-// a network connection.
-package examplesdownload
+//go:build ignore
+
+// Command download-examples downloads the examples of the arduino/app-bricks-examples
+// release at the version set in config.ExamplesVersion, the same ones the
+// `build-deb:clone-examples` task clones with git. This fetches the release tarball
+// straight from GitHub, so it needs no external tool besides a network connection.
+//
+// Usage: go run ./scripts/download-examples.go <dest>
+package main
 
 import (
 	"archive/tar"
@@ -21,6 +25,8 @@ import (
 
 	"github.com/arduino/go-paths-helper"
 	"go.bug.st/downloader/v3"
+
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 )
 
 const (
@@ -34,21 +40,28 @@ const (
 // included are the entries of the repository root that make up the examples.
 var included = []string{"core-and-foundational", "inspirational", "bricks", "examples.json"}
 
-// Downloader fetches the examples of a version from GitHub.
-type Downloader struct{}
+func main() {
+	if len(os.Args) != 2 {
+		fmt.Fprintf(os.Stderr, "Usage: go run ./scripts/download-examples.go <dest>\n")
+		os.Exit(1)
+	}
+	dest := paths.New(os.Args[1])
 
-// NewDownloader returns a ready-to-use Downloader.
-func NewDownloader() *Downloader {
-	return &Downloader{}
+	fmt.Printf("Downloading examples version %s into %s...\n", config.ExamplesVersion, dest.Join("examples"))
+	if err := downloadExamples(context.Background(), config.ExamplesVersion, dest); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to download examples: %s\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("Examples successfully downloaded to %s.\n", dest.Join("examples"))
 }
 
-// Download fetches the tarball of the given examples version and extracts the examples
-// into dest/examples, wiping that directory first.
-func (d *Downloader) Download(ctx context.Context, version string, dest *paths.Path) error {
+// downloadExamples fetches the tarball of the given examples version and extracts the
+// examples into dest/examples, wiping that directory first.
+func downloadExamples(ctx context.Context, version string, dest *paths.Path) error {
 	url := fmt.Sprintf("https://github.com/%s/%s/archive/refs/tags/%s.tar.gz", owner, repo, version)
 
 	// Downloaded to a temp file, not buffered in memory: go.bug.st/downloader streams it
-	// to disk and extract reads it back from there.
+	// to disk and extractExamples reads it back from there.
 	tarball, err := os.CreateTemp("", "examples-*.tar.gz")
 	if err != nil {
 		return fmt.Errorf("cannot create a temporary file: %w", err)
@@ -57,9 +70,9 @@ func (d *Downloader) Download(ctx context.Context, version string, dest *paths.P
 	_ = tarball.Close()
 	defer os.Remove(tarballPath)
 
-	config := downloader.GetDefaultConfig()
-	config.InactivityTimeout = 30 * time.Second
-	if err := downloader.DownloadWithConfig(ctx, tarballPath, url, config); err != nil {
+	downloaderConfig := downloader.GetDefaultConfig()
+	downloaderConfig.InactivityTimeout = 30 * time.Second
+	if err := downloader.DownloadWithConfig(ctx, tarballPath, url, downloaderConfig); err != nil {
 		return fmt.Errorf("cannot download examples %s: %w", version, err)
 	}
 
@@ -67,16 +80,16 @@ func (d *Downloader) Download(ctx context.Context, version string, dest *paths.P
 	if err := examplesDir.RemoveAll(); err != nil {
 		return fmt.Errorf("cannot clean up %s: %w", examplesDir, err)
 	}
-	if err := extract(tarballPath, examplesDir); err != nil {
+	if err := extractExamples(tarballPath, examplesDir); err != nil {
 		_ = examplesDir.RemoveAll()
 		return fmt.Errorf("cannot extract examples %s: %w", version, err)
 	}
 	return nil
 }
 
-// extract unpacks the examples of the tarball into dest. GitHub wraps the repository in
-// a single <repo>-<version>/ folder, which is stripped.
-func extract(tarballPath string, dest *paths.Path) error {
+// extractExamples unpacks the examples of the tarball into dest. GitHub wraps the
+// repository in a single <repo>-<version>/ folder, which is stripped.
+func extractExamples(tarballPath string, dest *paths.Path) error {
 	f, err := os.Open(tarballPath)
 	if err != nil {
 		return err
