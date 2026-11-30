@@ -23,7 +23,7 @@ func TestMergeVersions(t *testing.T) {
 		return res
 	}
 	v := semver.MustParse
-	releases := []*bricksindex.RemoteRelease{{Version: v("1.0.0"), Size: 100}, {Version: v("1.2.0"), Size: 120}} // from the oldest, as SupportedReleases
+	releases := []*bricksindex.RemoteRelease{{Version: v("1.2.0"), Size: 120}, {Version: v("1.0.0"), Size: 100}} // from the newest, as SupportedReleases
 
 	t.Run("not installed lists the releases from the newest", func(t *testing.T) {
 		require.Equal(t, []BrickVersion{

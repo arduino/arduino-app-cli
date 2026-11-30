@@ -160,7 +160,7 @@ func TestFindBrickRelease(t *testing.T) {
 	for _, r := range releases {
 		versions = append(versions, r.Version.String())
 	}
-	require.Equal(t, []string{"1.2.0", "1.9.0"}, versions)
+	require.Equal(t, []string{"1.9.0", "1.2.0"}, versions)
 }
 func TestInstall(t *testing.T) {
 	const image = "ghcr.io/acme/camera:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"

@@ -157,7 +157,7 @@ func (b *RemoteBrick) Latest(platform platform.Platform) *RemoteRelease {
 	return latest
 }
 
-// SupportedReleases returns the releases that support the board of platform, sorted by version.
+// SupportedReleases returns the releases that support the board of platform, from the newest.
 func (b *RemoteBrick) SupportedReleases(platform platform.Platform) []*RemoteRelease {
 	var res []*RemoteRelease
 	for i := range b.Releases {
@@ -165,7 +165,7 @@ func (b *RemoteBrick) SupportedReleases(platform platform.Platform) []*RemoteRel
 			res = append(res, &b.Releases[i])
 		}
 	}
-	slices.SortFunc(res, func(a, b *RemoteRelease) int { return a.Version.CompareTo(b.Version) })
+	slices.SortFunc(res, func(a, b *RemoteRelease) int { return b.Version.CompareTo(a.Version) })
 	return res
 }
 

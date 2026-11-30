@@ -339,7 +339,11 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 		}
 
 		// Not installed: the releases for the board, from the newest.
-		versions := mergeVersions(nil, remoteBrick.SupportedReleases(platform))
+		releases := remoteBrick.SupportedReleases(platform)
+		versions := make([]BrickVersion, len(releases))
+		for i, release := range releases {
+			versions[i] = BrickVersion{Version: release.Version.String(), Size: release.Size}
+		}
 		return BrickDetailsResult{
 			ID:               remoteBrick.ID,
 			Name:             remoteBrick.Name,
@@ -509,9 +513,10 @@ func getUsedByApps(cfg config.Configuration, brickId string, idProvider *appid.P
 					return []AppReference{}, fmt.Errorf("failed to get app ID for %s: %w", app.FullPath, err)
 				}
 				usedByApps = append(usedByApps, AppReference{
-					Name: app.Name,
-					ID:   id.String(),
-					Icon: app.Descriptor.Icon,
+					Name:    app.Name,
+					ID:      id.String(),
+					Icon:    app.Descriptor.Icon,
+					Version: b.Version,
 				})
 				break
 			}
