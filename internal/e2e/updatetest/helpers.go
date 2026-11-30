@@ -216,6 +216,17 @@ func dockerExec(t *testing.T, containerName string, command ...string) ([]byte, 
 	return exec.CommandContext(ctx, "docker", args...).CombinedOutput() //nolint:gosec
 }
 
+// dockerExecDetached starts a command in the container and returns without
+// waiting for it. The command keeps running until the container is removed.
+func dockerExecDetached(t *testing.T, containerName string, command ...string) {
+	t.Helper()
+
+	args := append([]string{"exec", "-d", containerName}, command...)
+	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil { //nolint:gosec
+		t.Fatalf("failed to run detached command: %v\n%s", err, out)
+	}
+}
+
 // getAppCliVersion reports the running daemon's version, not the binary on disk.
 func getAppCliVersion(t *testing.T, containerName string) string {
 	t.Helper()
@@ -417,6 +428,79 @@ func putUpdateRequest(t *testing.T, host string) {
 
 	require.Equal(t, 202, resp.StatusCode)
 
+}
+
+// updateApplyError mirrors the daemon's error body for a failed apply request.
+type updateApplyError struct {
+	Code    string `json:"code"`
+	Details string `json:"details"`
+}
+
+// applyUpdateExpectingError calls the apply endpoint and returns the decoded
+// error. A failure here is synchronous: it comes from listing the upgradable
+// packages, before the asynchronous upgrade starts.
+func applyUpdateExpectingError(t *testing.T, host string) updateApplyError {
+	t.Helper()
+
+	url := fmt.Sprintf("http://%s/v1/system/update/apply", host)
+	req, err := http.NewRequest(http.MethodPut, url, nil)
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	var applyErr updateApplyError
+	require.NoError(t, json.Unmarshal(body, &applyErr))
+	require.Equal(t, http.StatusInternalServerError, resp.StatusCode,
+		"expected a failure before the upgrade starts, got %d: %s", resp.StatusCode, body)
+	require.NotEmpty(t, applyErr.Code, "the error body carries no code: %s", body)
+	return applyErr
+}
+
+// holdAptLock keeps the apt locks for the whole test, so apt-get fails with
+// "Could not get lock" instead of waiting. apt takes fcntl locks, which flock(1)
+// does not conflict with, hence the python holder.
+func holdAptLock(t *testing.T, containerName string) {
+	t.Helper()
+
+	const holder = `
+import fcntl, time
+held = []
+for path in ("/var/lib/apt/lists/lock", "/var/lib/dpkg/lock-frontend"):
+    f = open(path, "w")
+    fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    held.append(f)
+open("/tmp/apt-lock-held", "w").close()
+time.sleep(300)
+`
+
+	// Detached: the exec returns while python keeps the locks.
+	dockerExecDetached(t, containerName, "python3", "-c", holder)
+
+	// Wait until the locks are taken, so apt cannot slip in first.
+	require.Eventually(t, func() bool {
+		_, err := dockerExec(t, containerName, "test", "-f", "/tmp/apt-lock-held")
+		return err == nil
+	}, 10*time.Second, 100*time.Millisecond, "the apt lock was never acquired")
+}
+
+// blockInternet makes the daemon's connectivity probe fail. /etc/resolv.conf and
+// /etc/hosts are per container, so this does not touch the host even when the
+// container shares its network. Both are needed: glibc merges /etc/hosts with
+// DNS, so pinning the host alone still resolves through the real DNS.
+func blockInternet(t *testing.T, containerName string) {
+	t.Helper()
+
+	// 192.0.2.1 is TEST-NET-1, never routed.
+	out, err := dockerExec(t, containerName, "sh", "-c",
+		"printf 'nameserver 192.0.2.1\\n' > /etc/resolv.conf && "+
+			"echo '192.0.2.1 downloads.arduino.cc' >> /etc/hosts")
+	require.NoError(t, err, "failed to block the network:\n%s", out)
 }
 
 func NewSSEClient(ctx context.Context, url string) iter.Seq2[Event, error] {

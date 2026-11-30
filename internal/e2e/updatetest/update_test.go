@@ -176,6 +176,25 @@ func TestUpdatePackage(t *testing.T) {
 			require.Equal(t, "v"+postUpdateVersion, toTag)
 			requireSudoRules(t, containerName)
 		})
+
+		// A held dpkg lock is reported by the apply request itself: listing the
+		// upgradable packages runs apt-get, which fails fast on the lock.
+		t.Run("APT lock held", func(t *testing.T) {
+			const containerName = "apt-test-update-lock"
+			startDaemonContainer(t, containerName, dockerImageName)
+			holdAptLock(t, containerName)
+
+			require.Equal(t, "APT_LOCK_HELD", applyUpdateExpectingError(t, daemonHost).Code)
+		})
+
+		// Without internet the daemon refuses before apt runs.
+		t.Run("No internet", func(t *testing.T) {
+			const containerName = "apt-test-update-offline"
+			startDaemonContainer(t, containerName, dockerImageName)
+			blockInternet(t, containerName)
+
+			require.Equal(t, "NO_INTERNET_CONNECTION", applyUpdateExpectingError(t, daemonHost).Code)
+		})
 	})
 
 	// The destination is a deb published before this branch, so none of the
