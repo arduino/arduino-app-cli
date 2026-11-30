@@ -103,7 +103,9 @@ func PrepareInstalledRelease(
 	return PrepareRelease(ctx, docker, arduinoApp, prj, cfg, plat, cb)
 }
 
-// imagesToCheck returns the images that no existing container uses: an image in use is already on the board.
+// Given a list of docker images to check that they exist on the board, this function returns a reduced
+// list, exluding all the images that are know to be present (because referenced by any of the containers
+// on the board). This is a performance optimization.
 func imagesToCheck(images []string, containers []container.Summary) []string {
 	known := make(map[string]bool, len(containers))
 	for _, c := range containers {
