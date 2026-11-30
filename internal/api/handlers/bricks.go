@@ -22,9 +22,13 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/render"
 )
 
-func HandleBrickList(brickService *bricks.Service) http.HandlerFunc {
+func HandleBrickList(brickService *bricks.Service, platform platform.Platform) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		render.EncodeResponse(w, http.StatusOK, brickService.List())
+		if query := r.URL.Query().Get("query"); query != "" {
+			render.EncodeResponse(w, http.StatusOK, brickService.Search(query, platform))
+			return
+		}
+		render.EncodeResponse(w, http.StatusOK, brickService.List(platform))
 	}
 }
 

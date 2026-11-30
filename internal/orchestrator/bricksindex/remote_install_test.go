@@ -189,7 +189,7 @@ func TestInstall(t *testing.T) {
 				composeFile, ok := b.GetComposeFile()
 				require.True(t, ok)
 				require.FileExists(t, composeFile.String())
-				prepared = append(prepared, b.ID+"@"+b.Version)
+				prepared = append(prepared, b.ID+"@"+b.Versions[0].Version)
 				return nil
 			}
 			res, err := Install(t.Context(), DownloadConfig("test"), bricksDir, cameraBrick, release, platform.Platform{}, progress, prepare)

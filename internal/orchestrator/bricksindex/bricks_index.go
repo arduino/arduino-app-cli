@@ -6,6 +6,7 @@
 package bricksindex
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -71,6 +72,7 @@ func (b *BricksIndex) IsBuiltIn(id string) bool {
 	return slices.ContainsFunc(b.BuiltInBricks, func(brick Brick) bool { return brick.ID == id })
 }
 
+// ListBricks returns the bricks of the app, the built-in ones and the installed ones, sorted by name.
 // TODO: use iterator instead of returning a slice
 func (b *BricksIndex) ListBricks() []Brick {
 	bricks := slices.Concat(b.AppBricks, b.BuiltInBricks)
@@ -81,9 +83,27 @@ func (b *BricksIndex) ListBricks() []Brick {
 		}
 	}
 	slices.SortFunc(bricks, func(a, b Brick) int {
-		return strings.Compare(a.Name, b.Name)
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
 	})
 	return bricks
+}
+
+// Search returns the bricks of ListBricks that contain every word of query, ignoring case.
+func (b *BricksIndex) Search(query string) []Brick {
+	return slices.DeleteFunc(b.ListBricks(), func(brick Brick) bool {
+		return !MatchesQuery(query, brick.ID, brick.Name, brick.Namespace, brick.Source, brick.Description)
+	})
+}
+
+// BrickVersion is a version of a brick of the remote bricks index.
+type BrickVersion struct {
+	Version   string
+	Installed bool
+}
+
+// InstalledFromIndex reports whether the brick was installed from the remote bricks index.
+func (b Brick) InstalledFromIndex() bool {
+	return len(b.Versions) > 0
 }
 
 type BrickVariable struct {
@@ -158,8 +178,10 @@ type Brick struct {
 	ModelConfigurationVariables []string                  `yaml:"model_configuration_variables,omitempty"`
 
 	Source string `yaml:"-"`
-	// Version is set only for the bricks installed from the bricks index.
-	Version string `yaml:"-"`
+	// Versions and Namespace are set only for the bricks installed from the remote bricks index.
+	// Versions are sorted from the newest; the files of the brick are of the first one.
+	Versions  []BrickVersion `yaml:"-"`
+	Namespace string         `yaml:"-"`
 
 	FullPath     *paths.Path `yaml:"-"`
 	ComposeFile  *paths.Path `yaml:"-"` // brick_compose.yaml file path, optional
@@ -426,4 +448,16 @@ func ParseBrickID(brickID string) (namespace, name string, err error) {
 		return "", "", errors.New("invalid ID")
 	}
 	return namespace, brickName, nil
+}
+
+// MatchesQuery reports whether every word of query is contained in the fields, ignoring case.
+// An empty query matches everything.
+func MatchesQuery(query string, fields ...string) bool {
+	text := strings.ToLower(strings.Join(fields, " "))
+	for _, term := range strings.Fields(strings.ToLower(query)) {
+		if !strings.Contains(text, term) {
+			return false
+		}
+	}
+	return true
 }

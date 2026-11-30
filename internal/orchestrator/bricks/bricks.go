@@ -13,10 +13,12 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/arduino/go-paths-helper"
 	yaml "github.com/goccy/go-yaml"
 	"go.bug.st/f"
+	semver "go.bug.st/relaxed-semver"
 
 	apimodels "github.com/arduino/arduino-app-cli/internal/api/models"
 	"github.com/arduino/arduino-app-cli/internal/fatomic"
@@ -38,31 +40,123 @@ var (
 type Service struct {
 	modelsIndex *modelsindex.ModelsIndex
 	bricksIndex *bricksindex.BricksIndex
+	remoteIndex *bricksindex.RemoteIndex
 }
 
 func NewService(
 	modelsIndex *modelsindex.ModelsIndex,
 	bricksIndex *bricksindex.BricksIndex,
+	remoteIndex *bricksindex.RemoteIndex,
 ) *Service {
 	return &Service{
 		modelsIndex: modelsIndex,
 		bricksIndex: bricksIndex,
+		remoteIndex: remoteIndex,
 	}
 }
 
-func (s *Service) List() BrickListResult {
-	bricks := s.bricksIndex.ListBricks()
-	res := BrickListResult{Bricks: make([]BrickListItem, len(bricks))}
-	for i, brick := range bricks {
-		res.Bricks[i] = BrickListItem{
+// List returns the installed bricks and the bricks of the remote index that are not installed, sorted by name.
+func (s *Service) List(platform platform.Platform) BrickListResult {
+	return s.listResult(s.bricksIndex.ListBricks(), s.remoteIndex.Search("", platform), platform)
+}
+
+// Search returns the bricks of List that contain every word of query, ignoring case.
+func (s *Service) Search(query string, platform platform.Platform) BrickListResult {
+	return s.listResult(s.bricksIndex.Search(query), s.remoteIndex.Search(query, platform), platform)
+}
+
+// listResult merges the installed bricks and the bricks of the remote index, one entry per brick, sorted by name.
+func (s *Service) listResult(bricks []bricksindex.Brick, remoteBricks []*bricksindex.RemoteBrick, platform platform.Platform) BrickListResult {
+	res := BrickListResult{Bricks: []BrickListItem{}}
+
+	onBoard := s.bricksIndex.ListBricks()
+	remoteBricks = slices.DeleteFunc(remoteBricks, func(r *bricksindex.RemoteBrick) bool {
+		return slices.ContainsFunc(onBoard, func(b bricksindex.Brick) bool { return b.ID == r.ID })
+	})
+
+	for _, brick := range bricks {
+		item := BrickListItem{
 			ID:           brick.ID,
 			Name:         brick.Name,
 			Author:       brick.Source,
 			Description:  brick.Description,
 			Category:     brick.Category,
-			Status:       "installed",
 			RequireModel: brick.RequireModel,
-			Version:      brick.Version,
+			Namespace:    cmp.Or(brick.Namespace, namespaceOf(brick.ID)),
+			BuiltIn:      len(brick.Versions) == 0,
+			//FIXME: the namespace is mapped as Author instaed of namespace.
+		}
+		if len(brick.Versions) > 0 { // installed from the remote index
+			var releases []*bricksindex.RemoteRelease
+			if remoteBrick, err := s.remoteIndex.FindBrick(brick.ID); err == nil {
+				releases = remoteBrick.SupportedReleases(platform)
+			}
+			item.Orphan = s.remoteIndex.IsOrphan(brick)
+			item.Versions = brickVersions(brick, releases)
+		}
+		res.Bricks = append(res.Bricks, item)
+	}
+
+	for _, brick := range remoteBricks {
+		// Not installed: the releases for the board, from the newest.
+		var versions []BrickVersion
+		for _, release := range slices.Backward(brick.SupportedReleases(platform)) {
+			versions = append(versions, BrickVersion{Version: release.Version.String()})
+		}
+		res.Bricks = append(res.Bricks, BrickListItem{
+			ID:          brick.ID,
+			Name:        brick.Name,
+			Author:      brick.Author,
+			Description: brick.Description,
+			Namespace:   cmp.Or(brick.Namespace, namespaceOf(brick.ID)),
+			Versions:    versions,
+		})
+	}
+
+	slices.SortFunc(res.Bricks, func(a, b BrickListItem) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
+	})
+	return res
+}
+
+// namespaceOf returns the namespace of a brick: the part of its id before ":".
+// Used when the brick has no namespace, as the built-in ones.
+func namespaceOf(id string) string {
+	namespace, _, _ := bricksindex.ParseBrickID(id)
+	return namespace
+}
+
+// brickVersions returns the installed versions of the brick merged with its releases in the index.
+// releases are nil if the brick is not in the index.
+func brickVersions(brick bricksindex.Brick, releases []*bricksindex.RemoteRelease) []BrickVersion {
+	var installed []*semver.Version
+	for _, v := range brick.Versions {
+		if version, err := semver.Parse(v.Version); err == nil {
+			installed = append(installed, version)
+		}
+	}
+	released := make([]*semver.Version, len(releases))
+	for i, release := range releases {
+		released[i] = release.Version
+	}
+	return mergeVersions(installed, released)
+}
+
+// mergeVersions merges the installed versions and the releases in the index for the board, sorted
+// from the newest.
+func mergeVersions(installed []*semver.Version, released []*semver.Version) []BrickVersion {
+
+	// Join releases and installed versions, sort them from the newest, and drop duplicates.
+	// The sort is stable, so when a version is in both lists, the index's spelling is kept.
+	versions := slices.Concat(released, installed)
+	slices.SortStableFunc(versions, func(a, b *semver.Version) int { return b.CompareTo(a) })
+	versions = slices.CompactFunc(versions, (*semver.Version).Equal)
+
+	res := make([]BrickVersion, len(versions))
+	for i, version := range versions {
+		res[i] = BrickVersion{
+			Version:   version.String(),
+			Installed: slices.ContainsFunc(installed, version.Equal),
 		}
 	}
 	return res
@@ -186,7 +280,34 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 	cfg config.Configuration, platform platform.Platform) (BrickDetailsResult, error) {
 	brick, found := s.bricksIndex.FindBrickByID(id)
 	if !found {
-		return BrickDetailsResult{}, ErrBrickNotFound
+		remoteBrick, err := s.remoteIndex.FindBrick(id)
+		if err != nil {
+			return BrickDetailsResult{}, ErrBrickNotFound
+		}
+
+		latest := remoteBrick.Latest(platform)
+		if latest == nil {
+			return BrickDetailsResult{}, ErrBrickNotFound
+		}
+
+		// Not installed: the releases for the board, from the newest.
+		var versions []BrickVersion
+		for _, release := range slices.Backward(remoteBrick.SupportedReleases(platform)) {
+			versions = append(versions, BrickVersion{Version: release.Version.String()})
+		}
+		return BrickDetailsResult{
+			ID:               remoteBrick.ID,
+			Name:             remoteBrick.Name,
+			Author:           remoteBrick.Author,
+			Description:      remoteBrick.Description,
+			Namespace:        cmp.Or(remoteBrick.Namespace, namespaceOf(remoteBrick.ID)),
+			ReadmeURL:        latest.ReadmeURL,
+			CodeExamples:     []CodeExample{},
+			UsedByApps:       []AppReference{},
+			CompatibleModels: []AIModel{},
+			ConfigVariables:  []BrickConfigVariable{},
+			Versions:         versions,
+		}, nil
 	}
 
 	readme, err := brick.GetReadmeFile()
@@ -205,7 +326,22 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 	if err != nil {
 		slog.Warn("invalid brick id", "brickID", brick.ID, "error", err.Error())
 	}
-	codeExamples := getBrickExamplesInfo(cfg, idProvider, brickNamespace, brickName)
+
+	examplesDir := cfg.ExamplesBaseDir().Join("bricks", brickNamespace, brickName)
+	builtIn := true
+	var orphan bool
+	var versions []BrickVersion
+	if brick.InstalledFromIndex() {
+		builtIn = false
+		examplesDir = brick.ExamplesPath // installed from the index: <ver>/examples
+		var releases []*bricksindex.RemoteRelease
+		if remoteBrick, err := s.remoteIndex.FindBrick(brick.ID); err == nil {
+			releases = remoteBrick.SupportedReleases(platform)
+		}
+		orphan = s.remoteIndex.IsOrphan(*brick)
+		versions = brickVersions(*brick, releases)
+	}
+	codeExamples := getBrickExamplesInfo(idProvider, examplesDir)
 
 	usedByApps, err := getUsedByApps(cfg, brick.ID, idProvider, platform)
 	if err != nil {
@@ -221,7 +357,6 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 		Description:               brick.Description,
 		Category:                  brick.Category,
 		RequireModel:              brick.RequireModel,
-		Status:                    "installed", // For now every Arduino brick are installed
 		Variables:                 variables,
 		Readme:                    readme,
 		ApiDocsPath:               apiDocsPath,
@@ -230,13 +365,15 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 		CompatibleModels:          compatibleModels(ctx, s.modelsIndex.NewLookup(), brick.ID),
 		ConfigVariables:           configVariables,
 		AIFrameworksCompatibility: brick.AIFrameworksCompatibility,
+		BuiltIn:                   builtIn,
+		Namespace:                 cmp.Or(brick.Namespace, brickNamespace),
+		Orphan:                    orphan,
+		Versions:                  versions,
 	}, nil
 }
 
-func getBrickExamplesInfo(cfg config.Configuration, idProvider *appid.Provider, brickNamespace string, brickName string) []CodeExample {
+func getBrickExamplesInfo(idProvider *appid.Provider, examplesPath *paths.Path) []CodeExample {
 	var codeExamples = []CodeExample{}
-
-	examplesPath := cfg.ExamplesBaseDir().Join("bricks", brickNamespace, brickName)
 
 	dirEntries, err := examplesPath.ReadDir()
 	if err != nil {
