@@ -8,7 +8,6 @@ package bricksindex
 import (
 	"errors"
 	"fmt"
-	"io"
 	"iter"
 	"log/slog"
 	"os"
@@ -36,6 +35,11 @@ type BricksIndex struct {
 func (b *BricksIndex) WithAppBricks(bricks []Brick) *BricksIndex {
 	b.AppBricks = bricks
 	return b
+}
+
+// InstalledDir is the folder of the bricks installed from the bricks index, nil if they are not included.
+func (b *BricksIndex) InstalledDir() *paths.Path {
+	return b.installedDir
 }
 
 // WithInstalledBricks includes the bricks installed in dir from the bricks index. They are read
@@ -66,16 +70,17 @@ func (b *BricksIndex) IsLocal(id string) bool {
 	return slices.ContainsFunc(b.AppBricks, func(brick Brick) bool { return brick.ID == id })
 }
 
-// IsBuiltIn reports whether the brick ships with the cli.
+// IsBuiltIn reports whether the brick ships with the cli. A brick of the list with a version
+// is from the bricks index (see BuiltInBricks).
 func (b *BricksIndex) IsBuiltIn(id string) bool {
-	return slices.ContainsFunc(b.BuiltInBricks, func(brick Brick) bool { return brick.ID == id })
+	return slices.ContainsFunc(b.BuiltInBricks, func(brick Brick) bool { return brick.ID == id && brick.Version == "" })
 }
 
 // TODO: use iterator instead of returning a slice
 func (b *BricksIndex) ListBricks() []Brick {
 	bricks := slices.Concat(b.AppBricks, b.BuiltInBricks)
 	for _, installed := range b.installedBricks() {
-		// The bricks of the app and the built-in ones take precedence.
+		// The bricks of the app and the ones of the bricks list take precedence.
 		if !slices.ContainsFunc(bricks, func(brick Brick) bool { return brick.ID == installed.ID }) {
 			bricks = append(bricks, installed)
 		}
@@ -299,57 +304,73 @@ type YamlBricksIndex struct {
 	Bricks []Brick `yaml:"bricks"`
 }
 
-func unmarshalBricksIndex(content io.Reader) (*YamlBricksIndex, error) {
-	var index YamlBricksIndex
-	if err := yaml.NewDecoder(content).Decode(&index); err != nil {
-		return nil, err
-	}
-	return &index, nil
-}
-
 const bricksListFileName = "bricks-list.yaml"
 
-// WriteBricksList writes the bricks into dir as the index Load reads back.
+// listedBrick is a brick as a bricks list holds it. Only the list a release freezes has
+// versions: the ones of the bricks installed from the bricks index it is pinned to.
+type listedBrick struct {
+	Brick   `yaml:",inline"`
+	Version string `yaml:"version,omitempty"`
+}
+
+type bricksList struct {
+	Bricks []listedBrick `yaml:"bricks"`
+}
+
+// WriteBricksList writes the bricks into dir as the index Load reads back, with the version
+// of each brick installed from the bricks index.
 func WriteBricksList(dir *paths.Path, bricks []Brick) error {
-	data, err := yaml.Marshal(YamlBricksIndex{Bricks: bricks})
+	list := bricksList{Bricks: make([]listedBrick, 0, len(bricks))}
+	for _, brick := range bricks {
+		list.Bricks = append(list.Bricks, listedBrick{Brick: brick, Version: brick.Version})
+	}
+	data, err := yaml.Marshal(list)
 	if err != nil {
 		return err
 	}
 	return dir.Join(bricksListFileName).WriteFile(data)
 }
 
+// Load reads the bricks list in path. A brick listed with a version is the definition a
+// release froze of a brick from the bricks index (see BuiltInBricks).
 func Load(platform platform.Platform, path *paths.Path) (*BricksIndex, error) {
 	content, err := path.Join(bricksListFileName).Open()
 	if err != nil {
 		return nil, err
 	}
 	defer content.Close()
-	yamlIndex, err := unmarshalBricksIndex(content)
-	if err != nil {
+	var list bricksList
+	if err := yaml.NewDecoder(content).Decode(&list); err != nil {
 		return nil, err
 	}
 
-	for i := range yamlIndex.Bricks {
-		namespace, brickName, err := ParseBrickID(yamlIndex.Bricks[i].ID)
+	index := &BricksIndex{platform: platform}
+	if list.Bricks != nil {
+		// An empty list stays empty, and a missing one nil, as they are decoded.
+		index.BuiltInBricks = make([]Brick, 0, len(list.Bricks))
+	}
+	for _, listed := range list.Bricks {
+		brick := listed.Brick
+		namespace, brickName, err := ParseBrickID(brick.ID)
 		if err != nil {
 			return nil, err
 		}
-		yamlIndex.Bricks[i].Source = "Arduino"
-		yamlIndex.Bricks[i].FullPath = path
-		yamlIndex.Bricks[i].ReadmeFile = path.Join("docs", namespace, brickName, "README.md")
-		yamlIndex.Bricks[i].ExamplesPath = path.Join("examples", namespace, brickName)
-		yamlIndex.Bricks[i].DocsAPIPath = path.Join("api-docs", namespace, "app_bricks", brickName, "API.md")
-		yamlIndex.Bricks[i].applyPlatform(platform, path.Join("compose", namespace, brickName))
+		brick.Source = "Arduino"
+		brick.FullPath = path
+		brick.ReadmeFile = path.Join("docs", namespace, brickName, "README.md")
+		brick.ExamplesPath = path.Join("examples", namespace, brickName)
+		brick.DocsAPIPath = path.Join("api-docs", namespace, "app_bricks", brickName, "API.md")
+		brick.applyPlatform(platform, path.Join("compose", namespace, brickName))
+		if !brick.SupportsBoard(platform) {
+			continue
+		}
+		if listed.Version != "" {
+			brick.Source = namespace
+			brick.Version = listed.Version
+		}
+		index.BuiltInBricks = append(index.BuiltInBricks, brick)
 	}
-
-	yamlIndex.Bricks = slices.DeleteFunc(yamlIndex.Bricks, func(brick Brick) bool {
-		return !brick.SupportsBoard(platform)
-	})
-
-	return &BricksIndex{
-		BuiltInBricks: yamlIndex.Bricks,
-		platform:      platform,
-	}, nil
+	return index, nil
 }
 
 // LoadBrickDir loads the brick whose brick_config.yaml is in dir.

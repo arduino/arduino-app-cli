@@ -7,6 +7,7 @@ package bricksindex
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/arduino/go-paths-helper"
@@ -454,6 +455,29 @@ func TestLoadBrickYamlBrickIndex(t *testing.T) {
 		require.Equal(t, paths.New("testdata/0.4.8/compose/arduino/a-good-brick-by-platform/brick_compose.ventunoq.yaml"), compose)
 
 	})
+}
+
+func TestWriteBricksListVersion(t *testing.T) {
+	dir := paths.New(t.TempDir())
+	require.NoError(t, WriteBricksList(dir, []Brick{{ID: "arduino:web_ui", Name: "Web UI"}, {ID: "acme:hello", Name: "Hello", Version: "1.2.0"}}))
+
+	data, err := dir.Join(bricksListFileName).ReadFile()
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "version: 1.2.0", "a release lists the version of an installed brick")
+	assert.Equal(t, 1, strings.Count(string(data), "version:"), "a built-in brick has no version")
+
+	// The brick with a version is the definition a release froze: not built-in, and only in its version.
+	index, err := Load(platform.Platform{}, dir)
+	require.NoError(t, err)
+	assert.True(t, index.IsBuiltIn("arduino:web_ui"))
+	assert.False(t, index.IsBuiltIn("acme:hello"))
+	brick, found := index.FindBrick("acme:hello", "1.2.0")
+	require.True(t, found)
+	assert.Equal(t, "Hello", brick.Name)
+	assert.Equal(t, "1.2.0", brick.Version)
+	_, found = index.FindBrick("acme:hello", "1.0.0")
+	assert.False(t, found)
+	assert.False(t, index.IsInstalled("acme:hello", "1.2.0"), "a frozen definition comes without files")
 }
 
 func TestListBricksSupportedBoard(t *testing.T) {
