@@ -72,6 +72,32 @@ func (b *BricksIndex) IsBuiltIn(id string) bool {
 	return slices.ContainsFunc(b.BuiltInBricks, func(brick Brick) bool { return brick.ID == id })
 }
 
+var ErrInvalidAppBrick = errors.New("invalid brick")
+
+// CheckAppBrick checks that an app can use the brick with the given id, pinned to version if it
+// is not empty, and returns its definition.
+// A third-party brick is returned only if already installed, otherwise only its id and version are checked.
+func (b *BricksIndex) CheckAppBrick(id, version string) (*Brick, error) {
+	if b.IsLocal(id) || b.IsBuiltIn(id) {
+		if version != "" {
+			return nil, fmt.Errorf("%w: %s is not installed from the bricks index, it cannot be pinned to a version", ErrInvalidAppBrick, id)
+		}
+		brick, _ := b.FindBrickByID(id)
+		return brick, nil
+	}
+
+	if err := ValidateBrickID(id); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidAppBrick, err)
+	}
+	if version != "" {
+		if _, err := ParseBrickVersion(version); err != nil {
+			return nil, fmt.Errorf("%w: invalid version %q for %s: %v", ErrInvalidAppBrick, version, id, err)
+		}
+	}
+	brick, _ := b.FindBrick(id, version)
+	return brick, nil
+}
+
 // ListBricks returns the bricks of the app, the built-in ones and the installed ones, sorted by name.
 // TODO: use iterator instead of returning a slice
 func (b *BricksIndex) ListBricks() []Brick {

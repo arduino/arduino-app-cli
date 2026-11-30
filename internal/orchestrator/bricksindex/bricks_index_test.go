@@ -913,3 +913,58 @@ func TestLoadResolvesModelNameByBoard(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckAppBrick(t *testing.T) {
+	bricksDir := paths.New(t.TempDir())
+	write := func(folder, config string) { writeInstalledBrick(t, bricksDir, folder, config) }
+	write("acme/camera/1.0.0", "id: acme:camera\nname: Camera 1.0\n")
+	write("acme/camera/1.2.0", "id: acme:camera\nname: Camera 1.2\n")
+	write("acme/camera/2.0.0", "id: acme:camera\nname: Camera 2.0\nsupported_boards: [other]\n")
+	write("acme/local/1.0.0", "id: acme:local\nname: Installed local\n")
+	write("arduino/builtin/1.0.0", "id: arduino:builtin\nname: Installed built-in\n")
+	index := (&BricksIndex{
+		platform:      platform.Platform{BoardName: "unoq"},
+		AppBricks:     []Brick{{ID: "acme:local", Name: "Local"}},
+		BuiltInBricks: []Brick{{ID: "arduino:builtin", Name: "Built-in"}},
+	}).WithInstalledBricks(bricksDir)
+
+	tests := []struct {
+		name, id, version string
+		// want is name@version of the definition returned, empty if none is.
+		want string
+		// wantErr is a part of the error, empty if no error is expected.
+		wantErr string
+	}{
+		{name: "an unpinned local brick", id: "acme:local", want: "Local@"},
+		{name: "a pinned local brick", id: "acme:local", version: "1.0.0", wantErr: "acme:local is not installed from the bricks index"},
+		{name: "an unpinned built-in brick", id: "arduino:builtin", want: "Built-in@"},
+		{name: "a pinned built-in brick", id: "arduino:builtin", version: "1.0.0", wantErr: "arduino:builtin is not installed from the bricks index"},
+		{name: "an unpinned installed brick is the latest that supports the board", id: "acme:camera", want: "Camera 1.2@1.2.0"},
+		{name: "a pinned installed brick is that version", id: "acme:camera", version: "1.0.0", want: "Camera 1.0@1.0.0"},
+		{name: "a pinned version that is not installed is accepted", id: "acme:camera", version: "1.1.0"},
+		{name: "a pinned version that does not support the board is accepted", id: "acme:camera", version: "2.0.0"},
+		{name: "an unpinned brick that is not installed is accepted", id: "acme:audio"},
+		{name: "a pinned brick that is not installed is accepted", id: "acme:audio", version: "1.0.0"},
+		{name: "an invalid id", id: "Acme:Audio", wantErr: `invalid brick id "Acme:Audio"`},
+		{name: "an id without namespace", id: "audio", wantErr: `invalid brick id "audio"`},
+		{name: "an invalid version", id: "acme:audio", version: "1.0.0+", wantErr: `invalid version "1.0.0+" for acme:audio`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			brick, err := index.CheckAppBrick(test.id, test.version)
+			if test.wantErr != "" {
+				require.ErrorIs(t, err, ErrInvalidAppBrick)
+				require.ErrorContains(t, err, test.wantErr)
+				require.Nil(t, brick)
+				return
+			}
+			require.NoError(t, err)
+			if test.want == "" {
+				require.Nil(t, brick)
+				return
+			}
+			require.NotNil(t, brick)
+			require.Equal(t, test.want, brick.Name+"@"+brick.Version)
+		})
+	}
+}
