@@ -69,9 +69,8 @@ func TestCheckImages(t *testing.T) {
 	}
 }
 
-// TestAnImageAContainerIsListedUnderIsNotAskedFor checks an image against the containers
-// before the engine: the name a container is listed under is an image the board has.
-func TestAnImageAContainerIsListedUnderIsNotAskedFor(t *testing.T) {
+// TestAnImageUsedByAContainerIsNotInspected checks that an image used by an existing container is not inspected.
+func TestAnImageUsedByAContainerIsNotInspected(t *testing.T) {
 	containers := []container.Summary{
 		{Image: "app-bricks/python-apps-base:1.0.0"},
 		// The name was moved to another image: the engine lists the container under the id
@@ -84,7 +83,7 @@ func TestAnImageAContainerIsListedUnderIsNotAskedFor(t *testing.T) {
 	require.Equal(t, []string{"busybox"}, imagesToCheck([]string{"busybox"}, nil))
 
 	docker := preparedImageCLI{docker: preparedImageClient{inspect: func(image string) error {
-		require.Equal(t, "influxdb:2.9-alpine", image, "only the image no container is listed under is inspected")
+		require.Equal(t, "influxdb:2.9-alpine", image, "only the image no container uses is inspected")
 		return errdefs.ErrNotFound
 	}}}
 	prj := &types.Project{Services: types.Services{

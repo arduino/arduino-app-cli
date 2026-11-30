@@ -153,8 +153,7 @@ func StartApp(
 		}
 	}
 
-	// The containers of every app on the board: the status of each app, and the images
-	// the board is known to have.
+	// The app containers give the status of each app and the images already on the board.
 	appContainers, err := dockerhelper.Containers(ctx, docker.Client(), DockerAppLabel+"=true")
 	if err != nil {
 		return fmt.Errorf("failed to list apps status: %w", err)

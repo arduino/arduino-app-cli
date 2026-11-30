@@ -103,11 +103,7 @@ func PrepareInstalledRelease(
 	return PrepareRelease(ctx, docker, arduinoApp, prj, cfg, plat, cb)
 }
 
-// imagesToCheck is the images the engine has to be asked about: the ones no container is
-// listed under. The engine lists a container under the name of its image only while that
-// name still is the image the container was created from, and under the id of that image
-// once the name was moved or removed. So a name a container is listed under is an image
-// the board has, and asking for it again is one engine call saved.
+// imagesToCheck returns the images that no existing container uses: an image in use is already on the board.
 func imagesToCheck(images []string, containers []container.Summary) []string {
 	known := make(map[string]bool, len(containers))
 	for _, c := range containers {
@@ -116,8 +112,7 @@ func imagesToCheck(images []string, containers []container.Summary) []string {
 	return slices.DeleteFunc(slices.Clone(images), func(image string) bool { return known[image] })
 }
 
-// checkImages verifies the container images an app needs are on the board. The given
-// containers spare the check of the images they are listed under, see imagesToCheck.
+// checkImages verifies the container images an app needs are on the board
 func checkImages(
 	ctx context.Context,
 	docker command.Cli,
