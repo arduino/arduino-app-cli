@@ -129,9 +129,9 @@ func GetPlatformMenuOptions(ctx context.Context, platform platform.Platform) (Me
 		_, _ = srv.Destroy(ctx, &rpc.DestroyRequest{Instance: inst})
 	}()
 
-	if err := srv.Init(
-		&rpc.InitRequest{Instance: inst},
-		commands.InitStreamResponseToCallbackFunction(ctx, func(r *rpc.InitResponse) error {
+	if err := srv.Initialize(
+		&rpc.InitializeRequest{Instance: inst},
+		commands.InitializeStreamResponseToCallbackFunction(ctx, func(r *rpc.InitializeResponse) error {
 			slog.Debug("Arduino init instance", slog.String("instance", r.String()))
 			return nil
 		}),

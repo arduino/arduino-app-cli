@@ -135,10 +135,10 @@ func FromFQBN(ctx context.Context, fqbns []string) ([]Board, error) {
 			inst = resp.GetInstance()
 		}
 
-		if err := arduinoCLIServer.Init(
-			&rpc.InitRequest{Instance: inst},
+		if err := arduinoCLIServer.Initialize(
+			&rpc.InitializeRequest{Instance: inst},
 			// TODO: implement progress callback function
-			commands.InitStreamResponseToCallbackFunction(ctx, func(r *rpc.InitResponse) error { return nil }),
+			commands.InitializeStreamResponseToCallbackFunction(ctx, func(r *rpc.InitializeResponse) error { return nil }),
 		); err != nil {
 			// in case of error destroy invalid instance
 			_, _ = arduinoCLIServer.Destroy(ctx, &rpc.DestroyRequest{Instance: inst})
@@ -435,9 +435,9 @@ func EnsurePlatformInstalled(ctx context.Context, rawFQBN string) error {
 		return err
 	}
 
-	if err := srv.Init(
-		&rpc.InitRequest{Instance: inst},
-		commands.InitStreamResponseToCallbackFunction(ctx, func(r *rpc.InitResponse) error {
+	if err := srv.Initialize(
+		&rpc.InitializeRequest{Instance: inst},
+		commands.InitializeStreamResponseToCallbackFunction(ctx, func(r *rpc.InitializeResponse) error {
 			slog.Debug("Arduino init instance", slog.String("instance", r.String()))
 			return nil
 		}),

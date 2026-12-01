@@ -483,7 +483,7 @@ func downloadLibsAndPlatformsUsedInExamples(ctx context.Context, cfg config.Conf
 
 	// Install the platform, if it is missing
 	{
-		if err := cli.Init(&rpc.InitRequest{Instance: cliInstance}, commands.InitStreamResponseToCallbackFunction(ctx, func(r *rpc.InitResponse) error {
+		if err := cli.Initialize(&rpc.InitializeRequest{Instance: cliInstance}, commands.InitializeStreamResponseToCallbackFunction(ctx, func(r *rpc.InitializeResponse) error {
 			if p := r.GetInitProgress().GetDownloadProgress(); p != nil {
 				downloadProgressCB(p)
 			}
@@ -633,13 +633,17 @@ func downloadSketchLibsUsedInApp(ctx context.Context, appPath *paths.Path, seenP
 	}
 
 	// Initializing using the profile will force download and install of the missing libraries
-	if err := cli.Init(
-		&rpc.InitRequest{
-			Instance:   cliInstance,
-			SketchPath: sketchPath.String(),
-			Profile:    defaultProfile,
+	if err := cli.Initialize(
+		&rpc.InitializeRequest{
+			Instance: cliInstance,
+			Message: &rpc.InitializeRequest_SketchProfile_{
+				SketchProfile: &rpc.InitializeRequest_SketchProfile{
+					Profile:    defaultProfile,
+					SketchPath: sketchPath.String(),
+				},
+			},
 		},
-		commands.InitStreamResponseToCallbackFunction(ctx, func(r *rpc.InitResponse) error {
+		commands.InitializeStreamResponseToCallbackFunction(ctx, func(r *rpc.InitializeResponse) error {
 			if p := r.GetInitProgress().GetDownloadProgress(); p != nil {
 				downloadProgressCB(p)
 			}

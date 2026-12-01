@@ -41,9 +41,9 @@ func AddSketchLibrary(ctx context.Context, arduinoApp app.Editable, libRef Libra
 		inst = res.Instance
 	}
 	defer func() { _, _ = srv.Destroy(ctx, &rpc.DestroyRequest{Instance: inst}) }()
-	if err := srv.Init(&rpc.InitRequest{
+	if err := srv.Initialize(&rpc.InitializeRequest{
 		Instance: inst,
-	}, commands.InitStreamResponseToCallbackFunction(ctx, func(r *rpc.InitResponse) error {
+	}, commands.InitializeStreamResponseToCallbackFunction(ctx, func(r *rpc.InitializeResponse) error {
 		// TODO: LOG progress/error?
 		return nil
 	})); err != nil {
@@ -96,9 +96,9 @@ func RemoveSketchLibrary(ctx context.Context, arduinoApp app.Editable, libRef Li
 		inst = res.Instance
 	}
 	defer func() { _, _ = srv.Destroy(ctx, &rpc.DestroyRequest{Instance: inst}) }()
-	if err := srv.Init(&rpc.InitRequest{
+	if err := srv.Initialize(&rpc.InitializeRequest{
 		Instance: inst,
-	}, commands.InitStreamResponseToCallbackFunction(ctx, func(r *rpc.InitResponse) error {
+	}, commands.InitializeStreamResponseToCallbackFunction(ctx, func(r *rpc.InitializeResponse) error {
 		// TODO: LOG progress/error?
 		return nil
 	})); err != nil {

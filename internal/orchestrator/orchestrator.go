@@ -1273,7 +1273,7 @@ func initializeArduinoCli(ctx context.Context, sketchPath *paths.Path, w io.Writ
 		}
 	}()
 
-	initReq := &rpc.InitRequest{
+	initReq := &rpc.InitializeRequest{
 		Instance: inst,
 	}
 	if sketchPath != nil {
@@ -1287,25 +1287,29 @@ func initializeArduinoCli(ctx context.Context, sketchPath *paths.Path, w io.Writ
 			return nil, nil, fmt.Errorf("sketch %q has no default profile", sketchPath)
 		}
 
-		initReq.Profile = profile
-		initReq.SketchPath = sketchPath.String()
+		initReq.Message = &rpc.InitializeRequest_SketchProfile_{
+			SketchProfile: &rpc.InitializeRequest_SketchProfile{
+				Profile:    profile,
+				SketchPath: sketchPath.String(),
+			},
+		}
 	}
 
-	if err := srv.Init(
+	if err := srv.Initialize(
 		initReq,
-		commands.InitStreamResponseToCallbackFunction(ctx, func(r *rpc.InitResponse) error {
+		commands.InitializeStreamResponseToCallbackFunction(ctx, func(r *rpc.InitializeResponse) error {
 			var response string
 			switch msg := r.GetMessage().(type) {
-			case *rpc.InitResponse_InitProgress:
+			case *rpc.InitializeResponse_InitProgress:
 				if progress := msg.InitProgress.GetTaskProgress(); progress != nil {
 					response = helpers.ArduinoCLITaskProgressToString(progress)
 				}
 				if progress := msg.InitProgress.GetDownloadProgress(); progress != nil {
 					response = helpers.ArduinoCLIDownloadProgressToString(progress)
 				}
-			case *rpc.InitResponse_Error:
+			case *rpc.InitializeResponse_Error:
 				response = "Error: " + msg.Error.String()
-			case *rpc.InitResponse_Profile:
+			case *rpc.InitializeResponse_Profile:
 				response = fmt.Sprintf(
 					"Sketch profile configured: Name=%q, Port=%q",
 					msg.Profile.GetName(),
@@ -1439,9 +1443,9 @@ func migrateRemoveRouterBridgeIfNeeded(ctx context.Context, platform platform.Pl
 		return false, nil
 	}
 
-	if err := srv.Init(
-		&rpc.InitRequest{Instance: inst},
-		commands.InitStreamResponseToCallbackFunction(ctx, func(r *rpc.InitResponse) error {
+	if err := srv.Initialize(
+		&rpc.InitializeRequest{Instance: inst},
+		commands.InitializeStreamResponseToCallbackFunction(ctx, func(r *rpc.InitializeResponse) error {
 			return nil
 		}),
 	); err != nil {
