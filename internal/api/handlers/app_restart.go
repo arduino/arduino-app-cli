@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/docker/cli/cli/command"
 
@@ -46,6 +47,15 @@ func HandleAppRestart(
 			verbose = true
 		}
 
+		var force bool
+		if val := r.URL.Query().Get("force"); val != "" {
+			force, err = strconv.ParseBool(val)
+			if err != nil {
+				render.EncodeResponse(w, http.StatusBadRequest, models.ErrorResponse{Details: "invalid value for force"})
+				return
+			}
+		}
+
 		app, err := app.Load(id.ToPath())
 		if err != nil {
 			slog.Error("Unable to parse the app.yaml", slog.String("error", err.Error()), slog.String("path", id.String()))
@@ -68,7 +78,7 @@ func HandleAppRestart(
 		type log struct {
 			Message string `json:"message"`
 		}
-		if err := orchestrator.RestartApp(r.Context(), dockerCli, provisioner, modelsIndex, bricksIndex, servicesIndex, app, cfg, platform, verbose, false, func(item orchestrator.StreamMessage) {
+		if err := orchestrator.RestartApp(r.Context(), dockerCli, provisioner, modelsIndex, bricksIndex, servicesIndex, app, cfg, platform, verbose, force, func(item orchestrator.StreamMessage) {
 			switch item.GetType() {
 			case orchestrator.ProgressType:
 				sseStream.Send(render.SSEEvent{Type: render.ProgressEvent, Data: progress(*item.GetProgress())})

@@ -736,6 +736,9 @@ type GetAppLogsParams struct {
 type RestartAppParams struct {
 	// Verbose Return a verbose output. Default is false.
 	Verbose *bool `form:"verbose,omitempty" json:"verbose,omitempty"`
+
+	// Force Always stop and start the app, also when a fast restart in place is possible. Default is false.
+	Force *bool `form:"force,omitempty" json:"force,omitempty"`
 }
 
 // StartAppParams defines parameters for StartApp.
@@ -3208,6 +3211,18 @@ func NewRestartAppRequest(server string, id string, params *RestartAppParams) (*
 		if params.Verbose != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "verbose", *params.Verbose, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Force != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "force", *params.Force, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {

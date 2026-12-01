@@ -828,6 +828,14 @@ paths:
         schema:
           description: Return a verbose output. Default is false.
           type: boolean
+      - description: Always stop and start the app, also when a fast restart in place
+          is possible. Default is false.
+        in: query
+        name: force
+        schema:
+          description: Always stop and start the app, also when a fast restart in
+            place is possible. Default is false.
+          type: boolean
       - description: application identifier.
         in: path
         name: id

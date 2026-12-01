@@ -597,6 +597,7 @@ before the app is started again.
 			Request: (*struct {
 				ID      string `path:"id" description:"application identifier."`
 				Verbose bool   `query:"verbose" description:"Return a verbose output. Default is false."`
+				Force   bool   `query:"force" description:"Always stop and start the app, also when a fast restart in place is possible. Default is false."`
 			})(nil),
 			Description: "Restarts the application: stops it if it is running, then starts it again. If the app is not running, it is simply started. Fails if another app is running. The restart leverages Docker Compose and the Python launcher to perform a fast restart.",
 			Summary:     "Restart an existing app/example",
