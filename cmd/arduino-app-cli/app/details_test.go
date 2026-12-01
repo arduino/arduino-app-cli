@@ -6,6 +6,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -53,6 +54,7 @@ func TestNewAppDetailsResult(t *testing.T) {
 		Bricks: []appDetailsBrick{{
 			ID:       "arduino:cloud",
 			Name:     "Cloud",
+			Status:   "installed",
 			Category: "network",
 			Model:    "cloud-model",
 			Variables: []appDetailsVariable{
@@ -77,4 +79,29 @@ Bricks:
     Variables:
       REQUIRED (required, not configured): Required variable
       OPTIONAL (optional, configured): Optional variable`, result.String())
+}
+
+func TestNewAppDetailsResultThirdPartyBricks(t *testing.T) {
+	arduinoApp := appmodel.ArduinoApp{
+		Descriptor: appmodel.AppDescriptor{Bricks: []appmodel.Brick{
+			{ID: "acme:weather", Version: "1.2.0"},
+			{ID: "arduino:cloud", Version: "1.0.0"},
+		}},
+	}
+	bricksIndex := &bricksindex.BricksIndex{BuiltInBricks: []bricksindex.Brick{{ID: "arduino:cloud", Name: "Cloud"}}}
+	result := newAppDetailsResult(orchestrator.AppDetailedInfo{Name: "Weather", Status: orchestrator.StatusStopped}, arduinoApp, bricksIndex)
+
+	require.Equal(t, []appDetailsBrick{
+		{ID: "acme:weather", Status: "not_installed", Version: "1.2.0"},
+		{ID: "arduino:cloud", Status: "not_found", Version: "1.0.0"}, // a built-in brick cannot be pinned
+	}, result.Bricks)
+	_, bricksOutput, _ := strings.Cut(result.String(), "\nBricks:\n")
+	require.Equal(t, `  acme:weather
+    Version: 1.2.0
+    Status: not installed, it is installed when the app starts
+    Variables: none
+  arduino:cloud
+    Version: 1.0.0
+    Status: not found
+    Variables: none`, bricksOutput)
 }

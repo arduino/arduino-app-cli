@@ -112,6 +112,15 @@ func StartApp(
 
 	bricksIndex = appToStart.Bricks(bricksIndex)
 
+	if missing := missingBricks(appToStart, bricksIndex); len(missing) > 0 {
+		if !prepare {
+			return fmt.Errorf("%w: the brick %q is not installed", ErrNotPrepared, missing[0].Reference())
+		}
+		if err := installBricks(ctx, docker, cfg, servicesIndex, platform, missing, cb); err != nil {
+			return fmt.Errorf("failed to install the bricks of the app: %w", err)
+		}
+	}
+
 	modelsIndex = appToStart.Models(modelsIndex, docker, cfg, platform)
 
 	if prepare && !appToStart.IsRelease() {
@@ -132,7 +141,8 @@ func StartApp(
 		return err
 	}
 
-	appsStatus, err := getAppsStatus(ctx, docker.Client())
+	// The app containers give the status of each app and the images already on the board.
+	appsStatus, appContainers, err := getAppsStatus(ctx, docker.Client())
 	if err != nil {
 		return fmt.Errorf("failed to list apps status: %w", err)
 	}
@@ -189,7 +199,7 @@ func StartApp(
 	}
 
 	if appToStart.MainPythonFile != nil {
-		prj, err := provisionApp(ctx, docker, provisioner, modelsIndex, bricksIndex, servicesIndex, appToStart, cfg, platform, prepare, cb)
+		prj, err := provisionApp(ctx, docker, provisioner, modelsIndex, bricksIndex, servicesIndex, appToStart, cfg, platform, prepare, appContainers, cb)
 		if err != nil {
 			return err
 		}
@@ -454,7 +464,7 @@ func ListApps(
 	}
 
 	// Get the status of all apps (it will return only the apps that have been started at least once)
-	appsStatus, err := getAppsStatus(ctx, docker.Client())
+	appsStatus, _, err := getAppsStatus(ctx, docker.Client())
 	if err != nil {
 		slog.Error("unable to get running app", slog.String("error", err.Error()))
 	}
@@ -554,7 +564,7 @@ func ListActiveApps(
 ) ([]AppInfo, error) {
 	// The statuses returned by getAppsStatus come only from Docker containers that have
 	// been started, so StatusUninitialized is never present.
-	appsStatus, err := getAppsStatus(ctx, docker.Client())
+	appsStatus, _, err := getAppsStatus(ctx, docker.Client())
 	if err != nil {
 		return nil, fmt.Errorf("failed to list apps status: %w", err)
 	}
@@ -632,6 +642,8 @@ type AppDetailedBrick struct {
 	Name         string `json:"name" required:"true"`
 	Category     string `json:"category,omitempty"`
 	RequireModel bool   `json:"require_model"`
+	Status       string `json:"status" required:"true"`
+	Version      string `json:"version,omitempty"`
 }
 
 func AppDetails(
@@ -694,15 +706,19 @@ func AppDetails(
 		CreatedAt:    release.CreatedAt,
 		Notes:        release.Notes,
 		Bricks: f.Map(userApp.Descriptor.Bricks, func(b app.Brick) AppDetailedBrick {
-			res := AppDetailedBrick{ID: b.ID}
-			bi, found := bricksIndex.FindBrickByID(b.ID)
-			if !found {
-				slog.Warn("brick not found in bricks index", slog.String("id", b.ID), slog.String("app", userApp.FullPath.String()))
+			bi, status := bricksIndex.FindAppBrick(b.ID, b.Version)
+			// The id is the name of a brick that is not installed, so that the name is never empty.
+			res := AppDetailedBrick{ID: b.ID, Name: b.ID, Status: string(status), Version: b.Version}
+			if bi == nil {
+				if status == bricksindex.AppBrickNotFound {
+					slog.Warn("brick not found in bricks index", slog.String("id", b.ID), slog.String("app", userApp.FullPath.String()))
+				}
 				return res
 			}
 			res.Name = bi.Name
 			res.Category = bi.Category
 			res.RequireModel = bi.RequireModel
+			res.Version = bi.Version()
 			return res
 		}),
 	}, nil
@@ -712,7 +728,7 @@ type CreateAppRequest struct {
 	Name        string
 	Icon        string
 	Description string
-	Bricks      []string
+	Bricks      []app.Brick
 	SkipSketch  bool
 }
 
@@ -731,11 +747,12 @@ func CreateApp(
 	}
 
 	appBricks := make([]app.Brick, 0, len(req.Bricks))
-	for _, id := range req.Bricks {
-		if _, found := bricksIndex.FindBrickByID(id); !found {
-			return CreateAppResponse{}, fmt.Errorf("%w: brick %q not found", ErrBadRequest, id)
+	for _, brick := range req.Bricks {
+		// A third-party brick that is not installed is not looked up: the start of the app installs it.
+		if _, err := bricksIndex.CheckAppBrick(brick.ID, brick.Version); err != nil {
+			return CreateAppResponse{}, fmt.Errorf("%w: %w", ErrBadRequest, err)
 		}
-		appBricks = append(appBricks, app.Brick{ID: id})
+		appBricks = append(appBricks, app.Brick{ID: brick.ID, Version: brick.Version})
 	}
 
 	basePath, appExists := findAppPathByName(req.Name, cfg)
@@ -1110,7 +1127,12 @@ func restartInPlace(
 	}
 
 	if appToStart.MainPythonFile != nil {
-		prj, err := provisionApp(ctx, docker, provisioner, modelsIndex, bricksIndex, servicesIndex, appToStart, cfg, platform, true, cb)
+		// The images of the app containers are known to be on the board.
+		appContainers, err := dockerhelper.Containers(ctx, docker.Client(), DockerAppLabel+"=true")
+		if err != nil {
+			return err
+		}
+		prj, err := provisionApp(ctx, docker, provisioner, modelsIndex, bricksIndex, servicesIndex, appToStart, cfg, platform, true, appContainers, cb)
 		if err != nil {
 			return err
 		}
@@ -1212,7 +1234,7 @@ func updateSketch(ctx context.Context, verbose bool, platform platform.Platform,
 }
 
 // provisionApp writes and renders the compose files of the app, and fetches its images
-// when prepare is set.
+// when prepare is set. The images of the containers are known to be on the board.
 func provisionApp(
 	ctx context.Context,
 	docker command.Cli,
@@ -1224,6 +1246,7 @@ func provisionApp(
 	cfg config.Configuration,
 	platform platform.Platform,
 	prepare bool,
+	containers []container.Summary,
 	cb func(StreamMessage),
 ) (*types.Project, error) {
 	appEnv := appEnvironment(ctx, appToStart, bricksIndex, modelsIndex, platform)
@@ -1257,7 +1280,7 @@ func provisionApp(
 	// Without a prepare, a start never fetches nor builds an image: it fails on a
 	// missing one and asks for a prepare first.
 	if !prepare {
-		if err := checkImages(ctx, docker, prj); err != nil {
+		if err := checkImages(ctx, docker, prj, containers); err != nil {
 			return nil, err
 		}
 		for name, service := range prj.Services {
@@ -1276,7 +1299,7 @@ func provisionApp(
 
 	cb(StreamMessage{data: "python downloading"})
 
-	if err := dockerhelper.PullImages(ctx, docker.Client(), dockerhelper.ComposeImages(prj),
+	if err := dockerhelper.PullImages(ctx, docker.Client(), imagesToCheck(dockerhelper.ComposeImages(prj), containers),
 		func(line string) { cb(StreamMessage{data: line}) },
 		func(label string, curr, total int64) {
 			// Downloading the images is from 20% to 80% of the start of an app.

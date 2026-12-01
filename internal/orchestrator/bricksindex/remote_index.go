@@ -13,8 +13,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/arduino/go-paths-helper"
@@ -27,12 +29,55 @@ import (
 
 const RemoteIndexFileName = "brick-index-contrib.json"
 
+const RemoteIndexMaxAge = time.Hour
+
 var ErrIndexNotFound = errors.New("bricks index not found, run 'arduino-app-cli brick update-index' to download it")
 
 var validBrickIDPart = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 type RemoteIndex struct {
 	Bricks []RemoteBrick `json:"bricks"`
+
+	// dir is the folder of the saved index, nil if the index is not read from disk. When set,
+	// the index is read on every query, so an index updated after it is created is found too.
+	dir *paths.Path
+}
+
+// NewRemoteIndex returns an index that reads the index saved in dir on every query.
+// A missing or invalid saved index has no bricks.
+func NewRemoteIndex(dir *paths.Path) *RemoteIndex {
+	return &RemoteIndex{dir: dir}
+}
+
+// bricks returns the bricks of the index, reading them from dir if it is set.
+func (idx *RemoteIndex) bricks() []RemoteBrick {
+	if idx == nil {
+		return nil
+	}
+	if idx.dir == nil {
+		return idx.Bricks
+	}
+	saved, err := LoadRemoteIndex(idx.dir)
+	if err != nil {
+		if !errors.Is(err, ErrIndexNotFound) {
+			slog.Warn("cannot read the bricks index", "error", err)
+		}
+		return nil
+	}
+	return saved.Bricks
+}
+
+// IsOrphan reports whether a brick installed from the index is no longer in it.
+// Without an index to compare with (missing, invalid or empty), no brick is an orphan.
+func (idx *RemoteIndex) IsOrphan(brick Brick) bool {
+	if !brick.InstalledFromIndex() {
+		return false
+	}
+	bricks := idx.bricks()
+	if len(bricks) == 0 {
+		return false
+	}
+	return !slices.ContainsFunc(bricks, func(b RemoteBrick) bool { return b.ID == brick.ID })
 }
 
 // RemoteBrick is a brick in the bricks index, with its releases.
@@ -52,6 +97,8 @@ type RemoteRelease struct {
 	// Hash is the SHA-256 of the archive, in hex.
 	Hash string `json:"hash"`
 	Size int64  `json:"size"`
+	// ReadmeURL is the web page of the README of the release, optional.
+	ReadmeURL string `json:"readme_url,omitempty"`
 	// SupportedBoards is empty when the release supports every board.
 	SupportedBoards []string `json:"supported_boards,omitempty"`
 }
@@ -140,6 +187,31 @@ func (r RemoteRelease) validate(id string) error {
 func RemoteIndexIsRecent(dir *paths.Path, maxAge time.Duration) bool {
 	info, err := dir.Join(RemoteIndexFileName).Stat()
 	return err == nil && time.Since(info.ModTime()) < maxAge
+}
+
+// LoadOrUpdateRemoteIndex returns the index saved in dir, downloading it from indexURL first when
+// there is none, when it is broken or when it is older than RemoteIndexMaxAge. onUpdate, if not
+// nil, is called before the download. If the download fails and a valid index is saved, that
+// index is returned and onWarning, if not nil, is called with the reason.
+func LoadOrUpdateRemoteIndex(ctx context.Context, config downloader.Config, indexURL *url.URL, dir *paths.Path, onUpdate func(), onWarning func(string)) (*RemoteIndex, error) {
+	saved, loadErr := LoadRemoteIndex(dir)
+	if loadErr == nil && RemoteIndexIsRecent(dir, RemoteIndexMaxAge) {
+		return saved, nil
+	}
+	if onUpdate != nil {
+		onUpdate()
+	}
+	updated, err := UpdateRemoteIndex(ctx, config, indexURL, dir)
+	if err == nil {
+		return updated, nil
+	}
+	if loadErr != nil {
+		return nil, err
+	}
+	if onWarning != nil {
+		onWarning(fmt.Sprintf("cannot update the bricks index, using the saved one: %v", err))
+	}
+	return saved, nil
 }
 
 // UpdateRemoteIndex downloads the index from indexURL and saves it in dir.

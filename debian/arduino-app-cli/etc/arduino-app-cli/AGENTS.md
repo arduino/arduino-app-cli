@@ -142,6 +142,11 @@ cat /var/lib/arduino-app-cli/assets/*/docs/arduino/<brick>/README.md
   `arduino:video_object_detection`.
 - Some Bricks are **board-specific** — `brick list` on the current board is the
   authoritative list of what's available there. Trust it over docs folders or memory.
+- **Third-party Bricks** (not built in, e.g. `acme:weather`) come from the
+  online bricks index: find them with `brick search` (after `brick update-index`).
+  Use them only when the user asks for them. Declare them in `app.yaml` like any
+  other Brick, optionally pinning a version as `- acme:weather (1.2.0)`.
+  `app start` installs the missing ones.
 - **Secrets** (API keys, bot tokens, device IDs) go in **Brick Configuration**
   (env vars set in App Lab), **never** in `app.yaml` or source.
 
@@ -173,6 +178,7 @@ The folder names `python/`, `sketch/`, `assets/` are fixed — don't rename them
 ```bash
 arduino-app-cli app new my-app -d "What it does" -i "🚀" \
     -b arduino:web_ui -b arduino:video_object_detection
+arduino-app-cli app new my-app -b acme:weather@1.2.0        # third-party Brick, pinned to a version
 arduino-app-cli app new my-app --no-sketch                  # Python-only app
 arduino-app-cli app new my-app --from-app /var/lib/arduino-app-cli/examples/blink
 ```

@@ -97,15 +97,15 @@ func parseAppStatus(containers []container.Summary) []AppStatusInfo {
 func getAppsStatus(
 	ctx context.Context,
 	docker dockerClient.APIClient,
-) ([]AppStatusInfo, error) {
+) ([]AppStatusInfo, []container.Summary, error) {
 	containers, err := dockerhelper.Containers(ctx, docker, DockerAppLabel+"=true")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(containers) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return parseAppStatus(containers), nil
+	return parseAppStatus(containers), containers, nil
 }
 
 func getAppStatus(
@@ -136,7 +136,7 @@ func getRunningApp(
 	ctx context.Context,
 	docker dockerClient.APIClient,
 ) (*app.ArduinoApp, error) {
-	apps, err := getAppsStatus(ctx, docker)
+	apps, _, err := getAppsStatus(ctx, docker)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get running apps: %w", err)
 	}

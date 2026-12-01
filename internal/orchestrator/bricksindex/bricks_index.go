@@ -6,6 +6,7 @@
 package bricksindex
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -61,6 +62,63 @@ func (b *BricksIndex) FindBrickByID(id string) (*Brick, bool) {
 	return nil, false
 }
 
+// IsLocal reports whether the brick is one of the app.
+func (b *BricksIndex) IsLocal(id string) bool {
+	return slices.ContainsFunc(b.AppBricks, func(brick Brick) bool { return brick.ID == id })
+}
+
+// IsBuiltIn reports whether the brick ships with the cli.
+func (b *BricksIndex) IsBuiltIn(id string) bool {
+	return slices.ContainsFunc(b.BuiltInBricks, func(brick Brick) bool { return brick.ID == id })
+}
+
+var ErrInvalidAppBrick = errors.New("invalid brick")
+
+// CheckAppBrick checks that an app can use the brick with the given id, pinned to version if it
+// is not empty, and returns its definition.
+// A third-party brick is returned only if already installed, otherwise only its id and version are checked.
+func (b *BricksIndex) CheckAppBrick(id, version string) (*Brick, error) {
+	if b.IsLocal(id) || b.IsBuiltIn(id) {
+		if version != "" {
+			return nil, fmt.Errorf("%w: %s is not installed from the bricks index, it cannot be pinned to a version", ErrInvalidAppBrick, id)
+		}
+		brick, _ := b.FindBrickByID(id)
+		return brick, nil
+	}
+
+	if err := ValidateBrickID(id); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidAppBrick, err)
+	}
+	if version != "" {
+		if _, err := ParseBrickVersion(version); err != nil {
+			return nil, fmt.Errorf("%w: invalid version %q for %s: %v", ErrInvalidAppBrick, version, id, err)
+		}
+	}
+	brick, _ := b.FindBrick(id, version)
+	return brick, nil
+}
+
+type AppBrickStatus string
+
+const (
+	AppBrickInstalled    AppBrickStatus = "installed"
+	AppBrickNotInstalled AppBrickStatus = "not_installed"
+	AppBrickNotFound     AppBrickStatus = "not_found"
+)
+
+// FindAppBrick returns the definition of a brick of an app, in the version the app pins it to,
+// and its status. The definition is nil if the status is not AppBrickInstalled.
+func (b *BricksIndex) FindAppBrick(id, version string) (*Brick, AppBrickStatus) {
+	if brick, found := b.FindBrick(id, version); found {
+		return brick, AppBrickInstalled
+	}
+	if _, err := b.CheckAppBrick(id, version); err == nil {
+		return nil, AppBrickNotInstalled
+	}
+	return nil, AppBrickNotFound
+}
+
+// ListBricks returns the bricks of the app, the built-in ones and the installed ones, sorted by name.
 // TODO: use iterator instead of returning a slice
 func (b *BricksIndex) ListBricks() []Brick {
 	bricks := slices.Concat(b.AppBricks, b.BuiltInBricks)
@@ -71,9 +129,36 @@ func (b *BricksIndex) ListBricks() []Brick {
 		}
 	}
 	slices.SortFunc(bricks, func(a, b Brick) int {
-		return strings.Compare(a.Name, b.Name)
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
 	})
 	return bricks
+}
+
+// Search returns the bricks of ListBricks that contain every word of query, ignoring case.
+func (b *BricksIndex) Search(query string) []Brick {
+	return slices.DeleteFunc(b.ListBricks(), func(brick Brick) bool {
+		return !MatchesQuery(query, brick.ID, brick.Name, brick.Namespace, brick.Source, brick.Description)
+	})
+}
+
+// BrickVersion is a version of a brick of the remote bricks index.
+type BrickVersion struct {
+	Version   string
+	Installed bool
+}
+
+// InstalledFromIndex reports whether the brick was installed from the remote bricks index.
+func (b Brick) InstalledFromIndex() bool {
+	return len(b.Versions) > 0
+}
+
+// Version returns the version the files of the brick are of, empty if it is not installed from
+// the remote bricks index.
+func (b Brick) Version() string {
+	if len(b.Versions) == 0 {
+		return ""
+	}
+	return b.Versions[0].Version
 }
 
 type BrickVariable struct {
@@ -148,8 +233,10 @@ type Brick struct {
 	ModelConfigurationVariables []string                  `yaml:"model_configuration_variables,omitempty"`
 
 	Source string `yaml:"-"`
-	// Version is set only for the bricks installed from the bricks index.
-	Version string `yaml:"-"`
+	// Versions and Namespace are set only for the bricks installed from the remote bricks index.
+	// Versions are sorted from the newest; the files of the brick are of the first one.
+	Versions  []BrickVersion `yaml:"-"`
+	Namespace string         `yaml:"-"`
 
 	FullPath     *paths.Path `yaml:"-"`
 	ComposeFile  *paths.Path `yaml:"-"` // brick_compose.yaml file path, optional
@@ -416,4 +503,16 @@ func ParseBrickID(brickID string) (namespace, name string, err error) {
 		return "", "", errors.New("invalid ID")
 	}
 	return namespace, brickName, nil
+}
+
+// MatchesQuery reports whether every word of query is contained in the fields, ignoring case.
+// An empty query matches everything.
+func MatchesQuery(query string, fields ...string) bool {
+	text := strings.ToLower(strings.Join(fields, " "))
+	for _, term := range strings.Fields(strings.ToLower(query)) {
+		if !strings.Contains(text, term) {
+			return false
+		}
+	}
+	return true
 }
