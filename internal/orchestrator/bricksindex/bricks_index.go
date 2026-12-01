@@ -378,8 +378,7 @@ type YamlBricksIndex struct {
 
 func unmarshalBricksIndex(content io.Reader) (*YamlBricksIndex, error) {
 	var index YamlBricksIndex
-	// An empty file yields io.EOF: treat it as an index with no bricks.
-	if err := yaml.NewDecoder(content).Decode(&index); err != nil && !errors.Is(err, io.EOF) {
+	if err := yaml.NewDecoder(content).Decode(&index); err != nil {
 		return nil, err
 	}
 	return &index, nil
