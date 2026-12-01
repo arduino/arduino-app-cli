@@ -124,8 +124,8 @@ github.com/apparentlymart/go-textseg/v15 v15.0.0 h1:uYvfpb3DyLSCGWnctWKGj857c6ew
 github.com/apparentlymart/go-textseg/v15 v15.0.0/go.mod h1:K8XmNZdhEBkdlyDdvbmmsvpAG721bKi0joRfFdHIWJ4=
 github.com/apparentlymart/go-textseg/v17 v17.0.1 h1:bpMXRgQ5cEoRNuQke1a80/Nl6w3G5eoIbWo9f3gXkAs=
 github.com/apparentlymart/go-textseg/v17 v17.0.1/go.mod h1:fa8X4jgGeevslICIY6LcdjkSecWnXmYd9Lk34z/VxZs=
-github.com/arduino/arduino-cli v1.6.1-0.20261201113123-26770d75a1b4 h1:v7zc3mZ4o5sf5KmdsDLAM1zbR/9gUv6ABtRb4neFnq4=
-github.com/arduino/arduino-cli v1.6.1-0.20261201113123-26770d75a1b4/go.mod h1:GFjpfBt6Blgb6MVvloYLgvmh5tygufVfRi6dFeMdCO4=
+github.com/arduino/arduino-cli v1.6.1-0.20261201142329-4970f1640695 h1:+NZBDKWFVLDeGiO0TJVQmgQ5JSEbA7o4zfMnqNvKIwE=
+github.com/arduino/arduino-cli v1.6.1-0.20261201142329-4970f1640695/go.mod h1:GFjpfBt6Blgb6MVvloYLgvmh5tygufVfRi6dFeMdCO4=
 github.com/arduino/go-paths-helper v1.14.0 h1:b4C8KJa7CNz2XnzTWg97M3LAmzWSWrj+m/o5/skzv3Y=
 github.com/arduino/go-paths-helper v1.14.0/go.mod h1:dDodKn2ZX4iwuoBMapdDO+5d0oDLBeM4BS0xS4i40Ak=
 github.com/arduino/go-properties-orderedmap v1.9.1 h1:c+qfKz1ceE2nEgbXNAJL3kAI8JxvNqWZoVSOL0zWhCc=

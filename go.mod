@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/Andrew-M-C/go.emoji v1.1.4
-	github.com/arduino/arduino-cli v1.6.1-0.20261201113123-26770d75a1b4
+	github.com/arduino/arduino-cli v1.6.1-0.20261201142329-4970f1640695
 	github.com/arduino/go-paths-helper v1.14.0
 	github.com/compose-spec/compose-go/v2 v2.15.0
 	github.com/containerd/errdefs v1.0.0
