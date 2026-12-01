@@ -325,7 +325,8 @@ func cleanAppCacheFiles(app app.ArduinoApp, cb func(StreamMessage)) error {
 }
 
 // RestartApp always restarts the user code of the app, the sketch included: in place for a running
-// editable app, with a stop and a start for a running release. An app that does not run is started.
+// editable app, with a stop and a start for a running release or when force is set. An app that
+// does not run is started.
 func RestartApp(
 	ctx context.Context,
 	docker command.Cli,
@@ -337,6 +338,7 @@ func RestartApp(
 	cfg config.Configuration,
 	platform platform.Platform,
 	verbose bool,
+	force bool,
 	cb func(StreamMessage),
 ) error {
 	if cb == nil {
@@ -353,8 +355,8 @@ func RestartApp(
 			return fmt.Errorf("another app %q is running", runningApp.Name)
 		}
 
-		// A release is stopped and started
-		if !appToStart.IsRelease() {
+		// The quicker reload operation is skipped if requested (force) or if the app is a release.
+		if !force && !appToStart.IsRelease() {
 			return restartInPlace(ctx, docker, provisioner, modelsIndex, bricksIndex, servicesIndex, appToStart, cfg, platform, verbose, cb)
 		}
 
