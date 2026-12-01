@@ -397,7 +397,7 @@ func WriteBricksList(dir *paths.Path, bricks []Brick) error {
 
 func Load(platform platform.Platform, path *paths.Path) (*BricksIndex, error) {
 	file := path.Join(bricksListFileName)
-	if !file.Exist() {
+	if file.NotExist() {
 		slog.Info("bricks list not found, using an empty index", slog.String("path", file.String()))
 		return &BricksIndex{platform: platform}, nil
 	}
