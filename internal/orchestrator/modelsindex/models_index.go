@@ -323,6 +323,7 @@ const modelsListFileName = "models-list.yaml"
 func loadInternalModels(dir *paths.Path, handlers *HandlersIndex) ([]AIModel, error) {
 	if dir == nil || !dir.Join(modelsListFileName).Exist() {
 		// skip loading internal models
+		slog.Info("models list not found, using an empty index")
 		return []AIModel{}, nil
 	}
 
