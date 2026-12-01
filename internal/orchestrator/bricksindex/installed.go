@@ -16,8 +16,7 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
-// installedBricks returns, for each installed brick, its latest version that supports the board,
-// sorted by id.
+// installedBricks returns the installed bricks that support the board, sorted by id.
 func (b *BricksIndex) installedBricks() []Brick {
 	var res []Brick
 	for _, id := range b.installedIDs() {
@@ -47,7 +46,7 @@ func (b *BricksIndex) AllInstalledBricks() []Brick {
 				slog.Warn("skipping invalid installed brick", "path", brickDir, "error", err)
 				continue
 			}
-			brick.Version = version.String()
+			brick.Versions = []BrickVersion{{Version: version.String(), Installed: true}}
 			res = append(res, brick)
 		}
 	}
@@ -83,8 +82,8 @@ func (b *BricksIndex) installedIDs() []string {
 	return res
 }
 
-// findInstalledBrick returns the latest installed version of the brick that supports the board.
-// Versions that are not valid installed bricks are skipped.
+// findInstalledBrick returns the installed brick with every installed version that supports the board.
+// The files are of the latest one. Versions that are not valid installed bricks are skipped.
 func (b *BricksIndex) findInstalledBrick(id string) (Brick, bool) {
 	namespace, name, err := splitBrickID(id)
 	if b.installedDir == nil || err != nil {
@@ -96,6 +95,8 @@ func (b *BricksIndex) findInstalledBrick(id string) (Brick, bool) {
 		slog.Warn("cannot read the installed bricks", "error", err)
 		return Brick{}, false
 	}
+	var res Brick
+	var installed []BrickVersion
 	for _, version := range slices.Backward(versions) {
 		brickDir := nameDir.Join(version.String())
 		brick, err := loadInstalledBrick(b.platform, brickDir, namespace, name)
@@ -103,12 +104,78 @@ func (b *BricksIndex) findInstalledBrick(id string) (Brick, bool) {
 			slog.Warn("skipping invalid installed brick", "path", brickDir, "error", err)
 			continue
 		}
-		if brick.SupportsBoard(b.platform) {
-			brick.Version = version.String()
-			return brick, true
+		if !brick.SupportsBoard(b.platform) {
+			continue
 		}
+		if installed == nil {
+			res = brick
+		}
+		installed = append(installed, BrickVersion{Version: version.String(), Installed: true})
 	}
-	return Brick{}, false
+	if installed == nil {
+		return Brick{}, false
+	}
+	res.Versions = installed
+	return res, true
+}
+
+// FindBrick returns the brick with the given id in the given version. Without a version, it is
+// FindBrickByID; with a version, the brick is looked up only among the installed ones, and it is
+// found only if that version is installed and supports the board. The bricks of the app and the
+// built-in ones come first and have a single version: an installed copy never takes their place.
+func (b *BricksIndex) FindBrick(id, version string) (*Brick, bool) {
+	if version == "" {
+		return b.FindBrickByID(id)
+	}
+	if b.IsLocal(id) || b.IsBuiltIn(id) {
+		return nil, false
+	}
+	namespace, name, err := splitBrickID(id)
+	if b.installedDir == nil || err != nil {
+		return nil, false
+	}
+	v, err := semver.Parse(version)
+	if err != nil {
+		return nil, false
+	}
+	versions, err := ListInstalledVersions(b.installedDir, id, v)
+	if err != nil {
+		slog.Warn("cannot read the installed bricks", "error", err)
+		return nil, false
+	}
+	if len(versions) == 0 {
+		return nil, false
+	}
+	// The folder name is the installed version: 1.2 is the version installed in the folder 1.2.0.
+	installed := versions[0]
+	brickDir := installPath(b.installedDir, id, installed)
+	brick, err := loadInstalledBrick(b.platform, brickDir, namespace, name)
+	if err != nil {
+		slog.Warn("skipping invalid installed brick", "path", brickDir, "error", err)
+		return nil, false
+	}
+	if !brick.SupportsBoard(b.platform) {
+		return nil, false
+	}
+	brick.Versions = []BrickVersion{{Version: installed.String(), Installed: true}}
+	return &brick, true
+}
+
+// ListInstalledVersions returns all the versions of the brick installed in bricksDir,
+// or the given version only, if version is not nil.
+func ListInstalledVersions(bricksDir *paths.Path, id string, version *semver.Version) ([]*semver.Version, error) {
+	namespace, name, err := splitBrickID(id)
+	if err != nil {
+		return nil, err
+	}
+	versions, err := installedVersions(bricksDir.Join(namespace, name))
+	if err != nil {
+		return nil, err
+	}
+	if version != nil {
+		versions = slices.DeleteFunc(versions, func(v *semver.Version) bool { return !v.Equal(version) })
+	}
+	return versions, nil
 }
 
 // installedVersions returns the versions installed in the folder of a brick, sorted from the oldest.
@@ -149,6 +216,7 @@ func loadInstalledBrick(platform platform.Platform, brickDir *paths.Path, namesp
 	if id := namespace + ":" + name; brick.ID != id {
 		return Brick{}, fmt.Errorf("%s declares id %q instead of %q", brickConfigFileName, brick.ID, id)
 	}
+	brick.Namespace = namespace
 	brick.ExamplesPath = brickDir.Join(releaseExamplesDir)
 	brick.DocsAPIPath = brickDir.Join(releaseDocsDir, "API.md")
 	return brick, nil

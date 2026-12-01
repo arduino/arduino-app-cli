@@ -75,6 +75,8 @@ type appDetailsResult struct {
 type appDetailsBrick struct {
 	ID        string               `json:"id"`
 	Name      string               `json:"name"`
+	Status    string               `json:"status"`
+	Version   string               `json:"version,omitempty"`
 	Category  string               `json:"category,omitempty"`
 	Model     string               `json:"model,omitempty"`
 	Variables []appDetailsVariable `json:"variables"`
@@ -111,9 +113,11 @@ func newAppDetailsResult(
 
 	index := arduinoApp.Bricks(bricksIndex)
 	for i, appBrick := range arduinoApp.Descriptor.Bricks {
-		brick := appDetailsBrick{ID: appBrick.ID, Model: appBrick.Model}
-		if definition, found := index.FindBrickByID(appBrick.ID); found {
+		definition, status := index.FindAppBrick(appBrick.ID, appBrick.Version)
+		brick := appDetailsBrick{ID: appBrick.ID, Status: string(status), Version: appBrick.Version, Model: appBrick.Model}
+		if definition != nil {
 			brick.Name = definition.Name
+			brick.Version = definition.Version()
 			brick.Category = definition.Category
 			for _, variable := range definition.Variables {
 				if variable.Hidden {
@@ -172,6 +176,15 @@ func (r appDetailsResult) String() string {
 			name = fmt.Sprintf("%s (%s)", brick.ID, brick.Name)
 		}
 		fmt.Fprintf(&out, "  %s\n", name)
+		if brick.Version != "" {
+			fmt.Fprintf(&out, "    Version: %s\n", brick.Version)
+		}
+		switch bricksindex.AppBrickStatus(brick.Status) {
+		case bricksindex.AppBrickNotInstalled:
+			out.WriteString("    Status: not installed, it is installed when the app starts\n")
+		case bricksindex.AppBrickNotFound:
+			out.WriteString("    Status: not found\n")
+		}
 		if brick.Category != "" {
 			fmt.Fprintf(&out, "    Category: %s\n", brick.Category)
 		}

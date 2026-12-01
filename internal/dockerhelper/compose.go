@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/docker/compose/v5/pkg/compose"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
 	dockerClient "github.com/moby/moby/client"
 )
 
@@ -63,10 +65,32 @@ func ComposeUp(ctx context.Context, docker command.Cli, prj *types.Project, line
 	if err != nil {
 		return err
 	}
-	err = backend.Up(ctx, prj, api.UpOptions{
-		Create: api.CreateOptions{RemoveOrphans: true, Inherit: true, Build: &api.BuildOptions{}},
-		Start:  api.StartOptions{Project: prj},
-	})
+
+	// Check if the compose project has any containers with an anonymous volume.
+	// If true, the compose up should inherit previous anonymous volumes, to preserve the data.
+	// If not, inherit can be skipped avoiding one image inspect per mount (performance optimization).
+	containers, err := Containers(ctx, docker.Client(), api.ProjectLabel+"="+prj.Name)
+	if err != nil {
+		return err
+	}
+	inherit := holdsAnonymousVolume(prj, containers)
+
+	// Perform a docker compose up, allowing a "recreate" parameter (needed if the existing network is missing).
+	up := func(recreate string) error {
+		return backend.Up(ctx, prj, api.UpOptions{
+			Create: api.CreateOptions{RemoveOrphans: true, Inherit: inherit, Build: &api.BuildOptions{}, Recreate: recreate},
+			Start:  api.StartOptions{Project: prj},
+		})
+	}
+	err = up("")
+	// A stopped container keeps the id of the network it was created on. When that
+	// network went, as a network prune takes the one of a stopped project, compose
+	// makes a new one and starts the container as it is, which the engine refuses:
+	// the containers are created again, on the new network.
+	if networkGone(err) {
+		slog.Warn("the network of a stopped container is gone, the containers are created again", slog.String("project", prj.Name), slog.String("error", err.Error()))
+		err = up(api.RecreateForce)
+	}
 	// A prune never removes an image a container uses, so a failed up prunes too.
 	pruneDanglingBuilds(ctx, docker, prj.Name)
 	// What went wrong is reported as an event, and the error itself says little.
@@ -108,6 +132,29 @@ func ComposeUpToDate(ctx context.Context, docker dockerClient.APIClient, prj *ty
 		}
 	}
 	return true, nil
+}
+
+// Returns true if the given error represents a failure to start a container because its docker network does not exist anymore.
+func networkGone(err error) bool {
+	return err != nil && networkGoneMessage.MatchString(err.Error())
+}
+
+var networkGoneMessage = regexp.MustCompile(`network \S+ not found`)
+
+// holdsAnonymousVolume tells whether a container mounts a volume that the project does not declare.
+func holdsAnonymousVolume(prj *types.Project, containers []container.Summary) bool {
+	named := make(map[string]bool, len(prj.Volumes))
+	for _, volume := range prj.Volumes {
+		named[volume.Name] = true
+	}
+	for _, c := range containers {
+		for _, m := range c.Mounts {
+			if m.Type == mount.TypeVolume && !named[m.Name] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ErrNetwork states that the network of the app was not created. A pool with no

@@ -28,7 +28,7 @@ func newBricksDetailsCmd(cfg config.Configuration) *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			bricksDetailsHandler(cmd.Context(), args[0], cfg)
 		},
-		ValidArgsFunction: completion.BrickIDs(),
+		ValidArgsFunction: completion.BrickIDsWithFilterFunc(func(bricks.BrickListItem) bool { return true }),
 	}
 }
 
@@ -59,7 +59,14 @@ func (r brickDetailsResult) String() string {
 	b.WriteString("ID:          " + r.BrickDetailsResult.ID + "\n")
 	b.WriteString("Author:      " + r.BrickDetailsResult.Author + "\n")
 	b.WriteString("Category:    " + r.BrickDetailsResult.Category + "\n")
-	b.WriteString("Status:      " + r.BrickDetailsResult.Status + "\n")
+	if r.BrickDetailsResult.BuiltIn {
+		b.WriteString("Versions:    built-in\n")
+	} else {
+		b.WriteString("Versions:    " + formatVersions(r.BrickDetailsResult.Versions) + "\n")
+		if r.BrickDetailsResult.Orphan {
+			b.WriteString("Orphan:      no longer in the bricks index\n")
+		}
+	}
 	b.WriteString("\nDescription:\n" + r.BrickDetailsResult.Description + "\n")
 
 	if len(r.BrickDetailsResult.Variables) > 0 {
@@ -79,4 +86,16 @@ func (r brickDetailsResult) String() string {
 
 func (r brickDetailsResult) Data() any {
 	return r.BrickDetailsResult
+}
+
+// formatVersions lists the versions from the newest, marking the installed ones.
+func formatVersions(versions []bricks.BrickVersion) string {
+	res := make([]string, len(versions))
+	for i, v := range versions {
+		res[i] = v.Version
+		if v.Installed {
+			res[i] += " (installed)"
+		}
+	}
+	return strings.Join(res, ", ")
 }

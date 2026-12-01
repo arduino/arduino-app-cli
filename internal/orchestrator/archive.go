@@ -332,19 +332,17 @@ func redactSecrets(bricksindex *bricksindex.BricksIndex, desc *app.AppDescriptor
 	for i := range desc.Bricks {
 		brick := &desc.Bricks[i]
 
-		brickDef, found := bricksindex.FindBrickByID(brick.ID)
+		brickDef, found := bricksindex.FindBrick(brick.ID, brick.Version)
 		if !found {
 			// Brick definition not found; skip secret redaction
 			continue
 		}
 
-		for k, v := range brick.Variables {
-			if v == "" {
-				continue // Only redact if variable is set
-			}
+		// Remove the secret variables from the app.
+		for k := range brick.Variables {
 			vDef, ok := brickDef.GetVariable(k)
 			if ok && vDef.Secret {
-				brick.Variables[k] = ""
+				delete(brick.Variables, k)
 			}
 		}
 	}

@@ -8,7 +8,6 @@ package brick
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -28,9 +27,6 @@ func newUpdateIndexCmd(cfg config.Configuration, version string) *cobra.Command 
 	}
 }
 
-// remoteIndexMaxAge is how old the bricks index can be before search and install update it.
-const remoteIndexMaxAge = 24 * time.Hour
-
 func updateIndexHandler(ctx context.Context, cfg config.Configuration, version string) {
 	_, err := bricksindex.UpdateRemoteIndex(ctx, bricksindex.DownloadConfig(userAgent(version)), cfg.BricksIndexURL, cfg.BricksIndexDir())
 	if err != nil {
@@ -39,27 +35,16 @@ func updateIndexHandler(ctx context.Context, cfg config.Configuration, version s
 	feedback.PrintResult(updateIndexResult{})
 }
 
-// loadRemoteIndex returns the bricks index, updating it first if it is older than remoteIndexMaxAge.
-// If the update fails, the saved index is used.
+// loadRemoteIndex returns the bricks index, as bricksindex.LoadOrUpdateRemoteIndex does.
 func loadRemoteIndex(ctx context.Context, cfg config.Configuration, version string) *bricksindex.RemoteIndex {
-	dir := cfg.BricksIndexDir()
-	if bricksindex.RemoteIndexIsRecent(dir, remoteIndexMaxAge) {
-		if index, err := bricksindex.LoadRemoteIndex(dir); err == nil {
-			return index
-		}
-	}
 	out, _, _ := feedback.OutputStreams()
-	fmt.Fprintln(out, "Updating the bricks index...")
-	index, err := bricksindex.UpdateRemoteIndex(ctx, bricksindex.DownloadConfig(userAgent(version)), cfg.BricksIndexURL, dir)
-	if err == nil {
-		return index
-	}
-	saved, loadErr := bricksindex.LoadRemoteIndex(dir)
-	if loadErr != nil {
+	index, err := bricksindex.LoadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(userAgent(version)), cfg.BricksIndexURL, cfg.BricksIndexDir(), func() {
+		fmt.Fprintln(out, "Updating the bricks index...")
+	}, func(msg string) { feedback.Warnf("%s", msg) })
+	if err != nil {
 		feedback.Fatal(err.Error(), feedback.ErrGeneric)
 	}
-	feedback.Warnf("Cannot update the bricks index, using the saved one: %v", err)
-	return saved
+	return index
 }
 
 func userAgent(version string) string {
