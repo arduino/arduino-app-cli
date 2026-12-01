@@ -153,12 +153,40 @@ func waitForLog(t *testing.T, httpClient *client.ClientWithResponses, appID, fil
 	t.Fatalf("the %s containers did not print %q", filter, message)
 }
 
-// restartApp restarts the app through the cli and returns what it printed.
-func restartApp(t *testing.T, cli *e2e.ArduinoAppCLI, appDir *paths.Path) string {
+// restartApp restarts the app through the restart endpoint and returns the messages of
+// the stream, one per line.
+func restartApp(t *testing.T, httpClient *client.ClientWithResponses, appID string, force bool) string {
 	t.Helper()
-	stdout, stderr, err := cli.Run(t.Context(), "app", "restart", appDir.String())
-	require.NoError(t, err, "stdout: %s\nstderr: %s", stdout, stderr)
-	return stdout
+	restartResp, err := httpClient.RestartApp(t.Context(), appID, &client.RestartAppParams{Force: &force})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, restartResp.StatusCode)
+	defer restartResp.Body.Close() // loop closes it too, but the linter cannot see that
+	restartEvents := make(chan Event)
+	go loop(restartResp.Body, restartEvents)
+	var messages strings.Builder
+	for event := range restartEvents {
+		t.Logf("restart event: %s %s", event.Event, string(event.Data))
+		switch event.Event {
+		case "message":
+			var msg struct {
+				Message string `json:"message"`
+			}
+			require.NoError(t, json.Unmarshal(event.Data, &msg))
+			messages.WriteString(msg.Message + "\n")
+		case sseEventError:
+			var errData struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			}
+			require.NoError(t, json.Unmarshal(event.Data, &errData))
+			// SERVER_CLOSED is emitted by the SSE teardown on every stream; ignore it.
+			if errData.Code == sseCodeServerClosed {
+				continue
+			}
+			t.Fatalf("app failed to restart: code=%s message=%s", errData.Code, errData.Message)
+		}
+	}
+	return messages.String()
 }
 
 type appContainer struct {
