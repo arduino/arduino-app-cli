@@ -2047,6 +2047,8 @@ components:
           items:
             $ref: '#/components/schemas/BrickConfigVariable'
           type: array
+        description:
+          type: string
         id:
           type: string
         model:
@@ -2086,6 +2088,8 @@ components:
           items:
             $ref: '#/components/schemas/BrickConfigVariable'
           type: array
+        description:
+          type: string
         id:
           type: string
         model:

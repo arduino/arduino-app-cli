@@ -174,10 +174,11 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 		brick, status := bricksIndex.FindAppBrick(brickInstance.ID, brickInstance.Version)
 		if brick == nil {
 			res.BrickInstances[i] = AppBrickInstanceListItem{
-				ID:      brickInstance.ID,
-				Name:    brickInstance.ID, // using the ID as name to avoid empty UI element
-				Status:  string(status),
-				Version: brickInstance.Version,
+				ID:          brickInstance.ID,
+				Name:        brickInstance.ID, // using the ID as name to avoid empty UI element
+				Description: s.remoteDescription(brickInstance.ID),
+				Status:      string(status),
+				Version:     brickInstance.Version,
 			}
 			continue
 		}
@@ -188,6 +189,7 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 			ID:              brick.ID,
 			Name:            brick.Name,
 			Author:          brick.Source,
+			Description:     brick.Description,
 			Category:        brick.Category,
 			Status:          string(status),
 			Version:         brick.Version(),
@@ -201,6 +203,15 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 
 	}
 	return res
+}
+
+// remoteDescription returns the description of the brick in the remote index, empty if it is not there.
+func (s *Service) remoteDescription(id string) string {
+	remoteBrick, err := s.remoteIndex.FindBrick(id)
+	if err != nil {
+		return ""
+	}
+	return remoteBrick.Description
 }
 
 // compatibleModels lists the models the brick can use, with the ids encoded.
@@ -240,6 +251,7 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 		return AppBrickInstanceDetails{
 			ID:               brickID,
 			Name:             brickID, // using the ID as name to avoid empty UI element
+			Description:      s.remoteDescription(brickID),
 			Status:           string(status),
 			Version:          brickInstance.Version,
 			CompatibleModels: []AIModel{},
@@ -259,6 +271,7 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 		ID:               brickID,
 		Name:             brick.Name,
 		Author:           brick.Source,
+		Description:      brick.Description,
 		Category:         brick.Category,
 		Status:           string(status),
 		Version:          brick.Version(),

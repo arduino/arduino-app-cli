@@ -47,6 +47,7 @@ type AppBrickInstanceListItem struct {
 	ID               string                `json:"id"`
 	Name             string                `json:"name"`
 	Author           string                `json:"author"`
+	Description      string                `json:"description"`
 	Category         string                `json:"category"`
 	Status           string                `json:"status"`
 	Version          string                `json:"version,omitempty"`
@@ -63,6 +64,7 @@ type AppBrickInstanceDetails struct {
 	ID               string                `json:"id"`
 	Name             string                `json:"name"`
 	Author           string                `json:"author"`
+	Description      string                `json:"description"`
 	Category         string                `json:"category"`
 	Status           string                `json:"status"`
 	Version          string                `json:"version,omitempty"`
