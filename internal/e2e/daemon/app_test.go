@@ -1010,7 +1010,10 @@ func TestAppRestartInPlace(t *testing.T) {
 		stdout := restart(t, "hello from run 5", true)
 		require.Contains(t, stdout, "Stopping app")
 		require.NotContains(t, stdout, "Reloading the app in its container")
-		require.NotEqual(t, before.ID, mainContainer(t, appDir).ID)
+		// The stop keeps the container, which the start runs again
+		after := mainContainer(t, appDir)
+		require.Equal(t, before.ID, after.ID)
+		require.NotEqual(t, before.StartedAt, after.StartedAt)
 	})
 }
 
