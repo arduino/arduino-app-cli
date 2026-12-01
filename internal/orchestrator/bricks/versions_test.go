@@ -10,24 +10,29 @@ import (
 
 	"github.com/stretchr/testify/require"
 	semver "go.bug.st/relaxed-semver"
+
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 )
 
 func TestMergeVersions(t *testing.T) {
 	v := semver.MustParse
-	releases := []*semver.Version{v("1.0.0"), v("1.2.0")} // from the oldest, as SupportedReleases
+	releases := []*bricksindex.RemoteRelease{ // from the oldest, as SupportedReleases
+		{Version: v("1.0.0"), Size: 100},
+		{Version: v("1.2.0"), Size: 120},
+	}
 
 	t.Run("not installed lists the releases from the newest", func(t *testing.T) {
 		require.Equal(t, []BrickVersion{
-			{Version: "1.2.0"},
-			{Version: "1.0.0"},
+			{Version: "1.2.0", Size: 120},
+			{Version: "1.0.0", Size: 100},
 		}, mergeVersions(nil, releases))
 	})
 
 	t.Run("installed versions are marked, also the ones not released", func(t *testing.T) {
 		installed := []*semver.Version{v("1.0.0"), v("0.9.0")}
 		require.Equal(t, []BrickVersion{
-			{Version: "1.2.0"},
-			{Version: "1.0.0", Installed: true},
+			{Version: "1.2.0", Size: 120},
+			{Version: "1.0.0", Installed: true, Size: 100},
 			{Version: "0.9.0", Installed: true},
 		}, mergeVersions(installed, releases))
 	})
@@ -35,8 +40,8 @@ func TestMergeVersions(t *testing.T) {
 	t.Run("equal versions are merged, keeping the one of the index", func(t *testing.T) {
 		installed := []*semver.Version{v("1.2")}
 		require.Equal(t, []BrickVersion{
-			{Version: "1.2.0", Installed: true},
-			{Version: "1.0.0"},
+			{Version: "1.2.0", Installed: true, Size: 120},
+			{Version: "1.0.0", Size: 100},
 		}, mergeVersions(installed, releases))
 	})
 
@@ -44,8 +49,8 @@ func TestMergeVersions(t *testing.T) {
 		installed := []*semver.Version{v("2.0.0"), v("1.0.0")}
 		require.Equal(t, []BrickVersion{
 			{Version: "2.0.0", Installed: true},
-			{Version: "1.2.0"},
-			{Version: "1.0.0", Installed: true},
+			{Version: "1.2.0", Size: 120},
+			{Version: "1.0.0", Installed: true, Size: 100},
 		}, mergeVersions(installed, releases))
 	})
 

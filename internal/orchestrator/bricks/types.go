@@ -37,6 +37,8 @@ func (b BrickListItem) IsInstalled() bool {
 type BrickVersion struct {
 	Version   string `json:"version"`
 	Installed bool   `json:"installed"`
+	// Size is the size in bytes of the release archive in the index, 0 if the version is not in it.
+	Size int64 `json:"size,omitempty"`
 }
 
 type AppBrickInstancesResult struct {

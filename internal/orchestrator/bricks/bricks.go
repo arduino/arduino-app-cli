@@ -83,11 +83,11 @@ func (s *Service) listResult(bricks []bricksindex.Brick, remoteBricks []*bricksi
 		item := BrickListItem{
 			ID:           brick.ID,
 			Name:         brick.Name,
-			Author:       brick.Source,
+			Author:       cmp.Or(brick.Author, brick.Source),
 			Description:  brick.Description,
 			Category:     brick.Category,
 			RequireModel: brick.RequireModel,
-			Namespace:    cmp.Or(brick.Namespace, namespaceOf(brick.ID)),
+			Namespace:    brick.Namespace,
 			BuiltIn:      len(brick.Versions) == 0,
 			//FIXME: the namespace is mapped as Author instaed of namespace.
 		}
@@ -106,14 +106,14 @@ func (s *Service) listResult(bricks []bricksindex.Brick, remoteBricks []*bricksi
 		// Not installed: the releases for the board, from the newest.
 		var versions []BrickVersion
 		for _, release := range slices.Backward(brick.SupportedReleases(platform)) {
-			versions = append(versions, BrickVersion{Version: release.Version.String()})
+			versions = append(versions, BrickVersion{Version: release.Version.String(), Size: release.Size})
 		}
 		res.Bricks = append(res.Bricks, BrickListItem{
 			ID:          brick.ID,
 			Name:        brick.Name,
 			Author:      brick.Author,
 			Description: brick.Description,
-			Namespace:   cmp.Or(brick.Namespace, namespaceOf(brick.ID)),
+			Namespace:   brick.Namespace,
 			Versions:    versions,
 		})
 	}
@@ -122,13 +122,6 @@ func (s *Service) listResult(bricks []bricksindex.Brick, remoteBricks []*bricksi
 		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
 	})
 	return res
-}
-
-// namespaceOf returns the namespace of a brick: the part of its id before ":".
-// Used when the brick has no namespace, as the built-in ones.
-func namespaceOf(id string) string {
-	namespace, _, _ := bricksindex.ParseBrickID(id)
-	return namespace
 }
 
 // brickVersions returns the installed versions of the brick merged with its releases in the index.
@@ -140,16 +133,16 @@ func brickVersions(brick bricksindex.Brick, releases []*bricksindex.RemoteReleas
 			installed = append(installed, version)
 		}
 	}
-	released := make([]*semver.Version, len(releases))
-	for i, release := range releases {
-		released[i] = release.Version
-	}
-	return mergeVersions(installed, released)
+	return mergeVersions(installed, releases)
 }
 
 // mergeVersions merges the installed versions and the releases in the index for the board, sorted
 // from the newest.
-func mergeVersions(installed []*semver.Version, released []*semver.Version) []BrickVersion {
+func mergeVersions(installed []*semver.Version, releases []*bricksindex.RemoteRelease) []BrickVersion {
+	released := make([]*semver.Version, len(releases))
+	for i, release := range releases {
+		released[i] = release.Version
+	}
 
 	// Join releases and installed versions, sort them from the newest, and drop duplicates.
 	// The sort is stable, so when a version is in both lists, the index's spelling is kept.
@@ -162,6 +155,9 @@ func mergeVersions(installed []*semver.Version, released []*semver.Version) []Br
 		res[i] = BrickVersion{
 			Version:   version.String(),
 			Installed: slices.ContainsFunc(installed, version.Equal),
+		}
+		if j := slices.IndexFunc(releases, func(r *bricksindex.RemoteRelease) bool { return r.Version.Equal(version) }); j != -1 {
+			res[i].Size = releases[j].Size
 		}
 	}
 	return res
@@ -339,14 +335,14 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 		// Not installed: the releases for the board, from the newest.
 		var versions []BrickVersion
 		for _, release := range slices.Backward(remoteBrick.SupportedReleases(platform)) {
-			versions = append(versions, BrickVersion{Version: release.Version.String()})
+			versions = append(versions, BrickVersion{Version: release.Version.String(), Size: release.Size})
 		}
 		return BrickDetailsResult{
 			ID:               remoteBrick.ID,
 			Name:             remoteBrick.Name,
 			Author:           remoteBrick.Author,
 			Description:      remoteBrick.Description,
-			Namespace:        cmp.Or(remoteBrick.Namespace, namespaceOf(remoteBrick.ID)),
+			Namespace:        remoteBrick.Namespace,
 			ReadmeURL:        latest.ReadmeURL,
 			CodeExamples:     []CodeExample{},
 			UsedByApps:       []AppReference{},
@@ -412,7 +408,7 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 		ConfigVariables:           configVariables,
 		AIFrameworksCompatibility: brick.AIFrameworksCompatibility,
 		BuiltIn:                   builtIn,
-		Namespace:                 cmp.Or(brick.Namespace, brickNamespace),
+		Namespace:                 brick.Namespace,
 		Orphan:                    orphan,
 		Versions:                  versions,
 	}, nil

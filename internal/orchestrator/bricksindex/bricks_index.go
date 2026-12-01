@@ -139,7 +139,7 @@ func (b *BricksIndex) ListBricks() []Brick {
 // Search returns the bricks of ListBricks that contain every word of query, ignoring case.
 func (b *BricksIndex) Search(query string) []Brick {
 	return slices.DeleteFunc(b.ListBricks(), func(brick Brick) bool {
-		return !MatchesQuery(query, brick.ID, brick.Name, brick.Namespace, brick.Source, brick.Description)
+		return !MatchesQuery(query, brick.ID, brick.Name, brick.Namespace, brick.Source, brick.Author, brick.Description)
 	})
 }
 
@@ -235,11 +235,10 @@ type Brick struct {
 	RequiresServices            RequiresServices          `yaml:"requires_services,omitempty"`
 	ModelConfigurationVariables []string                  `yaml:"model_configuration_variables,omitempty"`
 
-	Source string `yaml:"-"`
-	// Versions and Namespace are set only for the bricks installed from the remote bricks index.
+	Source    string `yaml:"-"`
+	Namespace string `yaml:"-"`
 	// Versions are sorted from the newest; the files of the brick are of the first one.
-	Versions  []BrickVersion `yaml:"-"`
-	Namespace string         `yaml:"-"`
+	Versions []BrickVersion `yaml:"-"`
 
 	FullPath     *paths.Path `yaml:"-"`
 	ComposeFile  *paths.Path `yaml:"-"` // brick_compose.yaml file path, optional
@@ -420,6 +419,7 @@ func Load(platform platform.Platform, path *paths.Path) (*BricksIndex, error) {
 			return nil, err
 		}
 		yamlIndex.Bricks[i].Source = "Arduino"
+		yamlIndex.Bricks[i].Namespace = namespace
 		yamlIndex.Bricks[i].FullPath = path
 		yamlIndex.Bricks[i].ReadmeFile = path.Join("docs", namespace, brickName, "README.md")
 		yamlIndex.Bricks[i].ExamplesPath = path.Join("examples", namespace, brickName)

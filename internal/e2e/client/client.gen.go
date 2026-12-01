@@ -396,6 +396,7 @@ type BrickVariable struct {
 // BrickVersion defines model for BrickVersion.
 type BrickVersion struct {
 	Installed *bool   `json:"installed,omitempty"`
+	Size      *int    `json:"size,omitempty"`
 	Version   *string `json:"version,omitempty"`
 }
 
