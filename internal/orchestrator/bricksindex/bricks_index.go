@@ -401,7 +401,7 @@ func Load(platform platform.Platform, path *paths.Path) (*BricksIndex, error) {
 		slog.Info("bricks list not found, using an empty index", slog.String("path", file.String()))
 		return &BricksIndex{platform: platform}, nil
 	}
-	content, err := path.Join(bricksListFileName).Open()
+	content, err := file.Open()
 	if err != nil {
 		return nil, err
 	}
