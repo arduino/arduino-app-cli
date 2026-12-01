@@ -1232,8 +1232,8 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		})
 		require.Equal(t, []string{
 			"acme:weather@1.0.0 Weather 1.0.0 installed",
-			"acme:audio@1.2.0 acme:audio not_installed",
-			"acme:radio@ acme:radio not_installed",
+			"acme:audio@1.2.0 Audio not_installed",                                  // the name in the remote index
+			"acme:radio@ acme:radio not_installed",                                  // not in the remote index: named after its id
 			"arduino:dbstorage_sqlstore@1.0.0 arduino:dbstorage_sqlstore not_found", // a built-in brick cannot be pinned
 		}, got)
 		require.Equal(t, []BrickConfigVariable{{Name: "CITY", Value: "x"}}, svc.AppBrickInstancesList(a).BrickInstances[0].ConfigVariables)
@@ -1264,7 +1264,7 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, AppBrickInstanceDetails{
 			ID:               "acme:audio",
-			Name:             "acme:audio",
+			Name:             "Audio",
 			Description:      "Plays audio",
 			Status:           "not_installed",
 			Version:          "1.2.0",

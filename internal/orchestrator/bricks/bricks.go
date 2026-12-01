@@ -173,10 +173,11 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 	for i, brickInstance := range a.Descriptor.Bricks {
 		brick, status := bricksIndex.FindAppBrick(brickInstance.ID, brickInstance.Version)
 		if brick == nil {
+			name, description := s.remoteInfo(brickInstance.ID)
 			res.BrickInstances[i] = AppBrickInstanceListItem{
 				ID:          brickInstance.ID,
-				Name:        brickInstance.ID, // using the ID as name to avoid empty UI element
-				Description: s.remoteDescription(brickInstance.ID),
+				Name:        name,
+				Description: description,
 				Status:      string(status),
 				Version:     brickInstance.Version,
 			}
@@ -205,13 +206,14 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 	return res
 }
 
-// remoteDescription returns the description of the brick in the remote index, empty if it is not there.
-func (s *Service) remoteDescription(id string) string {
+// remoteInfo returns the name and the description of a brick that is not on the board, from the
+// remote index.
+func (s *Service) remoteInfo(id string) (name, description string) {
 	remoteBrick, err := s.remoteIndex.FindBrick(id)
 	if err != nil {
-		return ""
+		return id, ""
 	}
-	return remoteBrick.Description
+	return remoteBrick.Name, remoteBrick.Description
 }
 
 // compatibleModels lists the models the brick can use, with the ids encoded.
@@ -247,11 +249,11 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 	case bricksindex.AppBrickNotFound:
 		return AppBrickInstanceDetails{}, ErrBrickNotFound
 	case bricksindex.AppBrickNotInstalled:
-		// Nothing more is known of the brick until it is installed.
+		name, description := s.remoteInfo(brickID)
 		return AppBrickInstanceDetails{
 			ID:               brickID,
-			Name:             brickID, // using the ID as name to avoid empty UI element
-			Description:      s.remoteDescription(brickID),
+			Name:             name,
+			Description:      description,
 			Status:           string(status),
 			Version:          brickInstance.Version,
 			CompatibleModels: []AIModel{},
