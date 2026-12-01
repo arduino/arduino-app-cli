@@ -21,6 +21,8 @@ import (
 	"github.com/docker/cli/cli/streams"
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/docker/compose/v5/pkg/compose"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
 	dockerClient "github.com/moby/moby/client"
 )
 
@@ -62,10 +64,20 @@ func ComposeUp(ctx context.Context, docker command.Cli, prj *types.Project, line
 	if err != nil {
 		return err
 	}
+
+	// Check if the compose project has any containers with an anonymous volume.
+	// If true, the compose up should inherit previous anonymous volumes, to preserve the data.
+	// If not, inherit can be skipped avoiding one image inspect per mount (performance optimization).
+	containers, err := Containers(ctx, docker.Client(), api.ProjectLabel+"="+prj.Name)
+	if err != nil {
+		return err
+	}
+	inherit := holdsAnonymousVolume(prj, containers)
+
 	// Perform a docker compose up, allowing a "recreate" parameter (needed if the existing network is missing).
 	up := func(recreate string) error {
 		return backend.Up(ctx, prj, api.UpOptions{
-			Create: api.CreateOptions{RemoveOrphans: true, Inherit: true, Build: &api.BuildOptions{}, Recreate: recreate},
+			Create: api.CreateOptions{RemoveOrphans: true, Inherit: inherit, Build: &api.BuildOptions{}, Recreate: recreate},
 			Start:  api.StartOptions{Project: prj},
 		})
 	}
@@ -96,6 +108,22 @@ func networkGone(err error) bool {
 }
 
 var networkGoneMessage = regexp.MustCompile(`network \S+ not found`)
+
+// holdsAnonymousVolume tells whether a container mounts a volume that the project does not declare.
+func holdsAnonymousVolume(prj *types.Project, containers []container.Summary) bool {
+	named := make(map[string]bool, len(prj.Volumes))
+	for _, volume := range prj.Volumes {
+		named[volume.Name] = true
+	}
+	for _, c := range containers {
+		for _, m := range c.Mounts {
+			if m.Type == mount.TypeVolume && !named[m.Name] {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // ErrNetwork states that the network of the app was not created. A pool with no
 // subnet left is one of the reasons, worded by the daemon.
