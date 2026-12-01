@@ -236,8 +236,8 @@ func ensurePlatformInstalled(t *testing.T, platformID string) {
 	indexStream, _ := commands.UpdateIndexStreamResponseToCallbackFunction(ctx, func(*rpc.DownloadProgress) {})
 	require.NoError(t, srv.UpdateIndex(&rpc.UpdateIndexRequest{Instance: instance}, indexStream))
 
-	initStream := commands.InitializeStreamResponseToCallbackFunction(ctx, func(*rpc.InitializeResponse) error { return nil })
-	require.NoError(t, srv.Initialize(&rpc.InitializeRequest{Instance: instance}, initStream))
+	initStream := commands.InitStreamResponseToCallbackFunction(ctx, func(*rpc.InitResponse) error { return nil })
+	require.NoError(t, srv.Init(&rpc.InitRequest{Instance: instance}, initStream))
 
 	installStream := commands.PlatformInstallStreamResponseToCallbackFunction(ctx,
 		func(*rpc.DownloadProgress) {}, func(*rpc.TaskProgress) {})

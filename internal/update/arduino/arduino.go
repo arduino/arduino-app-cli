@@ -73,9 +73,9 @@ func (a *ArduinoPlatformUpdater) ListUpgradablePackages(ctx context.Context, _ f
 		slog.Warn("error updating library index, skipping", slog.String("error", err.Error()))
 	}
 
-	if err := srv.Initialize(
-		&rpc.InitializeRequest{Instance: inst},
-		commands.InitializeStreamResponseToCallbackFunction(ctx, func(r *rpc.InitializeResponse) error {
+	if err := srv.Init(
+		&rpc.InitRequest{Instance: inst},
+		commands.InitStreamResponseToCallbackFunction(ctx, func(r *rpc.InitResponse) error {
 			slog.Debug("Arduino init instance", slog.String("instance", r.String()))
 			return nil
 		}),
@@ -208,7 +208,7 @@ func (a *ArduinoPlatformUpdater) UpgradePackages(ctx context.Context, packages [
 		if err := srv.UpdateIndex(&rpc.UpdateIndexRequest{Instance: inst, UpdateIfOlderThanSecs: int64(orchestrator.IndexMaxAge.Seconds())}, stream); err != nil {
 			return fmt.Errorf("error updating index: %w", err)
 		}
-		if err := srv.Initialize(&rpc.InitializeRequest{Instance: inst}, commands.InitializeStreamResponseToCallbackFunction(ctx, nil)); err != nil {
+		if err := srv.Init(&rpc.InitRequest{Instance: inst}, commands.InitStreamResponseToCallbackFunction(ctx, nil)); err != nil {
 			return fmt.Errorf("error initializing instance: %w", err)
 		}
 	}
