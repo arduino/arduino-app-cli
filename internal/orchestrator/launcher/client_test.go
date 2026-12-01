@@ -28,13 +28,19 @@ type fakeLauncher struct {
 	requests chan request
 }
 
-func newFakeLauncher(t *testing.T, handle func(cmd string) string) *fakeLauncher {
+// shortTempDir is a temporary folder for a socket: macOS limits socket paths to 104 bytes,
+// and t.TempDir() is often longer.
+func shortTempDir(t *testing.T) string {
 	t.Helper()
-	// macOS limits socket paths to 104 bytes: t.TempDir() is often longer
 	dir, err := os.MkdirTemp("", "l")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	socket := filepath.Join(dir, SocketName)
+	return dir
+}
+
+func newFakeLauncher(t *testing.T, handle func(cmd string) string) *fakeLauncher {
+	t.Helper()
+	socket := filepath.Join(shortTempDir(t), SocketName)
 
 	listener, err := net.Listen("unix", socket)
 	require.NoError(t, err)
@@ -144,9 +150,22 @@ func TestClientErrors(t *testing.T) {
 	})
 
 	t.Run("no socket", func(t *testing.T) {
-		_, err := New(filepath.Join(t.TempDir(), "missing.sock"), time.Second).Status(context.Background())
+		_, err := New(filepath.Join(shortTempDir(t), "missing.sock"), time.Second).Status(context.Background())
 		require.ErrorContains(t, err, "cannot reach the app launcher")
+		require.ErrorIs(t, err, ErrNotListening)
 		assert.False(t, IsCode(err, CodeInternal))
+	})
+
+	t.Run("a socket left without a listener", func(t *testing.T) {
+		socket := filepath.Join(shortTempDir(t), SocketName)
+		listener, err := net.Listen("unix", socket)
+		require.NoError(t, err)
+		listener.(*net.UnixListener).SetUnlinkOnClose(false)
+		require.NoError(t, listener.Close())
+		require.FileExists(t, socket)
+
+		_, err = New(socket, time.Second).Start(context.Background(), nil)
+		require.ErrorIs(t, err, ErrNotListening)
 	})
 
 	t.Run("no answer within the timeout", func(t *testing.T) {

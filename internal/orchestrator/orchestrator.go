@@ -1162,28 +1162,27 @@ func restartInPlace(
 				}
 			}
 			socket := appRuntimeDir(cfg, appToStart.FullPath).Join(launcherSocketFile)
-			if !socket.Exist() {
+			cb(StreamMessage{data: "Reloading the app in its container"})
+			// Only the first process of the container answers as the launcher
+			_, err = launcher.New(socket.String(), 15*time.Second).WithPeer(func(pid int) error {
+				inspected, err := docker.Client().ContainerInspect(ctx, after.ID, dockerClient.ContainerInspectOptions{})
+				if err != nil {
+					return err
+				}
+				if state := inspected.Container.State; state == nil || state.Pid != pid {
+					return fmt.Errorf("pid %d is not the first process of the app container", pid)
+				}
+				return nil
+			}).Start(ctx, nil)
+			// A container without a listening launcher, or with a stale one, needs to start again
+			var refused *launcher.Error
+			switch {
+			case errors.Is(err, launcher.ErrNotListening):
 				cb(StreamMessage{data: "No app launcher listens in the container, restarting the container"})
 				_, err = docker.Client().ContainerRestart(ctx, after.ID, dockerClient.ContainerRestartOptions{})
-			} else {
-				cb(StreamMessage{data: "Reloading the app in its container"})
-				// Only the first process of the container answers as the launcher
-				_, err = launcher.New(socket.String(), 15*time.Second).WithPeer(func(pid int) error {
-					inspected, err := docker.Client().ContainerInspect(ctx, after.ID, dockerClient.ContainerInspectOptions{})
-					if err != nil {
-						return err
-					}
-					if state := inspected.Container.State; state == nil || state.Pid != pid {
-						return fmt.Errorf("pid %d is not the first process of the app container", pid)
-					}
-					return nil
-				}).Start(ctx, nil)
-				// A stale launcher needs the container to start again
-				var refused *launcher.Error
-				if errors.As(err, &refused) && refused.Code == launcher.CodeStale {
-					cb(StreamMessage{data: "The dependencies of the app changed, restarting the container"})
-					_, err = docker.Client().ContainerRestart(ctx, after.ID, dockerClient.ContainerRestartOptions{})
-				}
+			case errors.As(err, &refused) && refused.Code == launcher.CodeStale:
+				cb(StreamMessage{data: "The dependencies of the app changed, restarting the container"})
+				_, err = docker.Client().ContainerRestart(ctx, after.ID, dockerClient.ContainerRestartOptions{})
 			}
 			if err != nil {
 				return err
