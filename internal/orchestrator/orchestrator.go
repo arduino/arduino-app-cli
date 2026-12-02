@@ -189,7 +189,7 @@ func StartApp(
 
 	cb(StreamMessage{progress: &Progress{Name: "preparing", Progress: 0.0}})
 
-	if err := updateSketch(ctx, verbose, platform, appToStart, cb); err != nil {
+	if err := updateSketch(ctx, verbose, platform, appToStart, false, cb); err != nil {
 		return err
 	}
 
@@ -1122,7 +1122,7 @@ func restartInPlace(
 	cb(StreamMessage{data: fmt.Sprintf("Restarting app %q", appToStart.Name)})
 	cb(StreamMessage{progress: &Progress{Name: "preparing", Progress: 0.0}})
 
-	if err := updateSketch(ctx, verbose, platform, appToStart, cb); err != nil {
+	if err := updateSketch(ctx, verbose, platform, appToStart, true, cb); err != nil {
 		return err
 	}
 
@@ -1190,7 +1190,7 @@ func restartInPlace(
 
 // updateSketch puts the sketch of the app on the micro: a release uploads the firmware it
 // ships, an editable app is compiled first.
-func updateSketch(ctx context.Context, verbose bool, platform platform.Platform, appToStart app.ArduinoApp, cb func(StreamMessage)) error {
+func updateSketch(ctx context.Context, verbose bool, platform platform.Platform, appToStart app.ArduinoApp, skipUnchanged bool, cb func(StreamMessage)) error {
 	if _, ok := appToStart.GetSketchPath(); !ok {
 		return nil
 	}
@@ -1218,7 +1218,7 @@ func updateSketch(ctx context.Context, verbose bool, platform platform.Platform,
 			}
 		}
 
-		if err := compileUploadSketch(ctx, verbose, platform, appToStart, sketchCallbackWriter); err != nil {
+		if err := compileUploadSketch(ctx, verbose, platform, appToStart, skipUnchanged, sketchCallbackWriter); err != nil {
 			return err
 		}
 	}
@@ -1309,6 +1309,7 @@ func compileUploadSketch(
 	verbose bool,
 	platform platform.Platform,
 	arduinoApp app.ArduinoApp,
+	skipUnchanged bool,
 	w io.Writer,
 ) error {
 	sketchPath, ok := arduinoApp.GetSketchPath()
@@ -1319,6 +1320,19 @@ func compileUploadSketch(
 	buildPath := arduinoApp.SketchBuildPath()
 	if err := buildPath.MkdirAll(); err != nil {
 		return fmt.Errorf("failed to create build directory: %w", err)
+	}
+
+	var hash string
+	if skipUnchanged {
+		var uploaded bool
+		var err error
+		if hash, uploaded, err = uploadUnchangedSketch(ctx, platform, sketchPath, buildPath, w); err != nil || uploaded {
+			return err
+		}
+	}
+	// Getting here means a build is needed. Delete any existing, stale, fingerprint file.
+	if err := removeSketchFingerprint(buildPath); err != nil {
+		return fmt.Errorf("failed to remove the sketch fingerprint: %w", err)
 	}
 
 	srv, inst, err := initializeArduinoCli(ctx, sketchPath, w)
@@ -1347,6 +1361,13 @@ func compileUploadSketch(
 		verbose, w,
 	); err != nil {
 		return err
+	}
+	if hash != "" {
+		// We have a sketch fingerprint because we tried to skip the build, but the build was needed anyway.
+		// Now that the build has been done, save the fingerprint, so the build can be skipped next time.
+		if err := saveSketchFingerprint(buildPath, sketchPath, hash); err != nil {
+			slog.Warn("failed to save the sketch fingerprint", slog.String("error", err.Error()))
+		}
 	}
 
 	// Upload the sketch

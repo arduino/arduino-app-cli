@@ -146,8 +146,11 @@ func GetPlatformMenuOptions(ctx context.Context, platform platform.Platform) (Me
 	if err != nil {
 		return MenuOptions{}, err
 	}
+	return boardMenuOptions(info), nil
+}
 
-	var options MenuOptions
+func boardMenuOptions(info *rpc.BoardDetailsResponse) MenuOptions {
+	options := make(MenuOptions, 0, len(info.GetConfigOptions()))
 	for _, config := range info.GetConfigOptions() {
 		option := MenuOption{name: config.GetOption()}
 		for _, value := range config.GetValues() {
@@ -155,5 +158,5 @@ func GetPlatformMenuOptions(ctx context.Context, platform platform.Platform) (Me
 		}
 		options = append(options, option)
 	}
-	return options, nil
+	return options
 }
