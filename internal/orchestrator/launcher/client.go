@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"syscall"
 	"time"
 )
 
@@ -89,6 +90,10 @@ type PeerCheck func(pid int) error
 // ErrPeer is returned when the socket is answered by a process other than the app launcher.
 var ErrPeer = errors.New("the socket is not answered by the app launcher")
 
+// ErrNotListening is returned when no process listens on the socket: the file is missing,
+// or it was left by a launcher that did not remove it, as in a killed container.
+var ErrNotListening = errors.New("no app launcher listens on the socket")
+
 // Client talks to the launcher on a Unix socket. Each call bounds the whole exchange by
 // timeout, or by the context deadline when it is earlier.
 type Client struct {
@@ -146,6 +151,9 @@ func (c *Client) do(ctx context.Context, req request, resp any) error {
 
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "unix", c.socket)
+	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENOENT) {
+		return fmt.Errorf("cannot reach the app launcher: %w: %w", ErrNotListening, err)
+	}
 	if err != nil {
 		return fmt.Errorf("cannot reach the app launcher: %w", err)
 	}

@@ -20,11 +20,14 @@ import (
 )
 
 func newRestartCmd(cfg config.Configuration) *cobra.Command {
-	var verbose bool
+	var verbose, force bool
 	cmd := &cobra.Command{
 		Use:   "restart app_path",
-		Short: "Restart or Start an Arduino App",
-		Args:  cobra.MaximumNArgs(1),
+		Short: "Restart or Start an Arduino App, doing a quick \"reload\" if possible",
+		Long: "Restart an Arduino App in a way equivalent to doing a stop and a start.\n" +
+			"If the changes since the app start are minor enough, the app will be reloaded (which is quicker).\n" +
+			"App releases are always stopped and started.",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return cmd.Help()
@@ -33,17 +36,18 @@ func newRestartCmd(cfg config.Configuration) *cobra.Command {
 			if err != nil {
 				feedback.Fatal(err.Error(), feedback.ErrBadArgument)
 			}
-			return restartHandler(cmd.Context(), cfg, appToStart, verbose)
+			return restartHandler(cmd.Context(), cfg, appToStart, verbose, force)
 		},
 		ValidArgsFunction: completion.ApplicationNames(cfg),
 	}
 
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "Enable verbose output")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "Always stop and start the app, even if a quicker reload would be possible")
 
 	return cmd
 }
 
-func restartHandler(ctx context.Context, cfg config.Configuration, app app.ArduinoApp, verbose bool) error {
+func restartHandler(ctx context.Context, cfg config.Configuration, app app.ArduinoApp, verbose, force bool) error {
 	out, _, getResult := feedback.OutputStreams()
 
 	err := orchestrator.RestartApp(
@@ -57,6 +61,7 @@ func restartHandler(ctx context.Context, cfg config.Configuration, app app.Ardui
 		cfg,
 		servicelocator.GetPlatform(),
 		verbose,
+		force,
 		func(message orchestrator.StreamMessage) {
 			switch message.GetType() {
 			case orchestrator.ProgressType:
