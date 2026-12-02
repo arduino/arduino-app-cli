@@ -41,6 +41,32 @@ func missingBricks(a app.ArduinoApp, index *bricksindex.BricksIndex) []app.Brick
 	return missing
 }
 
+// ensureBricks installs the bricks of the app that are missing.
+// When install is false, it will only check if there are missing bricks and return an ErrNotPrepared error.
+func ensureBricks(
+	ctx context.Context,
+	docker command.Cli,
+	cfg config.Configuration,
+	servicesIndex *servicesindex.ServicesIndex,
+	platform platform.Platform,
+	a app.ArduinoApp,
+	index *bricksindex.BricksIndex,
+	install bool,
+	cb func(StreamMessage),
+) error {
+	missing := missingBricks(a, index)
+	if len(missing) == 0 {
+		return nil
+	}
+	if !install {
+		return fmt.Errorf("%w: the brick %q is not installed", ErrNotPrepared, missing[0].Reference())
+	}
+	if err := installBricks(ctx, docker, cfg, servicesIndex, platform, missing, cb); err != nil {
+		return fmt.Errorf("failed to install the bricks of the app: %w", err)
+	}
+	return nil
+}
+
 // installBricks installs the given bricks from the bricks index, in the version
 // they are pinned to or, if they are not pinned, in the latest version that supports the board.
 func installBricks(

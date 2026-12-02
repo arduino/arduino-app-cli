@@ -112,13 +112,8 @@ func StartApp(
 
 	bricksIndex = appToStart.Bricks(bricksIndex)
 
-	if missing := missingBricks(appToStart, bricksIndex); len(missing) > 0 {
-		if !prepare {
-			return fmt.Errorf("%w: the brick %q is not installed", ErrNotPrepared, missing[0].Reference())
-		}
-		if err := installBricks(ctx, docker, cfg, servicesIndex, platform, missing, cb); err != nil {
-			return fmt.Errorf("failed to install the bricks of the app: %w", err)
-		}
+	if err := ensureBricks(ctx, docker, cfg, servicesIndex, platform, appToStart, bricksIndex, prepare, cb); err != nil {
+		return err
 	}
 
 	modelsIndex = appToStart.Models(modelsIndex, docker, cfg, platform)
@@ -1105,6 +1100,9 @@ func restartInPlace(
 	cb func(StreamMessage),
 ) error {
 	bricksIndex = appToStart.Bricks(bricksIndex)
+	if err := ensureBricks(ctx, docker, cfg, servicesIndex, platform, appToStart, bricksIndex, true, cb); err != nil {
+		return err
+	}
 	modelsIndex = appToStart.Models(modelsIndex, docker, cfg, platform)
 	if err := prepareModels(ctx, docker, appToStart.Descriptor.Bricks, bricksIndex, modelsIndex, platform, cb); err != nil {
 		return err
