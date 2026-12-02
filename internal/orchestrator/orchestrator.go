@@ -112,13 +112,8 @@ func StartApp(
 
 	bricksIndex = appToStart.Bricks(bricksIndex)
 
-	if missing := missingBricks(appToStart, bricksIndex); len(missing) > 0 {
-		if !prepare {
-			return fmt.Errorf("%w: the brick %q is not installed", ErrNotPrepared, missing[0].Reference())
-		}
-		if err := installBricks(ctx, docker, cfg, servicesIndex, platform, missing, cb); err != nil {
-			return fmt.Errorf("failed to install the bricks of the app: %w", err)
-		}
+	if err := ensureBricks(ctx, docker, cfg, servicesIndex, platform, appToStart, bricksIndex, prepare, cb); err != nil {
+		return err
 	}
 
 	modelsIndex = appToStart.Models(modelsIndex, docker, cfg, platform)
@@ -365,8 +360,10 @@ func RestartApp(
 			return fmt.Errorf("another app %q is running", runningApp.Name)
 		}
 
-		// The quicker reload operation is skipped if requested (force) or if the app is a release.
-		if !force && !appToStart.IsRelease() {
+		// The quicker reload operation is skipped if requested (force), or if the app is a release.
+		// It is skipped also for an app with local brick containers: they mount the source of the brick, so its
+		// changes do not change the compose project, and a reload of main would leave them running the old code.
+		if !force && !appToStart.IsRelease() && !hasLocalBrickContainers(appToStart) {
 			return restartInPlace(ctx, docker, provisioner, modelsIndex, bricksIndex, servicesIndex, appToStart, cfg, platform, verbose, cb)
 		}
 
@@ -1105,6 +1102,9 @@ func restartInPlace(
 	cb func(StreamMessage),
 ) error {
 	bricksIndex = appToStart.Bricks(bricksIndex)
+	if err := ensureBricks(ctx, docker, cfg, servicesIndex, platform, appToStart, bricksIndex, true, cb); err != nil {
+		return err
+	}
 	modelsIndex = appToStart.Models(modelsIndex, docker, cfg, platform)
 	if err := prepareModels(ctx, docker, appToStart.Descriptor.Bricks, bricksIndex, modelsIndex, platform, cb); err != nil {
 		return err
@@ -1155,14 +1155,7 @@ func restartInPlace(
 		}
 		// A main container compose kept running gets the new app from the launcher, a new one starts it
 		if kept != nil && kept.State == container.StateRunning && after != nil && after.ID == kept.ID {
-			// FIXME: a local brick container that compose kept still runs the old code it mounts
-			for _, brick := range appToStart.LocalBricks {
-				if _, ok := brick.GetComposeFile(); ok {
-					cb(StreamMessage{data: fmt.Sprintf("Warning: the container of the local brick %q may not be restarted, stop and start the app to run its new code", brick.ID)})
-				}
-			}
 			socket := appRuntimeDir(cfg, appToStart.FullPath).Join(launcherSocketFile)
-			cb(StreamMessage{data: "Reloading the app in its container"})
 			// Only the first process of the container answers as the launcher
 			_, err = launcher.New(socket.String(), 15*time.Second).WithPeer(func(pid int) error {
 				inspected, err := docker.Client().ContainerInspect(ctx, after.ID, dockerClient.ContainerInspectOptions{})
@@ -1177,6 +1170,8 @@ func restartInPlace(
 			// A container without a listening launcher, or with a stale one, needs to start again
 			var refused *launcher.Error
 			switch {
+			case err == nil:
+				cb(StreamMessage{data: "Reloading the app in its container"})
 			case errors.Is(err, launcher.ErrNotListening):
 				cb(StreamMessage{data: "No app launcher listens in the container, restarting the container"})
 				_, err = docker.Client().ContainerRestart(ctx, after.ID, dockerClient.ContainerRestartOptions{})
