@@ -909,26 +909,7 @@ func TestAppStartBuildsLocalBrick(t *testing.T) {
 	startAndExpect := func(message string) {
 		require.NoError(t, brickDir.Join("message.txt").WriteFile([]byte(message+"\n")))
 		startApp(t, httpClient, appID)
-
-		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-		defer cancel()
-		logsResp, err := httpClient.GetAppLogs(ctx, appID, &client.GetAppLogsParams{Filter: new("bricks")})
-		require.NoError(t, err)
-		defer logsResp.Body.Close()
-		require.Equal(t, http.StatusOK, logsResp.StatusCode)
-		logEvents := make(chan Event)
-		go loop(logsResp.Body, logEvents)
-		for event := range logEvents {
-			if event.Event != "message" {
-				continue
-			}
-			var payload handlers.ResponseLogs
-			require.NoError(t, json.Unmarshal(event.Data, &payload))
-			if strings.Contains(payload.Message, message) {
-				return
-			}
-		}
-		t.Fatalf("the brick container did not print %q", message)
+		waitForLog(t, httpClient, appID, "bricks", message)
 	}
 
 	t.Run("FirstStartBuilds", func(t *testing.T) {
@@ -960,6 +941,79 @@ func TestAppStartBuildsLocalBrick(t *testing.T) {
 		assert.Equal(t, "error", failure.Event)
 		assert.Equal(t, "BAD_REQUEST", failure.Code)
 		assert.Contains(t, failure.Details, `the brick "hello-build" builds its container from a Dockerfile`)
+	})
+}
+
+func TestAppRestartInPlace(t *testing.T) {
+	// The app runs in the runner image, which cannot be pulled on amd64.
+	if runtime.GOARCH != ARM64Arch {
+		t.Skipf("Skipping test: requires arm64 architecture, currently running on %s", runtime.GOARCH)
+	}
+
+	cli := e2e.CreateEnvForDaemon(t)
+	httpClient, err := client.NewClientWithResponses(cli.DaemonAddr)
+	require.NoError(t, err)
+
+	appName := "app-restart-in-place"
+	createResp, err := httpClient.CreateAppWithResponse(
+		t.Context(),
+		&client.CreateAppParams{SkipSketch: new(true)},
+		client.CreateAppRequest{Icon: new("🔁"), Name: appName},
+	)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, createResp.StatusCode())
+	appID := *createResp.JSON201.Id
+	appDir := cli.AppsDir().Join(appName)
+
+	writeMain := func(message string) {
+		main := "import time\nprint(" + strconv.Quote(message) + ", flush=True)\nwhile True:\n    time.sleep(1)\n"
+		require.NoError(t, appDir.Join("python", "main.py").WriteFile([]byte(main)))
+	}
+	// Each restart runs a new main.py, which must print its message
+	restart := func(t *testing.T, message string, force bool) string {
+		writeMain(message)
+		stdout := restartApp(t, httpClient, appID, force)
+		waitForLog(t, httpClient, appID, "main", message)
+		return stdout
+	}
+
+	writeMain("hello from run 1")
+	startApp(t, httpClient, appID)
+	waitForLog(t, httpClient, appID, "main", "hello from run 1")
+	before := mainContainer(t, appDir)
+
+	t.Run("PythonEditReloadsInTheSameContainer", func(t *testing.T) {
+		stdout := restart(t, "hello from run 2", false)
+		require.Contains(t, stdout, "The containers of the app are up to date")
+		require.Contains(t, stdout, "Reloading the app in its container")
+		require.Equal(t, before, mainContainer(t, appDir))
+	})
+
+	t.Run("RequirementsChangeRestartsTheContainer", func(t *testing.T) {
+		// A comment changes what the launcher prepared and installs nothing
+		require.NoError(t, appDir.Join("python", "requirements.txt").WriteFile([]byte("# no package\n")))
+		stdout := restart(t, "hello from run 3", false)
+		require.Contains(t, stdout, "restarting the container")
+		after := mainContainer(t, appDir)
+		require.Equal(t, before.ID, after.ID)
+		require.NotEqual(t, before.StartedAt, after.StartedAt)
+	})
+
+	t.Run("NewPortReplacesTheContainer", func(t *testing.T) {
+		require.NoError(t, appDir.Join("app.yaml").WriteFile([]byte("name: "+appName+"\nports:\n- 7123\n")))
+		restart(t, "hello from run 4", false)
+		require.NotEqual(t, before.ID, mainContainer(t, appDir).ID)
+	})
+
+	t.Run("ForceStopsAndStartsTheApp", func(t *testing.T) {
+		before := mainContainer(t, appDir)
+		stdout := restart(t, "hello from run 5", true)
+		require.Contains(t, stdout, "Stopping app")
+		require.NotContains(t, stdout, "Reloading the app in its container")
+		// The stop keeps the container, which the start runs again
+		after := mainContainer(t, appDir)
+		require.Equal(t, before.ID, after.ID)
+		require.NotEqual(t, before.StartedAt, after.StartedAt)
 	})
 }
 
@@ -1010,6 +1064,7 @@ func TestAppDetails(t *testing.T) {
 				Name:         "Image Classification",
 				Category:     new("video"),
 				RequireModel: new(true),
+				Status:       "installed",
 			},
 			(*detailsResp.JSON200.Bricks)[0],
 		)
@@ -1019,6 +1074,40 @@ func TestAppDetails(t *testing.T) {
 		require.NotEmpty(t, detailsResp.JSON200.Path)
 		require.Equal(t, new("release notes from manifest"), detailsResp.JSON200.Notes)
 	})
+}
+
+func TestAppDetailsThirdPartyBrick(t *testing.T) {
+	cli := e2e.CreateEnvForDaemon(t)
+	httpClient, err := client.NewClientWithResponses(cli.DaemonAddr)
+	require.NoError(t, err)
+
+	createResp, err := httpClient.CreateAppWithResponse(
+		t.Context(),
+		&client.CreateAppParams{SkipSketch: new(true)},
+		client.CreateAppRequest{Icon: new("💻"), Name: "test-app-details-third-party"},
+	)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, createResp.StatusCode())
+	appID := *createResp.JSON201.Id
+
+	resp, err := httpClient.UpsertAppBrickInstanceWithResponse(
+		t.Context(), appID, "acme:not_installed",
+		client.BrickCreateUpdateRequest{Version: new("1.2.0")},
+		func(ctx context.Context, req *http.Request) error { return nil },
+	)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode())
+
+	detailsResp, err := httpClient.GetAppDetailsWithResponse(t.Context(), appID)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, detailsResp.StatusCode())
+	require.Equal(t, []client.AppDetailedBrick{{
+		Id:           "acme:not_installed",
+		Name:         "acme:not_installed",
+		RequireModel: new(false),
+		Status:       "not_installed",
+		Version:      new("1.2.0"),
+	}}, *detailsResp.JSON200.Bricks)
 }
 
 func TestAppPorts(t *testing.T) {

@@ -79,8 +79,7 @@ func generateComposeTemplate(
 			continue
 		}
 
-		// Only the bricks installed from the bricks index have a version.
-		if idxBrick.Version != "" {
+		if idxBrick.InstalledFromIndex() {
 			mount, err := thirdPartyBrickMount(idxBrick, cfg.BricksDir())
 			if err != nil {
 				return err
@@ -260,6 +259,7 @@ func generateComposeTemplate(
 		runtimeGroupNames,              // access to the required runtime sockets
 		[]string{"fastrpc", "dmaheap"}, // support for NPU
 		[]string{"gpiod"},              // support GPIO access
+		[]string{"arduino"},
 	)
 
 	// A service with a healthcheck is waited for, the others only have to be started.
@@ -287,11 +287,11 @@ func generateComposeTemplate(
 	mainAppCompose.Services = map[string]any{"main": service{
 		Image:             pythonImage,
 		Volumes:           volumes,
-		Ports:             slices.Collect(maps.Keys(ports)),
+		Ports:             slices.Sorted(maps.Keys(ports)),
 		Entrypoint:        "/run.sh",
 		Command:           command,
 		DependsOn:         dependsOn,
-		User:              appUserExpr,
+		User:              mainUserExpr,
 		GroupAdd:          groupExprs(groupNames),
 		DeviceCgroupRules: cgroupRules,
 		SecurityOpt:       apparmorSecurityOpt(),

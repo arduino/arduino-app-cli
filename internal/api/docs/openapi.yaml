@@ -200,7 +200,7 @@ paths:
       - Application
     patch:
       description: Update a brick instance for an app. It update/add only the provided
-        fields.
+        fields. The version of the brick cannot be updated.
       operationId: updateAppBrickInstance
       parameters:
       - description: application identifier.
@@ -235,8 +235,12 @@ paths:
       tags:
       - Application
     put:
-      description: Upsert a brick instance for an app. If the instance does not exist,
-        it will be created. If it exists, it will be updated.
+      description: 'Upsert a brick instance for an app. If the instance does not exist,
+        it will be created. If it exists, it will be updated. A third-party brick
+        can be pinned to a version. If it is not installed in that version, or in
+        any version when it is not pinned, it is added without being looked up in
+        the bricks index, and the start of the app installs it: until then, its variables
+        and model cannot be set.'
       operationId: upsertAppBrickInstance
       parameters:
       - description: application identifier.
@@ -810,6 +814,70 @@ paths:
       summary: Prepares an installed release app
       tags:
       - Application
+  /v1/apps/{id}/restart:
+    post:
+      description: 'Restarts the application: stops it if it is running, then starts
+        it again. If the app is not running, it is simply started. Fails if another
+        app is running. The restart leverages Docker Compose and the Python launcher
+        to perform a fast restart.'
+      operationId: restartApp
+      parameters:
+      - description: Return a verbose output. Default is false.
+        in: query
+        name: verbose
+        schema:
+          description: Return a verbose output. Default is false.
+          type: boolean
+      - description: Always stop and start the app, also when a fast restart in place
+          is possible. Default is false.
+        in: query
+        name: force
+        schema:
+          description: Always stop and start the app, also when a fast restart in
+            place is possible. Default is false.
+          type: boolean
+      - description: application identifier.
+        in: path
+        name: id
+        required: true
+        schema:
+          description: application identifier.
+          type: string
+      responses:
+        "200":
+          content:
+            text/event-stream:
+              schema:
+                type: string
+          description: |
+            A stream of Server-Sent Events (SSE) that notifies the progress.
+            The client will receive events formatted as follows:
+
+            **Event 'progress'**:
+            Contains a JSON object with the percentage of completion.
+            'event: progress'
+            'data: {"progress":0.25}'
+
+            **Event 'message'**:
+            Contains a JSON object with an informational message.
+            'event: message'
+            'data: {"message":"Starting container..."}'
+
+            **Event 'error'**:
+            Contains a JSON object with the details of an error.
+            'event: error'
+            'data: {"code":"INTERNAL_SERVER_ERROR","message":"An error occurred during operation"}'
+
+            When the containers or models the start needs are not on the board, the error code
+            is 'not_prepared'.
+            'data: {"code":"not_prepared","message":"the app is not prepared: the container \"...\" is not on the board"}'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+      summary: Restart an existing app/example
+      tags:
+      - Application
   /v1/apps/{id}/start:
     post:
       description: Start the application and handles all the operation to start any
@@ -1096,9 +1164,19 @@ paths:
       - Application
   /v1/bricks:
     get:
-      description: Returns all the existing bricks. Bricks that are ready to use are
-        marked as installed.
+      description: Returns the built-in bricks and the bricks of the bricks index,
+        one entry per brick. The bricks of the index list their versions that support
+        the board, from the newest, marking the installed ones.
       operationId: getBricks
+      parameters:
+      - description: Return only the bricks that contain every word of the query,
+          ignoring case.
+        in: query
+        name: query
+        schema:
+          description: Return only the bricks that contain every word of the query,
+            ignoring case.
+          type: string
       responses:
         "200":
           content:
@@ -2051,6 +2129,8 @@ components:
           description: 'Deprecated: use config_variables instead. This field is kept
             for backward compatibility.'
           type: object
+        version:
+          type: string
       type: object
     AppBrickInstanceListItem:
       properties:
@@ -2086,6 +2166,8 @@ components:
           description: 'Deprecated: use config_variables instead. This field is kept
             for backward compatibility.'
           type: object
+        version:
+          type: string
       type: object
     AppBrickInstancesResult:
       properties:
@@ -2105,9 +2187,14 @@ components:
           type: string
         require_model:
           type: boolean
+        status:
+          type: string
+        version:
+          type: string
       required:
       - id
       - name
+      - status
       type: object
     AppDetailedInfo:
       properties:
@@ -2244,6 +2331,13 @@ components:
           additionalProperties:
             type: string
           type: object
+        version:
+          description: 'The version a third-party brick is pinned to, empty to unpin
+            it. Omitted, the version of the brick in the app is kept. Only for the
+            creation of a brick instance: an update cannot change it.'
+          example: 1.2.0
+          nullable: true
+          type: string
       type: object
     BrickDetailsResult:
       properties:
@@ -2255,6 +2349,8 @@ components:
           type: string
         author:
           type: string
+        built_in:
+          type: boolean
         category:
           type: string
         code_examples:
@@ -2278,12 +2374,16 @@ components:
           type: string
         name:
           type: string
+        namespace:
+          type: string
+        orphan:
+          type: boolean
         readme:
+          type: string
+        readme_url:
           type: string
         require_model:
           type: boolean
-        status:
-          type: string
         used_by_apps:
           items:
             $ref: '#/components/schemas/AppReference'
@@ -2295,6 +2395,10 @@ components:
           description: 'Deprecated: use config_variables instead. This field is kept
             for backward compatibility.'
           type: object
+        versions:
+          items:
+            $ref: '#/components/schemas/BrickVersion'
+          type: array
       type: object
     BrickExamples:
       properties:
@@ -2312,6 +2416,8 @@ components:
       properties:
         author:
           type: string
+        built_in:
+          type: boolean
         category:
           type: string
         description:
@@ -2320,12 +2426,16 @@ components:
           type: string
         name:
           type: string
+        namespace:
+          type: string
+        orphan:
+          type: boolean
         require_model:
           type: boolean
-        status:
-          type: string
-        version:
-          type: string
+        versions:
+          items:
+            $ref: '#/components/schemas/BrickVersion'
+          type: array
       type: object
     BrickListResult:
       properties:
@@ -2370,6 +2480,13 @@ components:
           type: string
         required:
           type: boolean
+      type: object
+    BrickVersion:
+      properties:
+        installed:
+          type: boolean
+        version:
+          type: string
       type: object
     BrokenAppInfo:
       properties:

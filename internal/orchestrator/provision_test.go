@@ -7,6 +7,8 @@ package orchestrator
 
 import (
 	"os"
+	"os/user"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -150,6 +152,34 @@ func testProjectIncluding(t *testing.T, appPath *paths.Path, composeFile *paths.
 	)
 	require.NoError(t, err)
 	return prj
+}
+
+func TestShareWithGroup(t *testing.T) {
+	group, err := user.LookupGroupId(strconv.Itoa(os.Getgid()))
+	require.NoError(t, err)
+
+	t.Run("the group can write the directory and what is created in it", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.Chmod(dir, 0755))
+
+		require.NoError(t, shareWithGroup(paths.New(dir), group.Name))
+
+		info, err := os.Stat(dir)
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0775), info.Mode().Perm(), "the umask does not apply")
+		require.NotZero(t, info.Mode()&os.ModeSetgid, "what is created in it keeps the group")
+	})
+
+	t.Run("a group the board has not is an error", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.Chmod(dir, 0755))
+
+		require.Error(t, shareWithGroup(paths.New(dir), "no-such-group-on-this-board"))
+
+		info, err := os.Stat(dir)
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0755), info.Mode().Perm(), "the directory is left as it was")
+	})
 }
 
 func TestVolumeParser(t *testing.T) {
@@ -701,6 +731,29 @@ func TestTheMainServiceRunsTheAppUnderTheLauncher(t *testing.T) {
 	require.Equal(t, []string{"launch"}, main.Command, "an image without the launcher takes it as a plain start")
 	require.Equal(t, "true", main.Labels[DockerAppLauncherLabel])
 	require.Contains(t, main.Volumes, map[string]any{"type": "bind", "source": appRuntimeDirRef, "target": launcherSocketDir}, "where the launcher binds its socket")
+}
+
+func TestTheMainServicePortsAreSorted(t *testing.T) {
+	cfg := setTestOrchestratorConfig(t)
+	app := app.ArduinoApp{Name: "TestApp", FullPath: paths.New(t.TempDir())}
+	app.Descriptor.Ports = []int{9000, 80, 7000, 1234, 5000}
+	require.NoError(t, app.ProvisioningStateDir().MkdirAll())
+	require.NoError(t, cfg.AssetDir().Join("bricks-list.yaml").WriteFile([]byte("bricks: []\n")))
+	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	require.NoError(t, err)
+
+	err = generateComposeTemplate(&app, app.ProvisioningStateDir(), bricksIndex, &servicesindex.ServicesIndex{}, "app-bricks:python-apps-base:dev-latest", cfg, types.Mapping{}, unkownPlatform, true)
+	require.NoError(t, err)
+
+	composed, err := app.AppComposeTemplateFilePath().ReadFile()
+	require.NoError(t, err)
+	var content struct {
+		Services map[string]struct {
+			Ports []string `yaml:"ports"`
+		} `yaml:"services"`
+	}
+	require.NoError(t, yaml.Unmarshal(composed, &content))
+	require.Equal(t, []string{"1234:1234", "5000:5000", "7000:7000", "80:80", "9000:9000"}, content.Services["main"].Ports, "compose recreates the container when the order changes")
 }
 
 func TestAReleaseRunsItsAppWithoutTheLauncher(t *testing.T) {

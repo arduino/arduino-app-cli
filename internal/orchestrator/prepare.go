@@ -9,10 +9,12 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/cli/cli/command"
 	"github.com/docker/compose/v5/pkg/api"
+	"github.com/moby/moby/api/types/container"
 
 	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
@@ -113,11 +115,23 @@ func PrepareInstalledRelease(
 	return PrepareRelease(ctx, docker, arduinoApp, prj, cfg, plat, cb)
 }
 
+// Given a list of docker images to check that they exist on the board, this function returns a reduced
+// list, exluding all the images that are know to be present (because referenced by any of the containers
+// on the board). This is a performance optimization.
+func imagesToCheck(images []string, containers []container.Summary) []string {
+	known := make(map[string]bool, len(containers))
+	for _, c := range containers {
+		known[c.Image] = true
+	}
+	return slices.DeleteFunc(slices.Clone(images), func(image string) bool { return known[image] })
+}
+
 // checkImages verifies the container images an app needs are on the board
 func checkImages(
 	ctx context.Context,
 	docker command.Cli,
 	prj *types.Project,
+	containers []container.Summary,
 ) error {
 	images := dockerhelper.ComposeImages(prj)
 	for _, service := range prj.Services {
@@ -126,7 +140,7 @@ func checkImages(
 			images = append(images, api.GetImageNameOrDefault(service, prj.Name))
 		}
 	}
-	for _, image := range images {
+	for _, image := range imagesToCheck(images, containers) {
 		present, err := dockerhelper.HasImage(ctx, docker.Client(), image)
 		if err != nil {
 			return err

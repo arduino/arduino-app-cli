@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/docker/cli/cli/command"
 
@@ -42,8 +43,12 @@ func HandleAppStart(
 		}
 
 		var verbose bool
-		if r.URL.Query().Has("verbose") || r.URL.Query().Get("verbose") == queryTrue {
-			verbose = true
+		if val := r.URL.Query().Get("verbose"); val != "" {
+			verbose, err = strconv.ParseBool(val)
+			if err != nil {
+				render.EncodeResponse(w, http.StatusBadRequest, models.ErrorResponse{Details: "invalid value for verbose"})
+				return
+			}
 		}
 
 		app, err := app.Load(id.ToPath())

@@ -8,7 +8,6 @@ package bricksindex
 import (
 	"cmp"
 	"slices"
-	"strings"
 
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
@@ -16,14 +15,14 @@ import (
 // Search returns the bricks that contain every word of query ignoring case and have a release that
 // supports the platform. The results are sorted by id. An empty query matches all the bricks.
 func (idx *RemoteIndex) Search(query string, platform platform.Platform) []*RemoteBrick {
-	terms := strings.Fields(strings.ToLower(query))
 	res := []*RemoteBrick{}
-	for i := range idx.Bricks {
-		b := &idx.Bricks[i]
+	bricks := idx.bricks()
+	for i := range bricks {
+		b := &bricks[i]
 		if b.Latest(platform) == nil {
 			continue
 		}
-		if b.matches(terms) {
+		if b.matches(query) {
 			res = append(res, b)
 		}
 	}
@@ -31,13 +30,7 @@ func (idx *RemoteIndex) Search(query string, platform platform.Platform) []*Remo
 	return res
 }
 
-// matches reports whether every term is contained in the brick, ignoring case.
-func (b RemoteBrick) matches(terms []string) bool {
-	text := strings.ToLower(strings.Join([]string{b.ID, b.Name, b.Namespace, b.Author, b.Description}, " "))
-	for _, term := range terms {
-		if !strings.Contains(text, term) {
-			return false
-		}
-	}
-	return true
+// matches reports whether every word of query is contained in the brick, ignoring case.
+func (b RemoteBrick) matches(query string) bool {
+	return MatchesQuery(query, b.ID, b.Name, b.Namespace, b.Author, b.Description)
 }

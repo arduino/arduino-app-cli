@@ -72,7 +72,7 @@ func installedBrickImages(bricksIndex *bricksindex.BricksIndex, servicesIndex *s
 	for _, brick := range bricksIndex.AllInstalledBricks() {
 		images, err := BrickImages(brick, servicesIndex)
 		if err != nil {
-			slog.Warn("cannot read the images of an installed brick", "brick", brick.ID+"@"+brick.Version, "error", err)
+			slog.Warn("cannot read the images of an installed brick", "brick", brick.ID+"@"+brick.Versions[0].Version, "error", err)
 			continue
 		}
 		res = append(res, images...)
@@ -151,15 +151,15 @@ func installedBrickVersionsImages(bricksIndex *bricksindex.BricksIndex, id strin
 	}
 	res := map[string][]string{}
 	for _, brick := range bricksIndex.AllInstalledBricks() {
-		if brick.ID != id || !wanted[brick.Version] {
+		if brick.ID != id || !wanted[brick.Versions[0].Version] {
 			continue
 		}
 		images, err := brickComposeImages(brick)
 		if err != nil {
-			warn(fmt.Sprintf("the images of %s@%s are not removed: %v", id, brick.Version, err))
+			warn(fmt.Sprintf("the images of %s@%s are not removed: %v", id, brick.Versions[0].Version, err))
 			continue
 		}
-		res[brick.Version] = images
+		res[brick.Versions[0].Version] = images
 	}
 	return res
 }

@@ -366,6 +366,15 @@ func TestBricksIndexYAMLFormats(t *testing.T) {
 	}
 }
 
+func TestLoadMissingBricksList(t *testing.T) {
+	dir := paths.New(t.TempDir()).Join("missing")
+	index, err := Load(platform.GetPlatform(nil), dir)
+	require.NoError(t, err)
+	require.NotNil(t, index)
+	assert.Empty(t, index.ListBricks())
+	assert.False(t, dir.Join(bricksListFileName).Exist())
+}
+
 func TestLoadBrickYamlBrickIndex(t *testing.T) {
 
 	t.Run("get files of a brick in the yaml index", func(t *testing.T) {
@@ -410,6 +419,15 @@ func TestLoadBrickYamlBrickIndex(t *testing.T) {
 		require.True(t, found)
 		require.Equal(t, "arduino:a-good-brick", brick.ID)
 		require.Equal(t, "another-source", brick.Source)
+	})
+
+	t.Run("app bricks do not leak into the shared index", func(t *testing.T) {
+		bricksIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata/0.4.8"))
+		require.NoError(t, err)
+		_ = bricksIndex.WithAppBricks([]Brick{{ID: "my-first-brick"}})
+		_, found := bricksIndex.FindBrickByID("my-first-brick")
+		require.False(t, found)
+		require.False(t, bricksIndex.IsLocal("my-first-brick"))
 	})
 
 	t.Run("get a brick for supported board", func(t *testing.T) {
@@ -934,6 +952,99 @@ func TestLoadResolvesModelNameByBoard(t *testing.T) {
 			brickB, found := index.FindBrickByID("arduino:brick-b")
 			require.True(t, found)
 			assert.Equal(t, tt.wantBrickBModel, brickB.ModelName)
+		})
+	}
+}
+
+func TestFindAppBrick(t *testing.T) {
+	bricksDir := paths.New(t.TempDir())
+	writeInstalledBrick(t, bricksDir, "acme/camera/1.0.0", "id: acme:camera\nname: Camera\n")
+	index := (&BricksIndex{
+		platform:      platform.Platform{BoardName: "unoq"},
+		AppBricks:     []Brick{{ID: "acme:local", Name: "Local"}},
+		BuiltInBricks: []Brick{{ID: "arduino:builtin", Name: "Built-in"}},
+	}).WithInstalledBricks(bricksDir)
+
+	tests := []struct {
+		name, id, version string
+		wantName          string // empty if no definition is returned
+		wantStatus        AppBrickStatus
+	}{
+		{"a local brick", "acme:local", "", "Local", AppBrickInstalled},
+		{"a built-in brick", "arduino:builtin", "", "Built-in", AppBrickInstalled},
+		{"an installed brick", "acme:camera", "", "Camera", AppBrickInstalled},
+		{"an installed brick in the pinned version", "acme:camera", "1.0.0", "Camera", AppBrickInstalled},
+		{"a pinned version that is not installed", "acme:camera", "2.0.0", "", AppBrickNotInstalled},
+		{"a brick that is not installed", "acme:audio", "", "", AppBrickNotInstalled},
+		{"a pinned built-in brick", "arduino:builtin", "1.0.0", "", AppBrickNotFound},
+		{"a pinned local brick", "acme:local", "1.0.0", "", AppBrickNotFound},
+		{"an invalid id", "Acme:Audio", "", "", AppBrickNotFound},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			brick, status := index.FindAppBrick(test.id, test.version)
+			require.Equal(t, test.wantStatus, status)
+			if test.wantName == "" {
+				require.Nil(t, brick)
+				return
+			}
+			require.NotNil(t, brick)
+			require.Equal(t, test.wantName, brick.Name)
+		})
+	}
+}
+
+func TestCheckAppBrick(t *testing.T) {
+	bricksDir := paths.New(t.TempDir())
+	write := func(folder, config string) { writeInstalledBrick(t, bricksDir, folder, config) }
+	write("acme/camera/1.0.0", "id: acme:camera\nname: Camera 1.0\n")
+	write("acme/camera/1.2.0", "id: acme:camera\nname: Camera 1.2\n")
+	write("acme/camera/2.0.0", "id: acme:camera\nname: Camera 2.0\nsupported_boards: [other]\n")
+	write("acme/local/1.0.0", "id: acme:local\nname: Installed local\n")
+	write("arduino/builtin/1.0.0", "id: arduino:builtin\nname: Installed built-in\n")
+	index := (&BricksIndex{
+		platform:      platform.Platform{BoardName: "unoq"},
+		AppBricks:     []Brick{{ID: "acme:local", Name: "Local"}},
+		BuiltInBricks: []Brick{{ID: "arduino:builtin", Name: "Built-in"}},
+	}).WithInstalledBricks(bricksDir)
+
+	tests := []struct {
+		name, id, version string
+		// want is name@version of the definition returned, empty if none is.
+		want string
+		// wantErr is a part of the error, empty if no error is expected.
+		wantErr string
+	}{
+		{name: "an unpinned local brick", id: "acme:local", want: "Local@"},
+		{name: "a pinned local brick", id: "acme:local", version: "1.0.0", wantErr: "acme:local is not installed from the bricks index"},
+		{name: "an unpinned built-in brick", id: "arduino:builtin", want: "Built-in@"},
+		{name: "a pinned built-in brick", id: "arduino:builtin", version: "1.0.0", wantErr: "arduino:builtin is not installed from the bricks index"},
+		{name: "an unpinned installed brick is the latest that supports the board", id: "acme:camera", want: "Camera 1.2@1.2.0"},
+		{name: "a pinned installed brick is that version", id: "acme:camera", version: "1.0.0", want: "Camera 1.0@1.0.0"},
+		{name: "a pinned version that is not installed is accepted", id: "acme:camera", version: "1.1.0"},
+		{name: "a pinned version that does not support the board is accepted", id: "acme:camera", version: "2.0.0"},
+		{name: "an unpinned brick that is not installed is accepted", id: "acme:audio"},
+		{name: "a pinned brick that is not installed is accepted", id: "acme:audio", version: "1.0.0"},
+		{name: "an invalid id", id: "Acme:Audio", wantErr: `invalid brick id "Acme:Audio"`},
+		{name: "an id without namespace", id: "audio", wantErr: `invalid brick id "audio"`},
+		{name: "an invalid version", id: "acme:audio", version: "1.0.0+", wantErr: `invalid version "1.0.0+" for acme:audio`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			brick, err := index.CheckAppBrick(test.id, test.version)
+			if test.wantErr != "" {
+				require.ErrorIs(t, err, ErrInvalidAppBrick)
+				require.ErrorContains(t, err, test.wantErr)
+				require.Nil(t, brick)
+				return
+			}
+			require.NoError(t, err)
+			if test.want == "" {
+				require.Nil(t, brick)
+				return
+			}
+			require.NotNil(t, brick)
+			require.Equal(t, test.want, brick.Name+"@"+brick.Version())
 		})
 	}
 }

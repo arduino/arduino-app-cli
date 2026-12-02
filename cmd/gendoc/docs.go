@@ -591,6 +591,49 @@ before the app is started again.
 			},
 		},
 		{
+			OperationId: "restartApp",
+			Method:      http.MethodPost,
+			Path:        "/v1/apps/{id}/restart",
+			Request: (*struct {
+				ID      string `path:"id" description:"application identifier."`
+				Verbose bool   `query:"verbose" description:"Return a verbose output. Default is false."`
+				Force   bool   `query:"force" description:"Always stop and start the app, also when a fast restart in place is possible. Default is false."`
+			})(nil),
+			Description: "Restarts the application: stops it if it is running, then starts it again. If the app is not running, it is simply started. Fails if another app is running. The restart leverages Docker Compose and the Python launcher to perform a fast restart.",
+			Summary:     "Restart an existing app/example",
+			Tags:        []Tag{ApplicationTag},
+			CustomSuccessResponse: &CustomResponseDef{
+				ContentType:   "text/event-stream",
+				DataStructure: "",
+				Description: `A stream of Server-Sent Events (SSE) that notifies the progress.
+The client will receive events formatted as follows:
+
+**Event 'progress'**:
+Contains a JSON object with the percentage of completion.
+'event: progress'
+'data: {"progress":0.25}'
+
+**Event 'message'**:
+Contains a JSON object with an informational message.
+'event: message'
+'data: {"message":"Starting container..."}'
+
+**Event 'error'**:
+Contains a JSON object with the details of an error.
+'event: error'
+'data: {"code":"INTERNAL_SERVER_ERROR","message":"An error occurred during operation"}'
+
+When the containers or models the start needs are not on the board, the error code
+is 'not_prepared'.
+'data: {"code":"not_prepared","message":"the app is not prepared: the container \"...\" is not on the board"}'
+`,
+			},
+			PossibleErrors: []ErrorResponse{
+				{StatusCode: http.StatusPreconditionFailed, Reference: "#/components/responses/PreconditionFailed"},
+				{StatusCode: http.StatusInternalServerError, Reference: "#/components/responses/InternalServerError"},
+			},
+		},
+		{
 			OperationId: "buildApp",
 			Method:      http.MethodPost,
 			Path:        "/v1/apps/{appID}/build",
@@ -994,14 +1037,16 @@ Contains a JSON object with the details of an error.
 			OperationId: "getBricks",
 			Method:      http.MethodGet,
 			Path:        "/v1/bricks",
-			Request:     nil,
+			Request: (*struct {
+				Query string `query:"query" description:"Return only the bricks that contain every word of the query, ignoring case."`
+			})(nil),
 			CustomSuccessResponse: &CustomResponseDef{
 				ContentType:   "application/json",
 				DataStructure: bricks.BrickListResult{},
 				Description:   "Successful response",
 				StatusCode:    http.StatusOK,
 			},
-			Description: "Returns all the existing bricks. Bricks that are ready to use are marked as installed.",
+			Description: "Returns the built-in bricks and the bricks of the bricks index, one entry per brick. The bricks of the index list their versions that support the board, from the newest, marking the installed ones.",
 			Summary:     "Get a list of available bricks",
 			Tags:        []Tag{BrickTag},
 			PossibleErrors: []ErrorResponse{
@@ -1560,9 +1605,12 @@ also when 'error' events were received.
 				Description: "Successful response",
 				StatusCode:  http.StatusOK,
 			},
-			Description: "Upsert a brick instance for an app. If the instance does not exist, it will be created. If it exists, it will be updated.",
-			Summary:     "Upsert a brick instance for an app",
-			Tags:        []Tag{ApplicationTag},
+			Description: "Upsert a brick instance for an app. If the instance does not exist, it will be created. If it exists, it will be updated. " +
+				"A third-party brick can be pinned to a version. If it is not installed in that version, or in any version when it is not pinned, " +
+				"it is added without being looked up in the bricks index, and the start of the app installs it: " +
+				"until then, its variables and model cannot be set.",
+			Summary: "Upsert a brick instance for an app",
+			Tags:    []Tag{ApplicationTag},
 			PossibleErrors: []ErrorResponse{
 				{StatusCode: http.StatusPreconditionFailed, Reference: "#/components/responses/PreconditionFailed"},
 				{StatusCode: http.StatusBadRequest, Reference: "#/components/responses/BadRequest"},
@@ -1582,7 +1630,7 @@ also when 'error' events were received.
 				Description: "Successful response",
 				StatusCode:  http.StatusOK,
 			},
-			Description: "Update a brick instance for an app. It update/add only the provided fields.",
+			Description: "Update a brick instance for an app. It update/add only the provided fields. The version of the brick cannot be updated.",
 			Summary:     "Update a brick instance for an app",
 			Tags:        []Tag{ApplicationTag},
 			PossibleErrors: []ErrorResponse{
