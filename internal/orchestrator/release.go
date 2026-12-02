@@ -104,12 +104,19 @@ func BuildRelease(
 	if err != nil {
 		return BuildReleaseResult{}, nil, err
 	}
+	// A build that fails because of one of an already installed brick downloads nothing.
+	installed := slices.DeleteFunc(slices.Clone(bricks), func(b app.Brick) bool {
+		return slices.ContainsFunc(missing, func(m app.Brick) bool { return m.ID == b.ID })
+	})
+	if err := checkReleaseBricksSupport(installed, bricksIndex, plat); err != nil {
+		return BuildReleaseResult{}, nil, err
+	}
 	if len(missing) > 0 {
 		if err := installBricks(ctx, nil, cfg, nil, plat, missing, false, cb); err != nil {
 			return BuildReleaseResult{}, nil, fmt.Errorf("failed to install the bricks of the app: %w", err)
 		}
 	}
-	if err := checkReleaseBricksSupport(bricks, bricksIndex, plat); err != nil {
+	if err := checkReleaseBricksSupport(missing, bricksIndex, plat); err != nil {
 		return BuildReleaseResult{}, nil, err
 	}
 	appToBuild.Descriptor.Bricks = bricks
