@@ -168,7 +168,7 @@ func TestInstallEIModelsMakesTheModelExecutable(t *testing.T) {
 
 	modelFileInfo, err := eiModelsDir.Join("ei-model-1-2", "model.eim").Stat()
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0755), modelFileInfo.Mode().Perm())
+	assert.Equal(t, os.FileMode(0700), modelFileInfo.Mode().Perm())
 	descriptorInfo, err := eiModelsDir.Join("ei-model-1-2", "model.yaml").Stat()
 	require.NoError(t, err)
 	assert.Zero(t, descriptorInfo.Mode().Perm()&0111, "only the .eim is made executable")

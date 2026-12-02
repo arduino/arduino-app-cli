@@ -200,7 +200,7 @@ func installEIModels(shippedDir *paths.Path, eiModelsDir *paths.Path) error {
 			return fmt.Errorf("failed to install the model %q of the release: %w", modelDir.Base(), err)
 		}
 		// The archive ships every file outside prebuild as not executable.
-		if err := makeEIMsExecutable(installPath); err != nil {
+		if err := makeEIModelExecutable(installPath); err != nil {
 			return fmt.Errorf("failed to make the model %q of the release executable: %w", modelDir.Base(), err)
 		}
 	}

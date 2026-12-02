@@ -293,7 +293,7 @@ func InstallEIModel(ctx context.Context, bricksIndex *bricksindex.BricksIndex, m
 		}
 		return modelsindex.AIModel{}, err
 	}
-	if err := makeEIMsExecutable(edgeModelsDir); err != nil {
+	if err := makeEIModelExecutable(edgeModelsDir); err != nil {
 		return modelsindex.AIModel{}, fmt.Errorf("failed to make the model executable: %w", err)
 	}
 
@@ -311,19 +311,9 @@ func InstallEIModel(ctx context.Context, bricksIndex *bricksindex.BricksIndex, m
 	}, nil
 }
 
-// makeEIMsExecutable gives the execute permission to the .eim files of a model folder,
-// because a runner starts an .eim as a program.
-func makeEIMsExecutable(modelDir *paths.Path) error {
-	eims, err := modelDir.ReadDir(paths.FilterSuffixes(".eim"))
-	if err != nil {
-		return err
-	}
-	for _, eim := range eims {
-		if err := eim.Chmod(0755); err != nil {
-			return err
-		}
-	}
-	return nil
+// makeEIModelExecutable lets a brick runner start the model.eim of modelDir as a program.
+func makeEIModelExecutable(modelDir *paths.Path) error {
+	return modelDir.Join("model.eim").Chmod(0700)
 }
 
 func buildBrickConfigForEIModel(bricksIndex *bricksindex.BricksIndex, category *edgeimpulse.ProjectCategory, learnBlocks []edgeimpulse.ImpulseLearnBlock, postProcessingBlocks []edgeimpulse.ImpulsePostProcessingBlock, edgeModelsDir *paths.Path, blobModelsDir *paths.Path) ([]custommodel.BrickConfig, error) {
