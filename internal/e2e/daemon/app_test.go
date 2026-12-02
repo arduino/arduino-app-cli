@@ -970,9 +970,9 @@ func TestAppRestartInPlace(t *testing.T) {
 		require.NoError(t, appDir.Join("python", "main.py").WriteFile([]byte(main)))
 	}
 	// Each restart runs a new main.py, which must print its message
-	restart := func(t *testing.T, message string) string {
+	restart := func(t *testing.T, message string, force bool) string {
 		writeMain(message)
-		stdout := restartApp(t, cli, appDir)
+		stdout := restartApp(t, httpClient, appID, force)
 		waitForLog(t, httpClient, appID, "main", message)
 		return stdout
 	}
@@ -983,7 +983,7 @@ func TestAppRestartInPlace(t *testing.T) {
 	before := mainContainer(t, appDir)
 
 	t.Run("PythonEditReloadsInTheSameContainer", func(t *testing.T) {
-		stdout := restart(t, "hello from run 2")
+		stdout := restart(t, "hello from run 2", false)
 		require.Contains(t, stdout, "The containers of the app are up to date")
 		require.Contains(t, stdout, "Reloading the app in its container")
 		require.Equal(t, before, mainContainer(t, appDir))
@@ -992,7 +992,7 @@ func TestAppRestartInPlace(t *testing.T) {
 	t.Run("RequirementsChangeRestartsTheContainer", func(t *testing.T) {
 		// A comment changes what the launcher prepared and installs nothing
 		require.NoError(t, appDir.Join("python", "requirements.txt").WriteFile([]byte("# no package\n")))
-		stdout := restart(t, "hello from run 3")
+		stdout := restart(t, "hello from run 3", false)
 		require.Contains(t, stdout, "restarting the container")
 		after := mainContainer(t, appDir)
 		require.Equal(t, before.ID, after.ID)
@@ -1001,8 +1001,19 @@ func TestAppRestartInPlace(t *testing.T) {
 
 	t.Run("NewPortReplacesTheContainer", func(t *testing.T) {
 		require.NoError(t, appDir.Join("app.yaml").WriteFile([]byte("name: "+appName+"\nports:\n- 7123\n")))
-		restart(t, "hello from run 4")
+		restart(t, "hello from run 4", false)
 		require.NotEqual(t, before.ID, mainContainer(t, appDir).ID)
+	})
+
+	t.Run("ForceStopsAndStartsTheApp", func(t *testing.T) {
+		before := mainContainer(t, appDir)
+		stdout := restart(t, "hello from run 5", true)
+		require.Contains(t, stdout, "Stopping app")
+		require.NotContains(t, stdout, "Reloading the app in its container")
+		// The stop keeps the container, which the start runs again
+		after := mainContainer(t, appDir)
+		require.Equal(t, before.ID, after.ID)
+		require.NotEqual(t, before.StartedAt, after.StartedAt)
 	})
 }
 

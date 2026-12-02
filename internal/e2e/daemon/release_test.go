@@ -348,7 +348,7 @@ func TestAppReleaseInstallFromArchive(t *testing.T) {
 
 		startApp(t, httpClient, releaseID)
 		before := mainContainer(t, releaseDir)
-		stdout := restartApp(t, cli, releaseDir)
+		stdout := restartApp(t, httpClient, releaseID, false)
 		require.Contains(t, stdout, "Stopping app")
 		require.NotContains(t, stdout, "Reloading the app in its container")
 		require.NotEqual(t, before, mainContainer(t, releaseDir))
