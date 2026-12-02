@@ -448,9 +448,17 @@ func TestIsValidFolderName(t *testing.T) {
 func TestReleaseBricksFromTheBoard(t *testing.T) {
 	appDir := paths.New(t.TempDir())
 	require.NoError(t, appDir.Join(".cache").MkdirAll())
-	frozen := "bricks:\n" +
-		"  - id: arduino:web_ui\n    name: Web UI\n" +
-		"  - id: acme:hello\n    name: Hello\n    version: 1.0.0\n    variables:\n      - name: HELLO_TOKEN\n        secret: true\n"
+	frozen := `
+bricks:
+  - id: arduino:web_ui
+    name: Web UI
+  - id: acme:hello
+    name: Hello
+    version: 1.0.0
+    variables:
+      - name: HELLO_TOKEN
+        secret: true
+`
 	require.NoError(t, appDir.Join(".cache", "bricks-list.yaml").WriteFile([]byte(frozen)))
 	releaseApp := ArduinoApp{
 		FullPath:   appDir,
