@@ -295,24 +295,38 @@ func TestPinReleaseBricks(t *testing.T) {
 			LocalBricks: localBricks,
 		}
 		target, plat := targetIndex(t, platform.BoardUnoQ)
-		bricks, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
+		bricks, missing, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
 		require.NoError(t, err)
 		assert.Equal(t, []app.Brick{{ID: "arduino:web_ui"}, {ID: "my-brick"}, {ID: "acme:hello", Version: "1.2.0"}}, bricks)
+		assert.Empty(t, missing)
 		assert.Empty(t, appToBuild.Descriptor.Bricks[2].Version, "the app is not modified")
 	})
 
 	t.Run("an unpinned brick whose latest installed version does not support the target gets the latest for the target", func(t *testing.T) {
 		appToBuild := app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:hello"}}}}
 		target, plat := targetIndex(t, platform.BoardVentunoQ)
-		bricks, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
+		bricks, missing, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
 		require.NoError(t, err)
 		assert.Equal(t, []app.Brick{{ID: "acme:hello", Version: "1.0.0"}}, bricks)
+		assert.Empty(t, missing)
+	})
+
+	t.Run("a pinned version that is not installed is missing, and is not installed", func(t *testing.T) {
+		appToBuild := app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:hello", Version: "1.1.0"}}}}
+		target, plat := targetIndex(t, platform.BoardVentunoQ)
+		bricks, missing, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
+		require.NoError(t, err)
+		assert.Equal(t, []app.Brick{{ID: "acme:hello", Version: "1.1.0"}}, bricks)
+		assert.Equal(t, []app.Brick{{ID: "acme:hello", Version: "1.1.0"}}, missing)
+		assert.False(t, cfg.BricksDir().Join("acme", "hello", "1.1.0").Exist())
 	})
 
 	t.Run("a pinned version must support the target", func(t *testing.T) {
 		appToBuild := app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:hello", Version: "1.2.0"}}}}
 		target, plat := targetIndex(t, platform.BoardVentunoQ)
-		_, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
+		bricks, _, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
+		require.NoError(t, err)
+		err = checkReleaseBricksSupport(bricks, target, plat)
 		require.ErrorIs(t, err, ErrBadRequest)
 		assert.ErrorContains(t, err, "acme:hello@1.2.0 does not support ventunoq: pin a version that supports it")
 	})
@@ -328,17 +342,21 @@ func TestPinReleaseBricks(t *testing.T) {
 
 		appToBuild := app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:gone"}, {ID: "acme:hello", Version: "1.0.0"}}}}
 		target, plat := targetIndex(t, platform.BoardVentunoQ)
-		bricks, err := pinReleaseBricks(context.Background(), noIndex, appToBuild, target, plat, func(StreamMessage) {})
+		bricks, missing, err := pinReleaseBricks(context.Background(), noIndex, appToBuild, target, plat, func(StreamMessage) {})
 		require.NoError(t, err)
 		assert.Equal(t, []app.Brick{{ID: "acme:gone", Version: "2.0.0"}, {ID: "acme:hello", Version: "1.0.0"}}, bricks)
+		assert.Empty(t, missing)
+		assert.NoError(t, checkReleaseBricksSupport(bricks, target, plat))
 	})
 
 	t.Run("a pinned version that supports the target is kept", func(t *testing.T) {
 		appToBuild := app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:hello", Version: "1.0.0"}}}}
 		target, plat := targetIndex(t, platform.BoardVentunoQ)
-		bricks, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
+		bricks, missing, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
 		require.NoError(t, err)
 		assert.Equal(t, []app.Brick{{ID: "acme:hello", Version: "1.0.0"}}, bricks)
+		assert.Empty(t, missing)
+		assert.NoError(t, checkReleaseBricksSupport(bricks, target, plat))
 	})
 
 	t.Run("the latest version for the target need not be installed", func(t *testing.T) {
