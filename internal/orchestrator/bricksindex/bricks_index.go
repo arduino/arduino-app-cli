@@ -76,6 +76,12 @@ func (b *BricksIndex) IsBuiltIn(id string) bool {
 	return slices.ContainsFunc(b.BuiltInBricks, func(brick Brick) bool { return brick.ID == id && brick.Version == "" })
 }
 
+// IsFromIndex reports whether the brick is from the bricks index, that is neither one of the
+// app nor built-in.
+func (b *BricksIndex) IsFromIndex(id string) bool {
+	return !b.IsLocal(id) && !b.IsBuiltIn(id)
+}
+
 // TODO: use iterator instead of returning a slice
 func (b *BricksIndex) ListBricks() []Brick {
 	bricks := slices.Concat(b.AppBricks, b.BuiltInBricks)

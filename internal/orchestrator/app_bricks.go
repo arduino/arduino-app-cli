@@ -31,7 +31,7 @@ const bricksUserAgent = "arduino-app-cli"
 func missingBricks(a app.ArduinoApp, index *bricksindex.BricksIndex) []app.Brick {
 	var missing []app.Brick
 	for _, brick := range a.Descriptor.Bricks {
-		if index.IsLocal(brick.ID) || index.IsBuiltIn(brick.ID) {
+		if !index.IsFromIndex(brick.ID) {
 			continue
 		}
 		if !index.IsInstalled(brick.ID, brick.Version) {

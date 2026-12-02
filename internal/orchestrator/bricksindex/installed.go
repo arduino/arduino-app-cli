@@ -120,7 +120,7 @@ func (b *BricksIndex) FindBrick(id, version string) (*Brick, bool) {
 	if version == "" {
 		return b.FindBrickByID(id)
 	}
-	if b.IsLocal(id) || b.IsBuiltIn(id) {
+	if !b.IsFromIndex(id) {
 		return nil, false
 	}
 	v, err := semver.Parse(version)

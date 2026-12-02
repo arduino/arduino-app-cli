@@ -370,7 +370,7 @@ func releaseLibraries(ctx context.Context, arduinoApp app.ArduinoApp) []string {
 // app is not modified.
 func pinReleaseBricks(ctx context.Context, cfg config.Configuration, appToBuild app.ArduinoApp, target *bricksindex.BricksIndex, targetPlat platform.Platform, cb func(StreamMessage)) ([]app.Brick, error) {
 	bricks := slices.Clone(appToBuild.Descriptor.Bricks)
-	fromIndex := func(b app.Brick) bool { return !target.IsLocal(b.ID) && !target.IsBuiltIn(b.ID) }
+	fromIndex := func(b app.Brick) bool { return target.IsFromIndex(b.ID) }
 	if !slices.ContainsFunc(bricks, fromIndex) {
 		return bricks, nil
 	}
