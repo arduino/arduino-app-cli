@@ -31,7 +31,7 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/security"
 )
 
-const RemoteIndexFileName = "brick-index-contrib.json"
+const RemoteIndexFileName = "brick-index.json"
 
 const RemoteIndexMaxAge = time.Hour
 

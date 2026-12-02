@@ -354,3 +354,12 @@ func TestUpdateInactivityTimeout(t *testing.T) {
 	_, err := UpdateRemoteIndex(t.Context(), config, unsigned(mustParseURL(t, srv.URL)), paths.New(t.TempDir()))
 	require.Error(t, err)
 }
+
+func TestUpdateIndexFromOfficialArduinoBrickIndex(t *testing.T) {
+	t.Skip("Skip until the official index is published")
+	dir := paths.New(t.TempDir())
+	indexResource := NewSignedIndexResource(mustParseURL(t, "https://downloads.arduino.cc/bricks/brick-index.tar.bz2"))
+	require.True(t, indexResource.EnforceSignatureVerification)
+	_, err := UpdateRemoteIndex(t.Context(), DownloadConfig("test"), indexResource, dir)
+	require.NoError(t, err)
+}

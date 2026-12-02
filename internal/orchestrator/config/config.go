@@ -149,7 +149,8 @@ func NewFromEnv() (Configuration, error) {
 
 	// TODO: set the default URL of the bricks index once it is final.
 	var bricksIndex *bricksindex.IndexResource
-	if bricksIndexURL := os.Getenv("ARDUINO_APP_CLI__BRICKS_INDEX_URL"); bricksIndexURL != "" {
+	{
+		bricksIndexURL := cmp.Or(os.Getenv("ARDUINO_APP_CLI__BRICKS_INDEX_URL"), "https://downloads.arduino.cc/bricks/brick-index.tar.bz2")
 		parsedBricksIndexURL, err := url.Parse(bricksIndexURL)
 		if err != nil {
 			return Configuration{}, fmt.Errorf("invalid ARDUINO_APP_CLI__BRICKS_INDEX_URL: %w", err)
