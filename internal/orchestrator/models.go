@@ -293,7 +293,7 @@ func InstallEIModel(ctx context.Context, bricksIndex *bricksindex.BricksIndex, m
 		}
 		return modelsindex.AIModel{}, err
 	}
-	if err := makeEIModelExecutable(edgeModelsDir); err != nil {
+	if err := changeModelFilePermission(edgeModelsDir); err != nil {
 		return modelsindex.AIModel{}, fmt.Errorf("failed to make the model executable: %w", err)
 	}
 
@@ -311,8 +311,8 @@ func InstallEIModel(ctx context.Context, bricksIndex *bricksindex.BricksIndex, m
 	}, nil
 }
 
-// makeEIModelExecutable lets a brick runner start the model.eim of modelDir as a program.
-func makeEIModelExecutable(modelDir *paths.Path) error {
+// changeModelFilePermission makes the model.eim of modelDir executable, so a brick runner can start it.
+func changeModelFilePermission(modelDir *paths.Path) error {
 	return modelDir.Join("model.eim").Chmod(0700)
 }
 
