@@ -365,6 +365,15 @@ func TestBricksIndexYAMLFormats(t *testing.T) {
 	}
 }
 
+func TestLoadMissingBricksList(t *testing.T) {
+	dir := paths.New(t.TempDir()).Join("missing")
+	index, err := Load(platform.GetPlatform(nil), dir)
+	require.NoError(t, err)
+	require.NotNil(t, index)
+	assert.Empty(t, index.ListBricks())
+	assert.False(t, dir.Join(bricksListFileName).Exist())
+}
+
 func TestLoadBrickYamlBrickIndex(t *testing.T) {
 
 	t.Run("get files of a brick in the yaml index", func(t *testing.T) {
@@ -409,6 +418,15 @@ func TestLoadBrickYamlBrickIndex(t *testing.T) {
 		require.True(t, found)
 		require.Equal(t, "arduino:a-good-brick", brick.ID)
 		require.Equal(t, "another-source", brick.Source)
+	})
+
+	t.Run("app bricks do not leak into the shared index", func(t *testing.T) {
+		bricksIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata/0.4.8"))
+		require.NoError(t, err)
+		_ = bricksIndex.WithAppBricks([]Brick{{ID: "my-first-brick"}})
+		_, found := bricksIndex.FindBrickByID("my-first-brick")
+		require.False(t, found)
+		require.False(t, bricksIndex.IsLocal("my-first-brick"))
 	})
 
 	t.Run("get a brick for supported board", func(t *testing.T) {
