@@ -268,7 +268,7 @@ func extractIndexArchive(ctx context.Context, archive, dir *paths.Path) (*paths.
 		}
 		return ""
 	}
-	if err := extract.Zstd(ctx, f, dir.String(), wanted); err != nil {
+	if err := extract.Archive(ctx, f, dir.String(), wanted); err != nil {
 		return nil, nil, fmt.Errorf("extracting the bricks index archive: %w", err)
 	}
 
@@ -318,7 +318,7 @@ func UpdateRemoteIndex(ctx context.Context, config downloader.Config, indexRes *
 	}
 	defer func() { _ = tmp.RemoveAll() }()
 
-	tmpArchivePath := tmp.Join("index.tar.zst")
+	tmpArchivePath := tmp.Join("index-archive")
 	if err := downloadFile(ctx, config, indexRes.URL.String(), tmpArchivePath.String(), 0, 0, nil); err != nil {
 		return nil, fmt.Errorf("updating bricks index: %w", err)
 	}
