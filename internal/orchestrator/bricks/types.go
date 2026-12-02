@@ -5,7 +5,11 @@
 
 package bricks
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
+)
 
 type BrickListResult struct {
 	Bricks []BrickListItem `json:"bricks"`
@@ -34,12 +38,7 @@ func (b BrickListItem) IsInstalled() bool {
 
 // BrickVersion is a version of a brick of the remote index that supports the board: installed,
 // in the index, or both. The versions of a brick are sorted from the newest, so the first is the latest.
-type BrickVersion struct {
-	Version   string `json:"version"`
-	Installed bool   `json:"installed"`
-	// Size is the size in bytes of the release archive in the index, 0 if the version is not in it.
-	Size int64 `json:"size,omitempty"`
-}
+type BrickVersion = bricksindex.BrickVersion
 
 type AppBrickInstancesResult struct {
 	BrickInstances []AppBrickInstanceListItem `json:"bricks"`

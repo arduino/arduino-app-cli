@@ -143,10 +143,12 @@ func (b *BricksIndex) Search(query string) []Brick {
 	})
 }
 
-// BrickVersion is a version of a brick of the remote bricks index.
+// BrickVersion is a version of a brick, installed or released in the remote bricks index.
 type BrickVersion struct {
-	Version   string
-	Installed bool
+	Version   string `json:"version"`
+	Installed bool   `json:"installed"`
+	// Size is the size in bytes of the release archive in the index, 0 if the version is not in it.
+	Size int64 `json:"size,omitempty"`
 }
 
 // InstalledFromIndex reports whether the brick was installed from the remote bricks index.

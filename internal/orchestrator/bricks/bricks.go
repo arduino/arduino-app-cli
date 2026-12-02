@@ -62,24 +62,28 @@ func NewService(
 
 // List returns the installed bricks and the bricks of the remote index that are not installed, sorted by name.
 func (s *Service) List(platform platform.Platform) BrickListResult {
-	return s.listResult(s.bricksIndex.ListBricks(), s.remoteIndex.Search("", platform), platform)
+	return s.Search("", platform)
 }
 
 // Search returns the bricks of List that contain every word of query, ignoring case.
+// An installed brick matches on its own fields and on the ones of its entry in the remote index.
 func (s *Service) Search(query string, platform platform.Platform) BrickListResult {
-	return s.listResult(s.bricksIndex.Search(query), s.remoteIndex.Search(query, platform), platform)
-}
-
-// listResult merges the installed bricks and the bricks of the remote index, one entry per brick, sorted by name.
-func (s *Service) listResult(bricks []bricksindex.Brick, remoteBricks []*bricksindex.RemoteBrick, platform platform.Platform) BrickListResult {
 	res := BrickListResult{Bricks: []BrickListItem{}}
+	installed := make(map[string]bool)
 
-	onBoard := s.bricksIndex.ListBricks()
-	remoteBricks = slices.DeleteFunc(remoteBricks, func(r *bricksindex.RemoteBrick) bool {
-		return slices.ContainsFunc(onBoard, func(b bricksindex.Brick) bool { return b.ID == r.ID })
-	})
-
-	for _, brick := range bricks {
+	for _, brick := range s.bricksIndex.ListBricks() {
+		installed[brick.ID] = true
+		fields := []string{brick.ID, brick.Name, brick.Namespace, brick.Source, brick.Author, brick.Description}
+		var releases []*bricksindex.RemoteRelease
+		if brick.InstalledFromIndex() {
+			if remoteBrick, err := s.remoteIndex.FindBrick(brick.ID); err == nil {
+				fields = append(fields, remoteBrick.ID, remoteBrick.Name, remoteBrick.Namespace, remoteBrick.Author, remoteBrick.Description)
+				releases = remoteBrick.SupportedReleases(platform)
+			}
+		}
+		if !bricksindex.MatchesQuery(query, fields...) {
+			continue
+		}
 		item := BrickListItem{
 			ID:           brick.ID,
 			Name:         brick.Name,
@@ -88,26 +92,21 @@ func (s *Service) listResult(bricks []bricksindex.Brick, remoteBricks []*bricksi
 			Category:     brick.Category,
 			RequireModel: brick.RequireModel,
 			Namespace:    brick.Namespace,
-			BuiltIn:      len(brick.Versions) == 0,
-			//FIXME: the namespace is mapped as Author instaed of namespace.
+			BuiltIn:      !brick.InstalledFromIndex(),
 		}
-		if len(brick.Versions) > 0 { // installed from the remote index
-			var releases []*bricksindex.RemoteRelease
-			if remoteBrick, err := s.remoteIndex.FindBrick(brick.ID); err == nil {
-				releases = remoteBrick.SupportedReleases(platform)
-			}
+		if brick.InstalledFromIndex() {
 			item.Orphan = s.remoteIndex.IsOrphan(brick)
-			item.Versions = brickVersions(brick, releases)
+			item.Versions = mergeVersions(brick.Versions, releases)
 		}
 		res.Bricks = append(res.Bricks, item)
 	}
 
-	for _, brick := range remoteBricks {
-		// Not installed: the releases for the board, from the newest.
-		var versions []BrickVersion
-		for _, release := range slices.Backward(brick.SupportedReleases(platform)) {
-			versions = append(versions, BrickVersion{Version: release.Version.String(), Size: release.Size})
+	for _, brick := range s.remoteIndex.Search(query, platform) {
+		if installed[brick.ID] {
+			continue
 		}
+		// Not installed: the releases for the board, from the newest.
+		versions := mergeVersions(nil, brick.SupportedReleases(platform))
 		res.Bricks = append(res.Bricks, BrickListItem{
 			ID:          brick.ID,
 			Name:        brick.Name,
@@ -124,42 +123,29 @@ func (s *Service) listResult(bricks []bricksindex.Brick, remoteBricks []*bricksi
 	return res
 }
 
-// brickVersions returns the installed versions of the brick merged with its releases in the index.
-// releases are nil if the brick is not in the index.
-func brickVersions(brick bricksindex.Brick, releases []*bricksindex.RemoteRelease) []BrickVersion {
-	var installed []*semver.Version
-	for _, v := range brick.Versions {
-		if version, err := semver.Parse(v.Version); err == nil {
-			installed = append(installed, version)
-		}
-	}
-	return mergeVersions(installed, releases)
-}
-
 // mergeVersions merges the installed versions and the releases in the index for the board, sorted
-// from the newest.
-func mergeVersions(installed []*semver.Version, releases []*bricksindex.RemoteRelease) []BrickVersion {
-	released := make([]*semver.Version, len(releases))
+// from the newest. A version in both lists keeps the spelling and the size of the release.
+// Installed versions that are not valid are skipped. releases are nil if the brick is not in the index.
+func mergeVersions(installed []BrickVersion, releases []*bricksindex.RemoteRelease) []BrickVersion {
+	res := make([]BrickVersion, len(releases))
 	for i, release := range releases {
-		released[i] = release.Version
+		res[i] = BrickVersion{Version: release.Version.String(), Size: release.Size}
 	}
-
-	// Join releases and installed versions, sort them from the newest, and drop duplicates.
-	// The sort is stable, so when a version is in both lists, the index's spelling is kept.
-	versions := slices.Concat(released, installed)
-	slices.SortStableFunc(versions, func(a, b *semver.Version) int { return b.CompareTo(a) })
-	versions = slices.CompactFunc(versions, (*semver.Version).Equal)
-
-	res := make([]BrickVersion, len(versions))
-	for i, version := range versions {
-		res[i] = BrickVersion{
-			Version:   version.String(),
-			Installed: slices.ContainsFunc(installed, version.Equal),
+	for _, v := range installed {
+		version, err := semver.Parse(v.Version)
+		if err != nil {
+			continue
 		}
-		if j := slices.IndexFunc(releases, func(r *bricksindex.RemoteRelease) bool { return r.Version.Equal(version) }); j != -1 {
-			res[i].Size = releases[j].Size
+		isVersionInstalled := func(r BrickVersion) bool { return semver.MustParse(r.Version).Equal(version) }
+		if i := slices.IndexFunc(res, isVersionInstalled); i != -1 {
+			res[i].Installed = true
+		} else {
+			res = append(res, BrickVersion{Version: v.Version, Installed: true})
 		}
 	}
+	slices.SortFunc(res, func(a, b BrickVersion) int {
+		return semver.MustParse(b.Version).CompareTo(semver.MustParse(a.Version))
+	})
 	return res
 }
 
@@ -333,10 +319,7 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 		}
 
 		// Not installed: the releases for the board, from the newest.
-		var versions []BrickVersion
-		for _, release := range slices.Backward(remoteBrick.SupportedReleases(platform)) {
-			versions = append(versions, BrickVersion{Version: release.Version.String(), Size: release.Size})
-		}
+		versions := mergeVersions(nil, remoteBrick.SupportedReleases(platform))
 		return BrickDetailsResult{
 			ID:               remoteBrick.ID,
 			Name:             remoteBrick.Name,
@@ -381,7 +364,7 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 			releases = remoteBrick.SupportedReleases(platform)
 		}
 		orphan = s.remoteIndex.IsOrphan(*brick)
-		versions = brickVersions(*brick, releases)
+		versions = mergeVersions(brick.Versions, releases)
 	}
 	codeExamples := getBrickExamplesInfo(idProvider, examplesDir)
 
