@@ -1156,7 +1156,6 @@ func restartInPlace(
 		// A main container compose kept running gets the new app from the launcher, a new one starts it
 		if kept != nil && kept.State == container.StateRunning && after != nil && after.ID == kept.ID {
 			socket := appRuntimeDir(cfg, appToStart.FullPath).Join(launcherSocketFile)
-			cb(StreamMessage{data: "Reloading the app in its container"})
 			// Only the first process of the container answers as the launcher
 			_, err = launcher.New(socket.String(), 15*time.Second).WithPeer(func(pid int) error {
 				inspected, err := docker.Client().ContainerInspect(ctx, after.ID, dockerClient.ContainerInspectOptions{})
@@ -1171,6 +1170,8 @@ func restartInPlace(
 			// A container without a listening launcher, or with a stale one, needs to start again
 			var refused *launcher.Error
 			switch {
+			case err == nil:
+				cb(StreamMessage{data: "Reloading the app in its container"})
 			case errors.Is(err, launcher.ErrNotListening):
 				cb(StreamMessage{data: "No app launcher listens in the container, restarting the container"})
 				_, err = docker.Client().ContainerRestart(ctx, after.ID, dockerClient.ContainerRestartOptions{})
