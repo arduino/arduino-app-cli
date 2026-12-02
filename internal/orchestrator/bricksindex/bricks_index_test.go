@@ -420,6 +420,15 @@ func TestLoadBrickYamlBrickIndex(t *testing.T) {
 		require.Equal(t, "another-source", brick.Source)
 	})
 
+	t.Run("app bricks do not leak into the shared index", func(t *testing.T) {
+		bricksIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata/0.4.8"))
+		require.NoError(t, err)
+		_ = bricksIndex.WithAppBricks([]Brick{{ID: "my-first-brick"}})
+		_, found := bricksIndex.FindBrickByID("my-first-brick")
+		require.False(t, found)
+		require.False(t, bricksIndex.IsLocal("my-first-brick"))
+	})
+
 	t.Run("get a brick for supported board", func(t *testing.T) {
 		t.Run("no-board", func(t *testing.T) {
 			bricksIndex, err := Load(platform.Platform{BoardName: ""}, paths.New("testdata/0.4.8"))
