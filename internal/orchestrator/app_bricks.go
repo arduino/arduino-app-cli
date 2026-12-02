@@ -41,6 +41,16 @@ func missingBricks(a app.ArduinoApp, index *bricksindex.BricksIndex) []app.Brick
 	return missing
 }
 
+// hasLocalBrickContainers tells if a local brick of the app runs its own containers.
+func hasLocalBrickContainers(a app.ArduinoApp) bool {
+	for _, brick := range a.LocalBricks {
+		if _, ok := brick.GetComposeFile(); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // ensureBricks installs the bricks of the app that are missing.
 // When install is false, it will only check if there are missing bricks and return an ErrNotPrepared error.
 func ensureBricks(

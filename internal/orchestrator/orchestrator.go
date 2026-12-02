@@ -360,8 +360,10 @@ func RestartApp(
 			return fmt.Errorf("another app %q is running", runningApp.Name)
 		}
 
-		// The quicker reload operation is skipped if requested (force) or if the app is a release.
-		if !force && !appToStart.IsRelease() {
+		// The quicker reload operation is skipped if requested (force), or if the app is a release.
+		// It is skipped also for an app with local brick containers: they mount the source of the brick, so its
+		// changes do not change the compose project, and a reload of main would leave them running the old code.
+		if !force && !appToStart.IsRelease() && !hasLocalBrickContainers(appToStart) {
 			return restartInPlace(ctx, docker, provisioner, modelsIndex, bricksIndex, servicesIndex, appToStart, cfg, platform, verbose, cb)
 		}
 
@@ -1153,12 +1155,6 @@ func restartInPlace(
 		}
 		// A main container compose kept running gets the new app from the launcher, a new one starts it
 		if kept != nil && kept.State == container.StateRunning && after != nil && after.ID == kept.ID {
-			// FIXME: a local brick container that compose kept still runs the old code it mounts
-			for _, brick := range appToStart.LocalBricks {
-				if _, ok := brick.GetComposeFile(); ok {
-					cb(StreamMessage{data: fmt.Sprintf("Warning: the container of the local brick %q may not be restarted, stop and start the app to run its new code", brick.ID)})
-				}
-			}
 			socket := appRuntimeDir(cfg, appToStart.FullPath).Join(launcherSocketFile)
 			cb(StreamMessage{data: "Reloading the app in its container"})
 			// Only the first process of the container answers as the launcher
