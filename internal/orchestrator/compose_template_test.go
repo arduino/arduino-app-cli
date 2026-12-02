@@ -64,6 +64,20 @@ func TestComposeTemplateMountsThirdPartyBricks(t *testing.T) {
 		"target": "/opt/third-party-bricks/bfdeb4ac/camera",
 		"bind":   map[string]any{"create_host_path": false},
 	}}, brickMounts)
+
+	// The render answers the source with the folder the bricks are installed in on this board.
+	env := hostEnvironment(t.Context(), testApp.FullPath, cfg)
+	prj, err := renderComposeFile(t.Context(), &testApp, env, types.Mapping{}, "test-app")
+	require.NoError(t, err)
+	main, err := prj.GetService("main")
+	require.NoError(t, err)
+	var sources []string
+	for _, v := range main.Volumes {
+		if strings.HasPrefix(v.Target, thirdPartyBricksDir) {
+			sources = append(sources, v.Source)
+		}
+	}
+	require.Equal(t, []string{brickDir.String()}, sources)
 }
 
 func TestFrozenLookup(t *testing.T) {

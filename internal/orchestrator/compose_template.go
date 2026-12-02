@@ -545,7 +545,8 @@ func templateEnvironment(appEnv types.Mapping) types.Mapping {
 
 const thirdPartyBricksDir = "/opt/third-party-bricks"
 
-const thirdPartyBricksRef = "${THIRD_PARTY_BRICKS_PATH}"
+const thirdPartyBricksVar = "THIRD_PARTY_BRICKS_PATH"
+const thirdPartyBricksRef = "${" + thirdPartyBricksVar + "}"
 
 // thirdPartyBrickMount binds the Python package of an installed third-party brick into the app
 // container, in a folder of its own. The brick is imported by its name. The source is relative to
