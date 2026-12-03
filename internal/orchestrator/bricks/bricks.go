@@ -211,7 +211,7 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 func (s *Service) remoteInfo(id string) (name, description string) {
 	remoteBrick, err := s.remoteIndex.FindBrick(id)
 	if err != nil {
-		return id, ""
+		return id, "" // using the ID as name to avoid empty UI element
 	}
 	return remoteBrick.Name, remoteBrick.Description
 }
