@@ -126,27 +126,28 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 // mergeVersions merges the installed versions and the releases in the index for the board, sorted
 // from the newest. A version in both lists keeps the spelling and the size of the release.
 // Installed versions that are not valid are skipped. releases are nil if the brick is not in the index.
-func mergeVersions(installed []BrickVersion, releases []*bricksindex.RemoteRelease) []BrickVersion {
-	res := make([]BrickVersion, len(releases))
-	for i, release := range releases {
-		res[i] = BrickVersion{Version: release.Version.String(), Size: release.Size}
+func mergeVersions(installed []BrickVersion, released []*bricksindex.RemoteRelease) []BrickVersion {
+	versionsCatalog := make([]BrickVersion, len(released))
+	for i, release := range released {
+		versionsCatalog[i] = BrickVersion{Version: release.Version.String(), Size: release.Size}
 	}
+
 	for _, v := range installed {
 		version, err := semver.Parse(v.Version)
 		if err != nil {
 			continue
 		}
 		isVersionInstalled := func(r BrickVersion) bool { return semver.MustParse(r.Version).Equal(version) }
-		if i := slices.IndexFunc(res, isVersionInstalled); i != -1 {
-			res[i].Installed = true
+		if i := slices.IndexFunc(versionsCatalog, isVersionInstalled); i != -1 {
+			versionsCatalog[i].Installed = true
 		} else {
-			res = append(res, BrickVersion{Version: v.Version, Installed: true})
+			versionsCatalog = append(versionsCatalog, BrickVersion{Version: v.Version, Installed: true})
 		}
 	}
-	slices.SortFunc(res, func(a, b BrickVersion) int {
+	slices.SortFunc(versionsCatalog, func(a, b BrickVersion) int {
 		return semver.MustParse(b.Version).CompareTo(semver.MustParse(a.Version))
 	})
-	return res
+	return versionsCatalog
 }
 
 func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResult {

@@ -125,7 +125,7 @@ func (b *BricksIndex) FindAppBrick(id, version string) (*Brick, AppBrickStatus) 
 func (b *BricksIndex) ListBricks() []Brick {
 	bricks := slices.Concat(b.AppBricks, b.BuiltInBricks)
 	for _, installed := range b.installedBricks() {
-		// The bricks of the app and the built-in ones take precedence.
+		// Skip an installed brick when an app brick or a built-in brick has the same id.
 		if !slices.ContainsFunc(bricks, func(brick Brick) bool { return brick.ID == installed.ID }) {
 			bricks = append(bricks, installed)
 		}
