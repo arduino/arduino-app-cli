@@ -1342,7 +1342,7 @@ func compileUploadSketch(
 
 	boardInfo, err := getBoardDetails(ctx, platform)
 	if err != nil {
-		slog.Warn("failed to get platform menu options", slog.String("error", err.Error()))
+		slog.Warn("failed to get board details", slog.String("error", err.Error()))
 	}
 	fqbn, useLegacyFlashToRam := sketchFQBN(platform, boardMenuOptions(boardInfo))
 
