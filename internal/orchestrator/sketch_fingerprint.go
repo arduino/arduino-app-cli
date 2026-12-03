@@ -22,8 +22,7 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
-// sketchFingerprintFileName is the file of the build folder that records what the last
-// build of the sketch in a restart was made from.
+// This file, in the build folder, keeps the fingerprint of the last sketch build.
 const sketchFingerprintFileName = "fingerprint.json"
 
 type sketchFingerprintRecord struct {
@@ -33,47 +32,57 @@ type sketchFingerprintRecord struct {
 }
 
 // uploadUnchangedSketch uploads the last build of the sketch, without the compile, if the
-// sketch did not change since that build. Otherwise it returns the fingerprint to save after
-// the build, or "" when the build cannot be skipped. The upload always runs: the
-// microcontroller can have been flashed by another host.
-func uploadUnchangedSketch(ctx context.Context, platform platform.Platform, sketchPath, buildPath *paths.Path, w io.Writer) (string, bool, error) {
+// sketch did not change since that build. It tells if it uploaded the sketch. The upload
+// always runs: the microcontroller can have been flashed by another host.
+func uploadUnchangedSketch(ctx context.Context, platform platform.Platform, sketchPath, buildPath *paths.Path, w io.Writer) (bool, error) {
 	// An instance without the sketch profile is quick to initialize, and enough to upload.
 	srv, inst, err := initializeArduinoCli(ctx, nil, w)
 	if err != nil {
 		slog.Debug("cannot check the sketch fingerprint", slog.String("error", err.Error()))
-		return "", false, nil
+		return false, nil
 	}
 	defer func() {
 		_, _ = srv.Destroy(ctx, &rpc.DestroyRequest{Instance: inst})
 	}()
 
-	sketchResp, err := srv.LoadSketch(ctx, &rpc.LoadSketchRequest{SketchPath: sketchPath.String()})
-	if err != nil || !canSkipSketchBuild(sketchResp.GetSketch().GetDefaultProfile()) {
-		return "", false, nil
-	}
 	boardInfo, err := srv.BoardDetails(ctx, &rpc.BoardDetailsRequest{Instance: inst, Fqbn: platform.FQBN})
 	if err != nil {
 		slog.Debug("cannot check the sketch fingerprint", slog.String("error", err.Error()))
-		return "", false, nil
+		return false, nil
 	}
-	menuOptions := boardMenuOptions(boardInfo)
+	fqbn, useLegacyFlashToRam := sketchFQBN(platform, boardMenuOptions(boardInfo))
+	hash := sketchBuildFingerprint(ctx, srv, sketchPath, fqbn, useLegacyFlashToRam, boardInfo.GetVersion())
+	if hash == "" || !sketchBuildUpToDate(buildPath, hash) {
+		return false, nil
+	}
+
+	_, _ = w.Write([]byte("The sketch did not change since its last build: skipping the compile\n"))
+	return true, uploadSketch(ctx, srv, inst, sketchPath, buildPath, useLegacyFlashToRam, fqbn, w)
+}
+
+// sketchFQBN is the FQBN to build the sketch with, and if the sketch is flashed to RAM
+// in the legacy way.
+func sketchFQBN(platform platform.Platform, menuOptions MenuOptions) (string, bool) {
 	fqbn := platform.FQBN
 	if menuOptions.Has(WaitForApp) {
 		fqbn += ":" + WaitForApp.String()
 	}
-	useLegacyFlashToRam := !menuOptions.Has(WaitForApp) && platform.SupportFlashToRam()
+	return fqbn, !menuOptions.Has(WaitForApp) && platform.SupportFlashToRam()
+}
 
-	hash, err := sketchFingerprint(sketchPath, fqbn, useLegacyFlashToRam, boardInfo.GetVersion())
+// sketchBuildFingerprint is the fingerprint of the sketch build, or "" when the fingerprint
+// does not cover the sketch or cannot be computed.
+func sketchBuildFingerprint(ctx context.Context, srv rpc.ArduinoCoreServiceServer, sketchPath *paths.Path, fqbn string, flashToRAM bool, platformVersion string) string {
+	sketchResp, err := srv.LoadSketch(ctx, &rpc.LoadSketchRequest{SketchPath: sketchPath.String()})
+	if err != nil || !canSkipSketchBuild(sketchResp.GetSketch().GetDefaultProfile()) {
+		return ""
+	}
+	hash, err := sketchFingerprint(sketchPath, fqbn, flashToRAM, platformVersion)
 	if err != nil {
 		slog.Debug("cannot compute the sketch fingerprint", slog.String("error", err.Error()))
-		return "", false, nil
+		return ""
 	}
-	if !sketchBuildUpToDate(buildPath, hash) {
-		return hash, false, nil
-	}
-
-	_, _ = w.Write([]byte("The sketch did not change since its last build: skipping the compile\n"))
-	return hash, true, uploadSketch(ctx, srv, inst, sketchPath, buildPath, useLegacyFlashToRam, fqbn, w)
+	return hash
 }
 
 // canSkipSketchBuild tells if the build of the sketch can be skipped when it did not change.

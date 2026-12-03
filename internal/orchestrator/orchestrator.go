@@ -1322,11 +1322,8 @@ func compileUploadSketch(
 		return fmt.Errorf("failed to create build directory: %w", err)
 	}
 
-	var hash string
 	if skipUnchanged {
-		var uploaded bool
-		var err error
-		if hash, uploaded, err = uploadUnchangedSketch(ctx, platform, sketchPath, buildPath, w); err != nil || uploaded {
+		if uploaded, err := uploadUnchangedSketch(ctx, platform, sketchPath, buildPath, w); err != nil || uploaded {
 			return err
 		}
 	}
@@ -1343,15 +1340,17 @@ func compileUploadSketch(
 		_, _ = srv.Destroy(ctx, &rpc.DestroyRequest{Instance: inst})
 	}()
 
-	menuOptions, err := GetPlatformMenuOptions(ctx, platform)
+	boardInfo, err := getBoardDetails(ctx, platform)
 	if err != nil {
 		slog.Warn("failed to get platform menu options", slog.String("error", err.Error()))
 	}
-	fqbn := platform.FQBN
-	if menuOptions.Has(WaitForApp) {
-		fqbn += ":" + WaitForApp.String()
+	fqbn, useLegacyFlashToRam := sketchFQBN(platform, boardMenuOptions(boardInfo))
+
+	// The fingerprint of the inputs, computed before the build reads them.
+	var hash string
+	if boardInfo != nil {
+		hash = sketchBuildFingerprint(ctx, srv, sketchPath, fqbn, useLegacyFlashToRam, boardInfo.GetVersion())
 	}
-	useLegacyFlashToRam := !menuOptions.Has(WaitForApp) && platform.SupportFlashToRam()
 
 	// Compile the sketch
 	if err := compileSketch(
@@ -1363,8 +1362,8 @@ func compileUploadSketch(
 		return err
 	}
 	if hash != "" {
-		// We have a sketch fingerprint because we tried to skip the build, but the build was needed anyway.
-		// Now that the build has been done, save the fingerprint, so the build can be skipped next time.
+		// Every build records its fingerprint, so that a later restart can skip the build
+		// when the sketch did not change.
 		if err := saveSketchFingerprint(buildPath, sketchPath, hash); err != nil {
 			slog.Warn("failed to save the sketch fingerprint", slog.String("error", err.Error()))
 		}
