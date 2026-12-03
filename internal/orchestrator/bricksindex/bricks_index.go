@@ -220,6 +220,7 @@ func (r *RequiresServices) UnmarshalYAML(node ast.Node) error {
 type Brick struct {
 	ID                          string                    `yaml:"id"`
 	Name                        string                    `yaml:"name"`
+	Author                      string                    `yaml:"author,omitempty"`
 	Description                 string                    `yaml:"description"`
 	SupportedBoards             []string                  `yaml:"supported_boards,omitempty"`
 	Category                    string                    `yaml:"category,omitempty"`
