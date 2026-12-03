@@ -11,6 +11,7 @@ import (
 
 	"github.com/arduino/go-paths-helper"
 	"github.com/goccy/go-yaml"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -100,13 +101,12 @@ func TestArduinoApp_Load(t *testing.T) {
 	// Create minimal setup
 	err = paths.New(tempDir, "python").MkdirAll()
 	require.NoError(t, err)
-	err = os.WriteFile(paths.New(tempDir, "python", "main.py").String(), []byte("print('Hello World')"), 0600)
+	err = os.WriteFile(paths.New(tempDir, "python", "main.py").String(), []byte("print('Hello World')"), 0o600)
 	require.NoError(t, err)
 	// Create a valid app.yaml file
 	appYaml := paths.New(tempDir, "app.yaml")
 
-	appDescriptor :=
-		`name: Test App
+	appDescriptor := `name: Test App
 bricks:
   - arduino:object_detection:
       model: yolox-object-detection
@@ -114,7 +114,7 @@ bricks:
         "EI_OBJ_DETECTION_MODEL": "/home/arduino/.arduino-bricks/models/face-det.eim"
 `
 
-	err = os.WriteFile(appYaml.String(), []byte(appDescriptor), 0600)
+	err = os.WriteFile(appYaml.String(), []byte(appDescriptor), 0o600)
 	require.NoError(t, err)
 
 	app, err := Load(paths.New(tempDir))
@@ -137,7 +137,7 @@ bricks:
         - my-dev-1
         - my-dev-2
 `
-	require.NoError(t, os.WriteFile(appYaml.String(), []byte(content), 0600))
+	require.NoError(t, os.WriteFile(appYaml.String(), []byte(content), 0o600))
 
 	desc, err := ParseDescriptorFile(appYaml)
 	require.NoError(t, err)
@@ -157,9 +157,30 @@ func TestAppParser_BrickVersion(t *testing.T) {
 	}
 
 	t.Run("pinned and unpinned", func(t *testing.T) {
-		bricks, err := parse(t, `  - acme:camera (1.2.0)
+		bricks, err := parse(t, `
+  - acme:camera:
+      version: 1.2.0
   - acme:noop
-  - acme:hello (1.0.0):
+  - acme:hello:
+      model: my-model
+      version: 1.0.0
+`)
+		require.NoError(t, err)
+		require.Equal(t, []Brick{
+			{ID: "acme:camera", Version: "1.2.0"},
+			{ID: "acme:noop"},
+			{ID: "acme:hello", Version: "1.0.0", Model: "my-model"},
+		}, bricks)
+	})
+
+	t.Run("backward compatibility", func(t *testing.T) {
+		bricks, err := parse(t, `
+  - acme:camera (1.2.0)
+  - acme:noop
+  - acme:hello:
+      model: my-model
+      version: 1.0.0
+  - acme:hello2 (1.0.0):
       model: my-model
 `)
 		require.NoError(t, err)
@@ -167,6 +188,7 @@ func TestAppParser_BrickVersion(t *testing.T) {
 			{ID: "acme:camera", Version: "1.2.0"},
 			{ID: "acme:noop"},
 			{ID: "acme:hello", Version: "1.0.0", Model: "my-model"},
+			{ID: "acme:hello2", Version: "1.0.0", Model: "my-model"},
 		}, bricks)
 	})
 
@@ -189,4 +211,194 @@ func TestAppParser_BrickVersion(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []Brick{{ID: "acme:camera", Version: "1.2.0"}, {ID: "acme:noop"}}, desc.Bricks)
 	})
+}
+
+func TestAppDescriptor_MarshalYAML(t *testing.T) {
+	tests := []struct {
+		name          string
+		appDescriptor AppDescriptor
+		want          string
+		wantErr       bool
+	}{
+		{
+			name: "a bit of all",
+			appDescriptor: AppDescriptor{
+				Name:        "Name",
+				Description: "Description",
+				Ports:       []int{1000},
+				Bricks: []Brick{
+					{
+						ID:      "id1",
+						Version: "1.0.2",
+						Model:   "model1",
+						Variables: map[string]string{
+							"var1": "val1",
+						},
+						Devices: []string{
+							"device1",
+						},
+					},
+				},
+				Icon: "🖥️",
+				RequiredDevices: []string{
+					"requiredDevice1",
+				},
+			},
+			want: `name: Name
+description: Description
+ports:
+- 1000
+bricks:
+- id1:
+    version: 1.0.2
+    model: model1
+    variables:
+      var1: val1
+    devices:
+    - device1
+icon: 🖥️
+required_devices:
+- requiredDevice1
+`,
+			wantErr: false,
+		},
+		{
+			name: "bricks with and without version",
+			appDescriptor: AppDescriptor{
+				Name: "Name",
+				Bricks: []Brick{
+					{
+						ID:      "id1",
+						Version: "1.0.2",
+					},
+					{
+						ID: "arduino:id2",
+					},
+				},
+			},
+			want: `name: Name
+description: ""
+ports: []
+bricks:
+- id1:
+    version: 1.0.2
+- arduino:id2
+`,
+			wantErr: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, gotErr := yaml.Marshal(tt.appDescriptor)
+			if tt.wantErr {
+				assert.Error(t, gotErr)
+				return
+			}
+
+			assert.NoError(t, gotErr)
+			assert.Equal(t, tt.want, string(got))
+		})
+	}
+}
+
+func TestAppDescriptor_UnmarshalYAML(t *testing.T) {
+	tests := []struct {
+		name     string
+		fileBody string
+		want     AppDescriptor
+		wantErr  bool
+	}{
+		{
+			name: "a bit of everything",
+			fileBody: `name: Name
+description: Description
+ports:
+- 1000
+bricks:
+- id1:
+    version: 1.0.2
+    model: model1
+    variables:
+      var1: val1
+    devices:
+    - device1
+icon: 🖥️
+required_devices:
+- requiredDevice1
+`,
+			want: AppDescriptor{
+				Name:        "Name",
+				Description: "Description",
+				Ports:       []int{1000},
+				Bricks: []Brick{
+					{
+						ID:      "id1",
+						Version: "1.0.2",
+						Model:   "model1",
+						Variables: map[string]string{
+							"var1": "val1",
+						},
+						Devices: []string{
+							"device1",
+						},
+					},
+				},
+				Icon: "🖥️",
+				RequiredDevices: []string{
+					"requiredDevice1",
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "deprecated brick versions",
+			fileBody: `name: Name
+description: ""
+ports: []
+bricks:
+- id1:
+    version: 1.0.2
+- arduino:id2 (1.2.3)
+- arduino:no-version
+- arduino:old-version-and-model (1.2.3):
+    model: model1
+`,
+			want: AppDescriptor{
+				Name:  "Name",
+				Ports: []int{},
+				Bricks: []Brick{
+					{
+						ID:      "id1",
+						Version: "1.0.2",
+					},
+					{
+						ID:      "arduino:id2",
+						Version: "1.2.3",
+					},
+					{
+						ID: "arduino:no-version",
+					},
+					{
+						ID:      "arduino:old-version-and-model",
+						Version: "1.2.3",
+						Model:   "model1",
+					},
+				},
+			},
+			wantErr: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got AppDescriptor
+			gotErr := yaml.Unmarshal([]byte(tt.fileBody), &got)
+			if tt.wantErr {
+				assert.Error(t, gotErr)
+				return
+			}
+
+			assert.NoError(t, gotErr)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
