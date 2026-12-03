@@ -18,7 +18,7 @@ type BrickListResult struct {
 type BrickListItem struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
-	Author       string `json:"author"`
+	Author       string `json:"author,omitempty"`
 	Description  string `json:"description"`
 	Category     string `json:"category"`
 	RequireModel bool   `json:"require_model"`
@@ -47,7 +47,8 @@ type AppBrickInstancesResult struct {
 type AppBrickInstanceListItem struct {
 	ID               string                `json:"id"`
 	Name             string                `json:"name"`
-	Author           string                `json:"author"`
+	Author           string                `json:"author,omitempty"`
+	Namespace        string                `json:"namespace,omitempty"`
 	Description      string                `json:"description"`
 	Category         string                `json:"category"`
 	Status           string                `json:"status"`
@@ -64,7 +65,8 @@ type AppBrickInstanceListItem struct {
 type AppBrickInstanceDetails struct {
 	ID               string                `json:"id"`
 	Name             string                `json:"name"`
-	Author           string                `json:"author"`
+	Author           string                `json:"author,omitempty"`
+	Namespace        string                `json:"namespace,omitempty"`
 	Description      string                `json:"description"`
 	Category         string                `json:"category"`
 	Status           string                `json:"status"`
@@ -116,7 +118,7 @@ type LocalBrickRenameResult struct {
 type BrickDetailsResult struct {
 	ID                        string                   `json:"id"`
 	Name                      string                   `json:"name"`
-	Author                    string                   `json:"author"`
+	Author                    string                   `json:"author,omitempty"`
 	Description               string                   `json:"description"`
 	Category                  string                   `json:"category"`
 	RequireModel              bool                     `json:"require_model"`

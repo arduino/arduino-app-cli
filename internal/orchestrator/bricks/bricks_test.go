@@ -524,6 +524,7 @@ func TestBricksDetails(t *testing.T) {
 bricks:
 - id: arduino:object_detection
   name: Object Detection
+  author: Arduino
   description: Detect objects in images using a pre-trained model
   model_name: yolox-object-detection
   mount_devices_into_container: true
@@ -538,10 +539,12 @@ bricks:
     default_value: /home/arduino/.arduino-bricks/models
 - id: arduino:weather_forecast
   name: Weather Forecast
+  author: Arduino
   category:  "miscellaneous"
   model_name: ""
 - id: arduino:one_model_brick
   name: one model brick
+  author: Arduino
   category:  "miscellaneous"
   model_name: ""
   `), 0600))
@@ -735,6 +738,7 @@ func TestAppBrickInstanceModelsDetails(t *testing.T) {
 bricks:
 - id: arduino:object_detection
   name: Object Detection
+  author: Arduino
   model_name: yolox-object-detection
   category: video
   variables:
@@ -746,6 +750,7 @@ bricks:
     default_value: /home/arduino/.arduino-bricks/models
 - id: arduino:weather_forecast
   name: Weather Forecast
+  author: Arduino
   description: Get the weather forecast
   category:  "miscellaneous"
   model_name: ""
@@ -892,11 +897,13 @@ func TestAppBrickInstancesList(t *testing.T) {
 	bricksYaml := `bricks:
 - id: arduino:weather_forecast
   name: Weather Forecast
+  author: Arduino
   description: Get the weather forecast
   category: miscellaneous
   variables: []
 - id: arduino:object_detection
   name: Object Detection
+  author: Arduino
   category: video
   model_name: yolox-object-detection
   variables:
@@ -908,6 +915,7 @@ func TestAppBrickInstancesList(t *testing.T) {
     description: path to the model file
 - id: arduino:audio_classification
   name: Audio Classification
+  author: Arduino
   category: audio
   model_name: glass-breaking
   variables:
@@ -917,12 +925,14 @@ func TestAppBrickInstancesList(t *testing.T) {
     default_value: /models/ootb/ei/glass-breaking.eim
 - id: arduino:streamlit_ui
   name: WebUI - Streamlit
+  author: Arduino
   category: ui
   ports:
   - "7000"
   - "8000"
 - id: arduino:with-hidden-vars
   name: I have some hidden variables
+  author: Arduino
   variables:
   - name: HIDDEN_VAR
     default_value: /i/am/hidden
@@ -1265,10 +1275,10 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 
 	t.Run("author of an installed brick without one in its brick_config.yaml", func(t *testing.T) {
 		a := &app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:weather", Version: "2.0.0"}}}}
-		require.Equal(t, "acme", svc.AppBrickInstancesList(a).BrickInstances[0].Author) // its source, the namespace
+		require.Empty(t, svc.AppBrickInstancesList(a).BrickInstances[0].Author)
 		res, err := svc.AppBrickInstanceDetails(t.Context(), a, "acme:weather")
 		require.NoError(t, err)
-		require.Equal(t, "acme", res.Author)
+		require.Empty(t, res.Author)
 	})
 
 	t.Run("details of the pinned version", func(t *testing.T) {

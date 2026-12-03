@@ -87,7 +87,7 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 		item := BrickListItem{
 			ID:           brick.ID,
 			Name:         brick.Name,
-			Author:       cmp.Or(brick.Author, brick.Source),
+			Author:       brick.Author,
 			Description:  brick.Description,
 			Category:     brick.Category,
 			RequireModel: brick.RequireModel,
@@ -173,7 +173,8 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 		res.BrickInstances[i] = AppBrickInstanceListItem{
 			ID:              brick.ID,
 			Name:            brick.Name,
-			Author:          brickAuthor(brick),
+			Author:          brick.Author,
+			Namespace:       brick.Namespace,
 			Description:     brick.Description,
 			Category:        brick.Category,
 			Status:          string(status),
@@ -198,11 +199,6 @@ func (s *Service) remoteInfo(id string) (name, author, description string) {
 		return id, "", "" // using the ID as name to avoid empty UI element
 	}
 	return remoteBrick.Name, remoteBrick.Author, remoteBrick.Description
-}
-
-// brickAuthor returns the author of a brick on the board: the one in its brick_config.yaml else its source.
-func brickAuthor(brick *bricksindex.Brick) string {
-	return cmp.Or(brick.Author, brick.Source)
 }
 
 // compatibleModels lists the models the brick can use, with the ids encoded.
@@ -262,7 +258,8 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 	return AppBrickInstanceDetails{
 		ID:               brickID,
 		Name:             brick.Name,
-		Author:           brickAuthor(brick),
+		Author:           brick.Author,
+		Namespace:        brick.Namespace,
 		Description:      brick.Description,
 		Category:         brick.Category,
 		Status:           string(status),
@@ -379,7 +376,7 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 	return BrickDetailsResult{
 		ID:                        id,
 		Name:                      brick.Name,
-		Author:                    brick.Source,
+		Author:                    brick.Author,
 		Description:               brick.Description,
 		Category:                  brick.Category,
 		RequireModel:              brick.RequireModel,
