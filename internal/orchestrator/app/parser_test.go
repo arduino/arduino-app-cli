@@ -221,7 +221,7 @@ func TestAppDescriptor_MarshalYAML(t *testing.T) {
 		wantErr       bool
 	}{
 		{
-			name: "a bit of all",
+			name: "a bit of everything",
 			appDescriptor: AppDescriptor{
 				Name:        "Name",
 				Description: "Description",
@@ -387,7 +387,27 @@ bricks:
 			},
 			wantErr: false,
 		},
+		{
+			name: "a brick item with no key",
+			fileBody: `name: Name
+bricks:
+- {}
+`,
+			wantErr: true,
+		},
+		{
+			name: "a brick item with more than one key",
+			fileBody: `name: Name
+bricks:
+- acme:a:
+    version: 1.0.0
+  acme:b:
+    version: 2.0.0
+`,
+			wantErr: true,
+		},
 	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got AppDescriptor

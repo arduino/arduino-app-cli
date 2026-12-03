@@ -22,7 +22,7 @@ import (
 
 type Brick struct {
 	ID        string            `yaml:"-"` // Ignores this field, to be handled manually
-	Version   string            `yaml:"version"`
+	Version   string            `yaml:"version,omitempty"`
 	Model     string            `yaml:"model,omitempty"`
 	Variables map[string]string `yaml:"variables,omitempty"`
 	Devices   []string          `yaml:"devices,omitempty"`
@@ -93,9 +93,11 @@ func (md *Brick) UnmarshalYAML(data []byte) error {
 	}
 
 	keys := slices.Collect(maps.Keys(m))
-	if len(keys) != 1 {
-		// TODO: is this even possible?
-		return fmt.Errorf("unexpected length of keys: %d", len(keys))
+	if len(keys) == 0 {
+		return errors.New("invalid brick item: missing the brick id")
+	}
+	if len(keys) > 1 {
+		return fmt.Errorf("invalid brick item: multiple brick ids: %v. Expect single key", keys)
 	}
 
 	id, verFromID, err := parseBrickReference(keys[0])
