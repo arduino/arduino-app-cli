@@ -1202,7 +1202,7 @@ paths:
 
         A version used by a running app is not uninstalled, and the request returns 409. Without a version, one version in use blocks the whole uninstall: nothing is removed. Stop the app first, or uninstall the other versions one at a time.
 
-        A failure returns 500, and its versions list the versions removed before it: they are no longer on the board.
+        A failure returns 500, and the versions field lists the versions removed before the failure: they are no longer on the board.
       operationId: uninstallBrick
       parameters:
       - description: The version to uninstall. Without it, every installed version
@@ -2455,8 +2455,6 @@ components:
       type: object
     BrickUninstallErrorResponse:
       properties:
-        code:
-          type: string
         details:
           type: string
         versions:

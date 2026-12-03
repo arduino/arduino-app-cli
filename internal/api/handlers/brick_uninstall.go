@@ -33,7 +33,7 @@ type BrickUninstallResponse struct {
 // BrickUninstallErrorResponse is the response of a brick uninstall that failed. The versions
 // removed before the failure are gone, and the client has to know.
 type BrickUninstallErrorResponse struct {
-	models.ErrorResponse
+	Details  string   `json:"details"`
 	Versions []string `json:"versions" description:"The versions uninstalled before the failure." example:"[\"1.0.0\"]" required:"true"`
 }
 
@@ -80,8 +80,8 @@ func HandleUninstallBrick(
 				versions = []string{}
 			}
 			render.EncodeResponse(w, http.StatusInternalServerError, BrickUninstallErrorResponse{
-				ErrorResponse: models.ErrorResponse{Details: err.Error()},
-				Versions:      versions,
+				Details:  err.Error(),
+				Versions: versions,
 			})
 			return
 		}

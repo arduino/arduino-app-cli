@@ -366,7 +366,6 @@ type BrickListResult struct {
 
 // BrickUninstallErrorResponse defines model for BrickUninstallErrorResponse.
 type BrickUninstallErrorResponse struct {
-	Code    *string `json:"code,omitempty"`
 	Details *string `json:"details,omitempty"`
 
 	// Versions The versions uninstalled before the failure.
