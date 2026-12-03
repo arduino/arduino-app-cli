@@ -1094,7 +1094,7 @@ A built-in brick returns 400. A brick, or a version, that is not installed retur
 
 A version used by a running app is not uninstalled, and the request returns 409. Without a version, one version in use blocks the whole uninstall: nothing is removed. Stop the app first, or uninstall the other versions one at a time.
 
-A failure returns 500, and its versions list the versions removed before it: they are no longer on the board.`,
+A failure returns 500, andthe versions field lists the versions removed before the failure: they are no longer on the board.`,
 			Summary: "Uninstall a third-party brick",
 			Tags:    []Tag{BrickTag},
 			PossibleErrors: []ErrorResponse{
