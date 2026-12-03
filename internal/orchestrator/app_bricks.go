@@ -31,10 +31,10 @@ const bricksUserAgent = "arduino-app-cli"
 func missingBricks(a app.ArduinoApp, index *bricksindex.BricksIndex) []app.Brick {
 	var missing []app.Brick
 	for _, brick := range a.Descriptor.Bricks {
-		if index.IsLocal(brick.ID) || index.IsBuiltIn(brick.ID) {
+		if !index.IsFromIndex(brick.ID) {
 			continue
 		}
-		if _, found := index.FindBrick(brick.ID, brick.Version); !found {
+		if !index.IsInstalled(brick.ID, brick.Version) {
 			missing = append(missing, brick)
 		}
 	}
@@ -71,7 +71,7 @@ func ensureBricks(
 	if !install {
 		return fmt.Errorf("%w: the brick %q is not installed", ErrNotPrepared, missing[0].Reference())
 	}
-	if err := installBricks(ctx, docker, cfg, servicesIndex, platform, missing, cb); err != nil {
+	if err := installBricks(ctx, docker, cfg, servicesIndex, platform, missing, true, cb); err != nil {
 		return fmt.Errorf("failed to install the bricks of the app: %w", err)
 	}
 	return nil
@@ -79,6 +79,8 @@ func ensureBricks(
 
 // installBricks installs the given bricks from the bricks index, in the version
 // they are pinned to or, if they are not pinned, in the latest version that supports the board.
+// With pullImages, the images of each brick are pulled before it is installed; without it,
+// docker and servicesIndex are not used and may be nil.
 func installBricks(
 	ctx context.Context,
 	docker command.Cli,
@@ -86,6 +88,7 @@ func installBricks(
 	servicesIndex *servicesindex.ServicesIndex,
 	platform platform.Platform,
 	bricks []app.Brick,
+	pullImages bool,
 	cb func(StreamMessage),
 ) error {
 	downloadConfig := bricksindex.DownloadConfig(bricksUserAgent)
@@ -113,8 +116,13 @@ func installBricks(
 		}
 
 		cb(StreamMessage{data: fmt.Sprintf("installing the brick %s@%s", brick.ID, release.Version)})
-		if _, err := InstallBrick(ctx, docker, downloadConfig, cfg.BricksDir(), servicesIndex, remoteBrick, release, platform,
-			nil, func(line string) { cb(StreamMessage{data: line}) }, nil); err != nil {
+		if pullImages {
+			_, err = InstallBrick(ctx, docker, downloadConfig, cfg.BricksDir(), servicesIndex, remoteBrick, release, platform,
+				nil, func(line string) { cb(StreamMessage{data: line}) }, nil)
+		} else {
+			_, err = bricksindex.Install(ctx, downloadConfig, cfg.BricksDir(), remoteBrick, release, platform, nil, nil)
+		}
+		if err != nil {
 			return err
 		}
 	}

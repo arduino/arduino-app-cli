@@ -29,6 +29,7 @@ import (
 	yaml "github.com/goccy/go-yaml"
 	"github.com/gosimple/slug"
 	"go.bug.st/f"
+	semver "go.bug.st/relaxed-semver"
 
 	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
@@ -99,9 +100,26 @@ func BuildRelease(
 	}
 
 	bricksIndex = bricksIndex.WithAppBricks(appToBuild.LocalBricks)
-	if err := checkReleaseBricks(appToBuild, bricksIndex); err != nil {
+	bricks, missing, err := pinReleaseBricks(ctx, cfg, appToBuild, bricksIndex, plat, cb)
+	if err != nil {
 		return BuildReleaseResult{}, nil, err
 	}
+	// A build that fails because of one of an already installed brick downloads nothing.
+	installed := slices.DeleteFunc(slices.Clone(bricks), func(b app.Brick) bool {
+		return slices.ContainsFunc(missing, func(m app.Brick) bool { return m.ID == b.ID })
+	})
+	if err := checkReleaseBricksSupport(installed, bricksIndex, plat); err != nil {
+		return BuildReleaseResult{}, nil, err
+	}
+	if len(missing) > 0 {
+		if err := installBricks(ctx, nil, cfg, nil, plat, missing, false, cb); err != nil {
+			return BuildReleaseResult{}, nil, fmt.Errorf("failed to install the bricks of the app: %w", err)
+		}
+	}
+	if err := checkReleaseBricksSupport(missing, bricksIndex, plat); err != nil {
+		return BuildReleaseResult{}, nil, err
+	}
+	appToBuild.Descriptor.Bricks = bricks
 	if err := checkBricks(ctx, appToBuild.Descriptor.Bricks, bricksIndex, modelsIndex, false); err != nil {
 		return BuildReleaseResult{}, nil, err
 	}
@@ -112,7 +130,7 @@ func BuildRelease(
 
 	// The board of a release does not build: a brick that builds its container cannot ship.
 	for _, brick := range appToBuild.Descriptor.Bricks {
-		indexBrick, found := bricksIndex.FindBrickByID(brick.ID)
+		indexBrick, found := bricksIndex.FindBrick(brick.ID, brick.Version)
 		if !found {
 			continue
 		}
@@ -214,7 +232,13 @@ func BuildRelease(
 	}
 
 	cb(StreamMessage{data: "building the python environment", progress: &Progress{Name: "python environment", Progress: 20.0}})
-	if err := buildPythonEnv(ctx, docker, cfg.PythonImage, srcDir, prebuildDir, cb); err != nil {
+	var installedBricks []bricksindex.Brick
+	for _, brick := range appToBuild.Descriptor.Bricks {
+		if definition, found := bricksIndex.FindBrick(brick.ID, brick.Version); found && definition.Version() != "" {
+			installedBricks = append(installedBricks, *definition)
+		}
+	}
+	if err := buildPythonEnv(ctx, docker, cfg.PythonImage, srcDir, prebuildDir, installedBricks, cb); err != nil {
 		return BuildReleaseResult{}, nil, err
 	}
 
@@ -275,7 +299,7 @@ func stageReleaseIndexes(
 		if slices.ContainsFunc(appToBuild.LocalBricks, func(local bricksindex.Brick) bool { return local.ID == brick.ID }) {
 			continue
 		}
-		definition, found := bricksIndex.FindBrickByID(brick.ID)
+		definition, found := bricksIndex.FindBrick(brick.ID, brick.Version)
 		if !found {
 			return fmt.Errorf("brick %q is not in the index", brick.ID)
 		}
@@ -291,7 +315,7 @@ func stageReleaseIndexes(
 	var models []modelsindex.AIModel
 	var handlers []string
 	for _, brick := range appToBuild.Descriptor.Bricks {
-		definition, found := bricksIndex.FindBrickByID(brick.ID)
+		definition, found := bricksIndex.FindBrick(brick.ID, brick.Version)
 		if !found {
 			return fmt.Errorf("brick %q is not in the index", brick.ID)
 		}
@@ -355,15 +379,93 @@ func releaseLibraries(ctx context.Context, arduinoApp app.ArduinoApp) []string {
 	return f.Map(libraries, LibraryReleaseID.String)
 }
 
-// TODO: ship the bricks installed from the bricks index in the release
-func checkReleaseBricks(appToBuild app.ArduinoApp, bricksIndex *bricksindex.BricksIndex) error {
-	for _, brick := range appToBuild.Descriptor.Bricks {
-		if bricksIndex.IsLocal(brick.ID) || bricksIndex.IsBuiltIn(brick.ID) {
+// pinReleaseBricks returns the bricks of the app with each brick from the bricks index pinned to
+// the version the release runs. Missing bricks are returned separately, to be installed later.
+func pinReleaseBricks(ctx context.Context, cfg config.Configuration, appToBuild app.ArduinoApp, target *bricksindex.BricksIndex, targetPlat platform.Platform, cb func(StreamMessage)) (bricks, missing []app.Brick, err error) {
+	bricks = slices.Clone(appToBuild.Descriptor.Bricks)
+	fromIndex := func(b app.Brick) bool { return target.IsFromIndex(b.ID) }
+	if !slices.ContainsFunc(bricks, fromIndex) {
+		return bricks, nil, nil
+	}
+
+	// Loaded only if a version is not installed: a release is best effort, and the bricks index
+	// may no longer list a version when the target prepares it.
+	remoteIndex := sync.OnceValues(func() (*bricksindex.RemoteIndex, error) {
+		return loadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(bricksUserAgent), cfg, cb)
+	})
+	for i, brick := range bricks {
+		if !fromIndex(brick) {
 			continue
 		}
-		return fmt.Errorf("%w: the app uses the brick %q from the bricks index: releases do not support them yet", ErrBadRequest, brick.ID)
+		version, err := releaseBrickVersion(cfg, target, remoteIndex, brick, targetPlat)
+		if err != nil {
+			return nil, nil, err
+		}
+		bricks[i].Version = version.String()
+		installed, err := bricksindex.ListInstalledVersions(cfg.BricksDir(), brick.ID, version)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(installed) == 0 {
+			missing = append(missing, bricks[i])
+		}
+	}
+	return bricks, missing, nil
+}
+
+// checkReleaseBricksSupport checks that every brick from the bricks index is installed in the
+// version it is pinned to, and that the version supports targetPlat, the board the release is
+// built for. target is its index.
+func checkReleaseBricksSupport(bricks []app.Brick, target *bricksindex.BricksIndex, targetPlat platform.Platform) error {
+	for _, brick := range bricks {
+		if !target.IsFromIndex(brick.ID) {
+			continue
+		}
+		if _, supported := target.FindBrick(brick.ID, brick.Version); !supported {
+			return fmt.Errorf("%w: %s@%s does not support %s: pin a version that supports it",
+				ErrBadRequest, brick.ID, brick.Version, targetPlat.BoardName)
+		}
 	}
 	return nil
+}
+
+// releaseBrickVersion is the version a release pins a brick from the bricks index to. A pinned
+// brick keeps its version. An unpinned one gets the latest installed version, if it supports the
+// target, and otherwise the latest version the bricks index has for the target.
+func releaseBrickVersion(cfg config.Configuration, target *bricksindex.BricksIndex, remoteIndex func() (*bricksindex.RemoteIndex, error), brick app.Brick, targetPlat platform.Platform) (*semver.Version, error) {
+	if brick.Version != "" {
+		version, err := semver.Parse(brick.Version)
+		if err != nil {
+			return nil, fmt.Errorf("invalid version %q for brick %q: %w", brick.Version, brick.ID, err)
+		}
+		return version, nil
+	}
+
+	installed, err := bricksindex.ListInstalledVersions(cfg.BricksDir(), brick.ID, nil)
+	if err != nil {
+		return nil, err
+	}
+	if len(installed) > 0 {
+		// Sorted from the oldest.
+		latest := installed[len(installed)-1]
+		if _, supported := target.FindBrick(brick.ID, latest.String()); supported {
+			return latest, nil
+		}
+	}
+
+	index, err := remoteIndex()
+	if err != nil {
+		return nil, err
+	}
+	remoteBrick, err := index.FindBrick(brick.ID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBadRequest, err)
+	}
+	release, err := remoteBrick.FindRelease(nil, targetPlat)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBadRequest, err)
+	}
+	return release.Version, nil
 }
 
 // targetIndexes are the indexes of the board the release is built for: which bricks and
@@ -384,6 +486,7 @@ func targetIndexes(cfg config.Configuration, docker command.Cli, target string) 
 	if err != nil {
 		return platform.Platform{}, nil, nil, nil, fmt.Errorf("failed to load the bricks index of %s: %w", plat.BoardName, err)
 	}
+	bricksIndex = bricksIndex.WithInstalledBricks(cfg.BricksDir())
 	servicesIndex, err := servicesindex.Load(plat, cfg.AssetDir().Join("services"))
 	if err != nil {
 		return platform.Platform{}, nil, nil, nil, fmt.Errorf("failed to load the services index of %s: %w", plat.BoardName, err)
@@ -441,6 +544,13 @@ func stageReleaseSrc(appToBuild app.ArduinoApp, srcDir *paths.Path, bricksIndex 
 			if err != nil {
 				return fmt.Errorf("failed to read %s: %w", relPath, err)
 			}
+			versions := make(map[string]string, len(appToBuild.Descriptor.Bricks))
+			for _, brick := range appToBuild.Descriptor.Bricks {
+				versions[brick.ID] = brick.Version
+			}
+			for i := range desc.Bricks {
+				desc.Bricks[i].Version = versions[desc.Bricks[i].ID]
+			}
 			redactSecrets(bricksIndex, &desc)
 			data, err := yaml.Marshal(desc)
 			if err != nil {
@@ -461,8 +571,9 @@ func stageReleaseSrc(appToBuild app.ArduinoApp, srcDir *paths.Path, bricksIndex 
 }
 
 // buildPythonEnv builds the python environment in the runner image, as run.sh would do
-// at the first start, and leaves it in the prebuild dir.
-func buildPythonEnv(ctx context.Context, docker command.Cli, pythonImage string, srcDir *paths.Path, prebuildDir *paths.Path, cb func(StreamMessage)) error {
+// at the first start, and leaves it in the prebuild dir. The installed bricks are mounted as
+// in a start, so that their requirements are installed too.
+func buildPythonEnv(ctx context.Context, docker command.Cli, pythonImage string, srcDir *paths.Path, prebuildDir *paths.Path, installedBricks []bricksindex.Brick, cb func(StreamMessage)) error {
 	if err := prebuildDir.MkdirAll(); err != nil {
 		return fmt.Errorf("failed to create the prebuild dir: %w", err)
 	}
@@ -478,16 +589,25 @@ func buildPythonEnv(ctx context.Context, docker command.Cli, pythonImage string,
 		}
 	}()
 
+	binds := []string{
+		srcDir.String() + ":/app:ro",
+		prebuildDir.String() + ":/app/.cache",
+	}
+	for _, brick := range installedBricks {
+		target, err := thirdPartyBrickTarget(brick.ID)
+		if err != nil {
+			return err
+		}
+		binds = append(binds, brick.FullPath.String()+":"+target+":ro")
+	}
+
 	output := NewCallbackWriter(func(line string) {
 		cb(StreamMessage{data: line})
 	})
 	err := dockerhelper.Run(ctx, docker.Client(), dockerhelper.RunOptions{
-		Image: pythonImage,
-		Cmd:   []string{"prepare"},
-		Binds: []string{
-			srcDir.String() + ":/app:ro",
-			prebuildDir.String() + ":/app/.cache",
-		},
+		Image:  pythonImage,
+		Cmd:    []string{"prepare"},
+		Binds:  binds,
 		Stdout: output,
 		Stderr: output,
 	})

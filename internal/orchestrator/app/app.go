@@ -295,7 +295,7 @@ func (a *ArduinoApp) GetRelease() (Release, bool) {
 // is the index this cli ships, and a release answers with the one a build froze.
 func (a *ArduinoApp) Bricks(board *bricksindex.BricksIndex) *bricksindex.BricksIndex {
 	if a.IsRelease() {
-		frozen, err := a.ReleaseBricks()
+		frozen, err := a.ReleaseBricks(board.InstalledDir())
 		if err != nil {
 			slog.Warn("cannot read the bricks the release ships", slog.String("app", a.Name), slog.String("error", err.Error()))
 		} else {
@@ -319,8 +319,15 @@ func (a *ArduinoApp) FindBrick(index *bricksindex.BricksIndex, id string) (*bric
 // ones the app was built with. The index of the board is not the one that built the
 // release, so it may hold neither the brick nor the same definition of it. Only the
 // config of a brick is read from here, so no board fact is resolved.
-func (a *ArduinoApp) ReleaseBricks() (*bricksindex.BricksIndex, error) {
-	return bricksindex.Load(platform.Platform{}, a.ProvisioningStateDir())
+//
+// The release does not ship the files of the bricks from the bricks index it is pinned to:
+// they are the ones installed in bricksDir, on the board.
+func (a *ArduinoApp) ReleaseBricks(bricksDir *paths.Path) (*bricksindex.BricksIndex, error) {
+	frozen, err := bricksindex.Load(platform.Platform{}, a.ProvisioningStateDir())
+	if err != nil {
+		return nil, err
+	}
+	return frozen.WithInstalledBricks(bricksDir), nil
 }
 
 // Models is the models index to validate the app against: a release answers with the one

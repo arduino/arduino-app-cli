@@ -7,6 +7,7 @@ package bricksindex
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/arduino/go-paths-helper"
@@ -474,6 +475,29 @@ func TestLoadBrickYamlBrickIndex(t *testing.T) {
 	})
 }
 
+func TestWriteBricksListVersion(t *testing.T) {
+	dir := paths.New(t.TempDir())
+	require.NoError(t, WriteBricksList(dir, []Brick{{ID: "arduino:web_ui", Name: "Web UI"}, {ID: "acme:hello", Name: "Hello", Versions: []BrickVersion{{Version: "1.2.0", Installed: true}}}}))
+
+	data, err := dir.Join(bricksListFileName).ReadFile()
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "version: 1.2.0", "a release lists the version of an installed brick")
+	assert.Equal(t, 1, strings.Count(string(data), "version:"), "a built-in brick has no version")
+
+	// The brick with a version is the definition a release froze: not built-in, and only in its version.
+	index, err := Load(platform.Platform{}, dir)
+	require.NoError(t, err)
+	assert.True(t, index.IsBuiltIn("arduino:web_ui"))
+	assert.False(t, index.IsBuiltIn("acme:hello"))
+	brick, found := index.FindBrick("acme:hello", "1.2.0")
+	require.True(t, found)
+	assert.Equal(t, "Hello", brick.Name)
+	assert.Equal(t, []BrickVersion{{Version: "1.2.0"}}, brick.Versions, "a frozen definition is not installed")
+	_, found = index.FindBrick("acme:hello", "1.0.0")
+	assert.False(t, found)
+	assert.False(t, index.IsInstalled("acme:hello", "1.2.0"), "a frozen definition comes without files")
+}
+
 func TestListBricksSupportedBoard(t *testing.T) {
 	brick1 := Brick{ID: "foo:1", Name: "brick1", SupportedBoards: nil}
 	brick2 := Brick{ID: "foo:2", Name: "brick2", SupportedBoards: []string{"foo"}}
@@ -935,10 +959,16 @@ func TestLoadResolvesModelNameByBoard(t *testing.T) {
 func TestFindAppBrick(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
 	writeInstalledBrick(t, bricksDir, "acme/camera/1.0.0", "id: acme:camera\nname: Camera\n")
+	writeInstalledBrick(t, bricksDir, "acme/mic/1.0.0", "id: acme:mic\nname: Mic\n")
 	index := (&BricksIndex{
-		platform:      platform.Platform{BoardName: "unoq"},
-		AppBricks:     []Brick{{ID: "acme:local", Name: "Local"}},
-		BuiltInBricks: []Brick{{ID: "arduino:builtin", Name: "Built-in"}},
+		platform:  platform.Platform{BoardName: "unoq"},
+		AppBricks: []Brick{{ID: "acme:local", Name: "Local"}},
+		BuiltInBricks: []Brick{
+			{ID: "arduino:builtin", Name: "Built-in"},
+			// The definitions a release froze, as Load reads them.
+			{ID: "acme:hello", Name: "Hello", Versions: []BrickVersion{{Version: "1.0.0"}}},
+			{ID: "acme:mic", Name: "Mic", Versions: []BrickVersion{{Version: "1.0.0"}}},
+		},
 	}).WithInstalledBricks(bricksDir)
 
 	tests := []struct {
@@ -952,6 +982,8 @@ func TestFindAppBrick(t *testing.T) {
 		{"an installed brick in the pinned version", "acme:camera", "1.0.0", "Camera", AppBrickInstalled},
 		{"a pinned version that is not installed", "acme:camera", "2.0.0", "", AppBrickNotInstalled},
 		{"a brick that is not installed", "acme:audio", "", "", AppBrickNotInstalled},
+		{"a brick a release froze, not installed yet", "acme:hello", "1.0.0", "Hello", AppBrickNotInstalled},
+		{"a brick a release froze, installed", "acme:mic", "1.0.0", "Mic", AppBrickInstalled},
 		{"a pinned built-in brick", "arduino:builtin", "1.0.0", "", AppBrickNotFound},
 		{"a pinned local brick", "acme:local", "1.0.0", "", AppBrickNotFound},
 		{"an invalid id", "Acme:Audio", "", "", AppBrickNotFound},
