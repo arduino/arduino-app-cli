@@ -9,6 +9,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
+	"os/user"
+	"path/filepath"
+	"strconv"
 
 	"github.com/arduino/go-paths-helper"
 	"github.com/compose-spec/compose-go/v2/loader"
@@ -50,7 +54,9 @@ type service struct {
 	User              string                        `yaml:"user"`
 	GroupAdd          []string                      `yaml:"group_add,omitempty"`
 	DeviceCgroupRules []string                      `yaml:"device_cgroup_rules,omitempty"`
+	SecurityOpt       []string                      `yaml:"security_opt,omitempty"`
 	Entrypoint        string                        `yaml:"entrypoint"`
+	Command           []string                      `yaml:"command,omitempty"`
 	ExtraHosts        []string                      `yaml:"extra_hosts,omitempty"`
 	Labels            map[string]string             `yaml:"labels,omitempty"`
 	Environment       map[string]string             `yaml:"environment,omitempty"`
@@ -101,7 +107,8 @@ func NewProvision(
 }
 
 // Resolve turns the app bricks and services into the compose templates it is started
-// from, deriving them from the app and the target board and never from this host.
+// from, deriving them from the app and the target board and never from this host. The
+// app runs under the app launcher, which can replace it in the same container.
 func (p *Provision) Resolve(
 	arduinoApp *app.ArduinoApp,
 	genPath *paths.Path,
@@ -110,6 +117,34 @@ func (p *Provision) Resolve(
 	cfg config.Configuration,
 	appEnv types.Mapping,
 	platform platform.Platform,
+) error {
+	return p.resolve(arduinoApp, genPath, bricksIndex, servicesIndex, cfg, appEnv, platform, true)
+}
+
+// ResolveRelease is Resolve for the templates a release freezes. Its app runs without the
+// launcher: a release is never edited, so there is nothing to replace, and what it runs
+// depends on no launcher version.
+func (p *Provision) ResolveRelease(
+	arduinoApp *app.ArduinoApp,
+	genPath *paths.Path,
+	bricksIndex *bricksindex.BricksIndex,
+	servicesIndex *servicesindex.ServicesIndex,
+	cfg config.Configuration,
+	appEnv types.Mapping,
+	platform platform.Platform,
+) error {
+	return p.resolve(arduinoApp, genPath, bricksIndex, servicesIndex, cfg, appEnv, platform, false)
+}
+
+func (p *Provision) resolve(
+	arduinoApp *app.ArduinoApp,
+	genPath *paths.Path,
+	bricksIndex *bricksindex.BricksIndex,
+	servicesIndex *servicesindex.ServicesIndex,
+	cfg config.Configuration,
+	appEnv types.Mapping,
+	platform platform.Platform,
+	launcher bool,
 ) error {
 	if arduinoApp == nil {
 		return fmt.Errorf("provisioning failed: arduinoApp is nil")
@@ -124,7 +159,7 @@ func (p *Provision) Resolve(
 
 	bricksIndex = bricksIndex.WithAppBricks(arduinoApp.LocalBricks)
 
-	return generateComposeTemplate(arduinoApp, genPath, bricksIndex, servicesIndex, p.pythonImage, cfg, appEnv, platform)
+	return generateComposeTemplate(arduinoApp, genPath, bricksIndex, servicesIndex, p.pythonImage, cfg, appEnv, platform, launcher)
 }
 
 // Render evaluates the templates against the board the app is being started on and
@@ -171,13 +206,30 @@ const (
 	DockerAppLabel     = "cc.arduino.app"
 	DockerAppMainLabel = "cc.arduino.app.main"
 	DockerAppPathLabel = "cc.arduino.app.path"
+	// DockerAppLauncherLabel marks a main container whose app is run by the app launcher.
+	DockerAppLauncherLabel = "cc.arduino.app.launcher"
 )
+
+const dockerApparmorProfile = "arduino-docker-profile"
+
+const apparmorProfilesDir = "/etc/apparmor.d"
+
+// apparmorSecurityOpt returns the security_opt selecting our AppArmor profile, or nil
+// when the profile is not installed (e.g. the package is not installed, or AppArmor is
+// unavailable on the host) so that docker falls back to its default behavior.
+func apparmorSecurityOpt() []string {
+	if _, err := os.Stat(filepath.Join(apparmorProfilesDir, dockerApparmorProfile)); err != nil {
+		return nil
+	}
+	return []string{"apparmor=" + dockerApparmorProfile}
+}
 
 type serviceInfo struct {
 	name           string
 	hasHealthcheck bool
 	user           *string
 	requireDevices bool
+	build          bool
 }
 
 // extractServicesFromComposeFile reads what a brick or service compose declares: its
@@ -213,6 +265,7 @@ func extractServicesFromComposeFile(composeFile *paths.Path) ([]serviceInfo, err
 			name:           name,
 			hasHealthcheck: hasHealthcheck,
 			user:           userPtr,
+			build:          svc.Build != nil,
 		})
 	}
 	return services, nil
@@ -233,8 +286,34 @@ func provisionComposeVolumes(prj *types.Project) {
 					slog.Warn("Failed to create host directory for compose file", slog.String("service", name), slog.String("host_directory", hostDirectory.String()), slog.Any("error", err))
 				} else {
 					slog.Debug("Pre-provisioning host directory for compose file", slog.String("service", name), slog.String("host_directory", hostDirectory.String()))
+					if err := shareWithGroup(hostDirectory, appGroupName); err != nil {
+						slog.Warn("Failed to share host directory with the app group", slog.String("service", name), slog.String("host_directory", hostDirectory.String()), slog.Any("error", err))
+					}
 				}
 			}
 		}
 	}
+}
+
+// appGroupName is the group the containers of the services run in: the one that has to
+// be able to write what the cli creates for them.
+const appGroupName = "arduino"
+
+// shareWithGroup lets the group write the directory, and what is created in it: the
+// cli creates it as its own user, while a service may run as another uid in the group.
+// The group is set before the mode: setgid is dropped when the owner is not in it.
+func shareWithGroup(dir *paths.Path, groupName string) error {
+	group, err := user.LookupGroup(groupName)
+	if err != nil {
+		return err
+	}
+	gid, err := strconv.Atoi(group.Gid)
+	if err != nil {
+		return err
+	}
+	if err := os.Chown(dir.String(), -1, gid); err != nil {
+		return err
+	}
+	// MkdirAll is subject to the umask, so the mode is set explicitly.
+	return os.Chmod(dir.String(), 0775|os.ModeSetgid)
 }

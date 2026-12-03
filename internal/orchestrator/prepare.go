@@ -13,6 +13,8 @@ import (
 
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/cli/cli/command"
+	"github.com/docker/compose/v5/pkg/api"
+	"github.com/moby/moby/api/types/container"
 
 	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
@@ -112,18 +114,37 @@ func PrepareInstalledRelease(
 	return PrepareRelease(ctx, docker, arduinoApp, prj, cfg, plat, cb)
 }
 
+// Given a list of docker images to check that they exist on the board, this function returns a reduced
+// list, exluding all the images that are know to be present (because referenced by any of the containers
+// on the board). This is a performance optimization.
+func imagesToCheck(images []string, containers []container.Summary) []string {
+	known := make(map[string]bool, len(containers))
+	for _, c := range containers {
+		known[c.Image] = true
+	}
+	return slices.DeleteFunc(slices.Clone(images), func(image string) bool { return known[image] })
+}
+
 // checkImages verifies the container images an app needs are on the board
 func checkImages(
 	ctx context.Context,
 	docker command.Cli,
 	prj *types.Project,
+	containers []container.Summary,
 ) error {
-	allImages, err := dockerhelper.ListImages(ctx, docker.Client())
-	if err != nil {
-		return fmt.Errorf("failed to list the images of the board: %w", err)
+	images := dockerhelper.ComposeImages(prj)
+	for _, service := range prj.Services {
+		// A built image is on the board once a start with a prepare built it.
+		if service.Build != nil {
+			images = append(images, api.GetImageNameOrDefault(service, prj.Name))
+		}
 	}
-	for _, image := range dockerhelper.ComposeImages(prj) {
-		if !slices.Contains(allImages, image) {
+	for _, image := range imagesToCheck(images, containers) {
+		present, err := dockerhelper.HasImage(ctx, docker.Client(), image)
+		if err != nil {
+			return err
+		}
+		if !present {
 			return fmt.Errorf("%w: the container %q is not on the board", ErrNotPrepared, image)
 		}
 	}
@@ -145,7 +166,7 @@ func prepareModels(
 ) error {
 	models := modelIndex.NewLookup()
 	for _, appBrick := range bricks {
-		indexBrick, found := index.FindBrickByID(appBrick.ID)
+		indexBrick, found := index.FindBrick(appBrick.ID, appBrick.Version)
 		if !found || !indexBrick.RequireModel {
 			continue
 		}

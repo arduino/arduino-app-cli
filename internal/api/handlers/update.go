@@ -22,7 +22,7 @@ func HandleCheckUpgradable(updater *update.Manager) http.HandlerFunc {
 
 		onlyArduinoPackages := false
 		if val := queryParams.Get("only-arduino"); val != "" {
-			onlyArduinoPackages = strings.ToLower(val) == "true"
+			onlyArduinoPackages = strings.ToLower(val) == queryTrue
 		}
 
 		filterFunc := update.MatchAllPackages
@@ -64,7 +64,7 @@ func HandleUpdateApply(updater *update.Manager) http.HandlerFunc {
 		queryParams := r.URL.Query()
 		onlyArduinoPackages := false
 		if val := queryParams.Get("only-arduino"); val != "" {
-			onlyArduinoPackages = strings.ToLower(val) == "true"
+			onlyArduinoPackages = strings.ToLower(val) == queryTrue
 		}
 
 		filterFunc := update.MatchAllPackages
@@ -149,12 +149,12 @@ func HandleUpdateEvents(updater *update.Manager) http.HandlerFunc {
 				})
 			case update.ProgressEvent:
 				sseStream.Send(render.SSEEvent{
-					Type: event.Type.String(),
+					Type: render.SSEEventType(event.Type.String()),
 					Data: event.GetProgress(),
 				})
 			default:
 				sseStream.Send(render.SSEEvent{
-					Type: event.Type.String(),
+					Type: render.SSEEventType(event.Type.String()),
 					Data: event.GetData(),
 				})
 			}

@@ -22,7 +22,7 @@ import (
 )
 
 // runnerVersion do not edit, this is generate with `task bump:runner-version`
-var RunnerVersion = "0.13.1"
+var RunnerVersion = "0.14.0rc3"
 
 type Configuration struct {
 	appsDir                          *paths.Path
@@ -39,6 +39,7 @@ type Configuration struct {
 	AllowRoot                        bool
 	LibrariesAPIURL                  *url.URL
 	EdgeImpulseAPIURL                *url.URL
+	BricksIndexURL                   *url.URL
 	ArduinoPlatformVersionConstraint semver.Constraint
 }
 
@@ -145,6 +146,15 @@ func NewFromEnv() (Configuration, error) {
 		return Configuration{}, fmt.Errorf("invalid EDGE_IMPULSE_API_URL: %w", err)
 	}
 
+	// TODO: set the default URL of the bricks index once it is final.
+	var parsedBricksIndexURL *url.URL
+	if bricksIndexURL := os.Getenv("ARDUINO_APP_CLI__BRICKS_INDEX_URL"); bricksIndexURL != "" {
+		parsedBricksIndexURL, err = url.Parse(bricksIndexURL)
+		if err != nil {
+			return Configuration{}, fmt.Errorf("invalid ARDUINO_APP_CLI__BRICKS_INDEX_URL: %w", err)
+		}
+	}
+
 	constraint, err := semver.ParseConstraint(constraintStr)
 	if err != nil {
 		return Configuration{}, fmt.Errorf("invalid version constraint: %w", err)
@@ -166,6 +176,7 @@ func NewFromEnv() (Configuration, error) {
 		AllowRoot:                        allowRoot,
 		LibrariesAPIURL:                  parsedLibrariesURL,
 		EdgeImpulseAPIURL:                parsedEdgeImpulseURL,
+		BricksIndexURL:                   parsedBricksIndexURL,
 		ArduinoPlatformVersionConstraint: constraint,
 	}
 
@@ -187,10 +198,16 @@ func (c *Configuration) EnsureFolders() error {
 	if err := c.AssetDir().MkdirAll(); err != nil {
 		return err
 	}
+	if err := chmodSharedDir(c.AssetDir()); err != nil {
+		return err
+	}
 	if err := c.CustomModelsDir().MkdirAll(); err != nil {
 		return err
 	}
 	if err := c.ReleasesDir().MkdirAll(); err != nil {
+		return err
+	}
+	if err := chmodSharedDir(c.ReleasesDir()); err != nil {
 		return err
 	}
 
@@ -205,10 +222,26 @@ func (c *Configuration) DataDir() *paths.Path {
 	return c.dataDir
 }
 
+// RuntimeDir holds what the daemon shares with the app containers at run time: the control
+// socket of each app, in a folder of its own. It is in the data dir, the same on every system.
+func (c *Configuration) RuntimeDir() *paths.Path {
+	return c.dataDir.Join("run")
+}
+
 // ReleasesDir holds the releases as they are installed, frozen: the app a release is
 // run as is a copy of it, in the apps dir.
 func (c *Configuration) ReleasesDir() *paths.Path {
 	return c.releasesDir
+}
+
+// BricksIndexDir holds the bricks index, as downloaded from BricksIndexURL.
+func (c *Configuration) BricksIndexDir() *paths.Path {
+	return c.dataDir
+}
+
+// BricksDir holds the bricks installed from the bricks index, one folder per version.
+func (c *Configuration) BricksDir() *paths.Path {
+	return c.dataDir.Join("bricks")
 }
 
 func (c *Configuration) ExamplesBaseDir() *paths.Path {
@@ -256,8 +289,24 @@ func (c *Configuration) AssetDir() *paths.Path {
 	return c.assetDir
 }
 
+// MkTempAssetDir makes the dir the assets are provisioned in before it is renamed to
+// AssetDir, so it already has the permissions AssetDir must have.
 func (c *Configuration) MkTempAssetDir() (*paths.Path, error) {
-	return c.assetDir.Parent().MkTempDir("dynamic-provisioning")
+	dir, err := c.assetDir.Parent().MkTempDir("dynamic-provisioning")
+	if err != nil {
+		return nil, err
+	}
+	if err := chmodSharedDir(dir); err != nil {
+		_ = dir.RemoveAll()
+		return nil, err
+	}
+	return dir, nil
+}
+
+// chmodSharedDir sets 0775 plus the setgid bit, so that what is created inside inherits
+// the group. It is an explicit chmod because mkdir applies the umask and drops setgid.
+func chmodSharedDir(dir *paths.Path) error {
+	return os.Chmod(dir.String(), os.ModeSetgid|0o775)
 }
 
 // MkTempBuildDir is where a release is staged while it is built. Not the system temp

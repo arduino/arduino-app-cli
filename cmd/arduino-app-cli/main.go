@@ -67,7 +67,7 @@ func run(configuration cfg.Configuration) error {
 
 	rootCmd.AddCommand(
 		app.NewAppCmd(configuration),
-		brick.NewBrickCmd(configuration),
+		brick.NewBrickCmd(configuration, Version),
 		completion.NewCompletionCommand(),
 		daemon.NewDaemonCmd(configuration, Version),
 		properties.NewPropertiesCmd(configuration),
@@ -102,8 +102,8 @@ func main() {
 		feedback.Fatal(fmt.Sprintf("invalid config: %s", err), feedback.ErrGeneric)
 	}
 
-	if os.Geteuid() != 1000 && !configuration.AllowRoot {
-		feedback.Fatal("arduino-app-cli must be run as a non-root user with UID 1000. Try `su - arduino` before this command.", feedback.ErrGeneric)
+	if os.Geteuid() == 0 && !configuration.AllowRoot {
+		feedback.Fatal("arduino-app-cli must not be run as root. Try `su - arduino` before this command.", feedback.ErrGeneric)
 	}
 
 	// Skip folder creation only when running as root (e.g. under ALLOW_ROOT):

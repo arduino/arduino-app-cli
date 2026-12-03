@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/docker/cli/cli/command"
 
@@ -42,8 +43,12 @@ func HandleAppStart(
 		}
 
 		var verbose bool
-		if r.URL.Query().Has("verbose") || r.URL.Query().Get("verbose") == "true" { // nolint:goconst
-			verbose = true
+		if val := r.URL.Query().Get("verbose"); val != "" {
+			verbose, err = strconv.ParseBool(val)
+			if err != nil {
+				render.EncodeResponse(w, http.StatusBadRequest, models.ErrorResponse{Details: "invalid value for verbose"})
+				return
+			}
 		}
 
 		app, err := app.Load(id.ToPath())
@@ -76,9 +81,9 @@ func HandleAppStart(
 		if err := orchestrator.StartApp(r.Context(), dockerCli, provisioner, modelsIndex, bricksIndex, servicesIndex, app, cfg, platform, verbose, prepare, func(item orchestrator.StreamMessage) {
 			switch item.GetType() {
 			case orchestrator.ProgressType:
-				sseStream.Send(render.SSEEvent{Type: "progress", Data: progress(*item.GetProgress())})
+				sseStream.Send(render.SSEEvent{Type: render.ProgressEvent, Data: progress(*item.GetProgress())})
 			case orchestrator.InfoType:
-				sseStream.Send(render.SSEEvent{Type: "message", Data: log{Message: item.GetData()}})
+				sseStream.Send(render.SSEEvent{Type: render.MessageEvent, Data: log{Message: item.GetData()}})
 			}
 		}); err != nil {
 			code := render.InternalServiceErr

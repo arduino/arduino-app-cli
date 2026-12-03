@@ -99,12 +99,34 @@ func BuildRelease(
 	}
 
 	bricksIndex = bricksIndex.WithAppBricks(appToBuild.LocalBricks)
+	if err := checkReleaseBricks(appToBuild, bricksIndex); err != nil {
+		return BuildReleaseResult{}, nil, err
+	}
 	if err := checkBricks(ctx, appToBuild.Descriptor.Bricks, bricksIndex, modelsIndex, false); err != nil {
 		return BuildReleaseResult{}, nil, err
 	}
 
 	if err := checkPortCollisions(appToBuild.Descriptor, bricksIndex, servicesIndex); err != nil {
 		return BuildReleaseResult{}, nil, err
+	}
+
+	// The board of a release does not build: a brick that builds its container cannot ship.
+	for _, brick := range appToBuild.Descriptor.Bricks {
+		indexBrick, found := bricksIndex.FindBrickByID(brick.ID)
+		if !found {
+			continue
+		}
+		composeFile, ok := indexBrick.GetComposeFile()
+		if !ok {
+			continue
+		}
+		services, err := extractServicesFromComposeFile(composeFile)
+		if err != nil {
+			return BuildReleaseResult{}, nil, fmt.Errorf("brick %s: invalid compose file %s: %w", brick.ID, appRelative(composeFile, appToBuild.FullPath), err)
+		}
+		if slices.ContainsFunc(services, func(s serviceInfo) bool { return s.build }) {
+			return BuildReleaseResult{}, nil, fmt.Errorf("%w: the brick %q builds its container from a Dockerfile, which a release cannot ship", ErrBadRequest, brick.ID)
+		}
 	}
 
 	// TODO: fail when a service a brick requires is missing for the target. The
@@ -183,7 +205,7 @@ func BuildRelease(
 	// fails, so it does not make anyone wait for the venv to find it out.
 	cb(StreamMessage{data: "freezing the compose files", progress: &Progress{Name: "compose files", Progress: 10.0}})
 	appEnv := appEnvironment(ctx, stagedApp, bricksIndex, modelsIndex, plat)
-	if err := provisioner.Resolve(&stagedApp, prebuildDir, bricksIndex, servicesIndex, cfg, appEnv, plat); err != nil {
+	if err := provisioner.ResolveRelease(&stagedApp, prebuildDir, bricksIndex, servicesIndex, cfg, appEnv, plat); err != nil {
 		return BuildReleaseResult{}, nil, fmt.Errorf("failed to freeze the compose files: %w", err)
 	}
 
@@ -333,6 +355,17 @@ func releaseLibraries(ctx context.Context, arduinoApp app.ArduinoApp) []string {
 	return f.Map(libraries, LibraryReleaseID.String)
 }
 
+// TODO: ship the bricks installed from the bricks index in the release
+func checkReleaseBricks(appToBuild app.ArduinoApp, bricksIndex *bricksindex.BricksIndex) error {
+	for _, brick := range appToBuild.Descriptor.Bricks {
+		if bricksIndex.IsLocal(brick.ID) || bricksIndex.IsBuiltIn(brick.ID) {
+			continue
+		}
+		return fmt.Errorf("%w: the app uses the brick %q from the bricks index: releases do not support them yet", ErrBadRequest, brick.ID)
+	}
+	return nil
+}
+
 // targetIndexes are the indexes of the board the release is built for: which bricks and
 // services exist, and which compose variant they use, depend on it.
 func targetIndexes(cfg config.Configuration, docker command.Cli, target string) (platform.Platform, *bricksindex.BricksIndex, *servicesindex.ServicesIndex, *modelsindex.ModelsIndex, error) {
@@ -342,6 +375,8 @@ func targetIndexes(cfg config.Configuration, docker command.Cli, target string) 
 		if !ok {
 			return platform.Platform{}, nil, nil, nil, fmt.Errorf("%w: unknown target board %q: expected one of %s", ErrBadRequest, target, strings.Join(platform.SupportedBoards(), ", "))
 		}
+		// The sketch of the release is compiled on this board, whatever its target
+		targetPlatform.CompileJobs = plat.CompileJobs
 		plat = targetPlatform
 	}
 

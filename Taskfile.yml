@@ -5,11 +5,11 @@ version: "3"
 dotenv: [".env.local", ".env"]
 
 vars:
-  GOLANGCI_LINT_VERSION: v2.11.4
+  GOLANGCI_LINT_VERSION: v2.15.0
   GOIMPORTS_VERSION: v0.42.0
   DPRINT_VERSION: 0.48.0
-  EXAMPLE_VERSION: "0.13.1"
-  RUNNER_VERSION: "0.13.1"
+  EXAMPLE_VERSION: "0.14.0rc3"
+  RUNNER_VERSION: "0.14.0rc3"
   VERSION: # if version is not passed we hack the semver by encoding the commit as pre-release
     sh: echo "${VERSION:-0.0.0-$(git rev-parse --short HEAD)}"
 
@@ -26,7 +26,7 @@ tasks:
 
   install:linter:
     cmds:
-      - curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b .bin/ {{ .GOLANGCI_LINT_VERSION }}
+      - curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b .bin/ {{ .GOLANGCI_LINT_VERSION }}
 
   install:reuse:
     cmds:

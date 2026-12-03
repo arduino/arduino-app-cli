@@ -6,7 +6,9 @@
 package orchestrator
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,12 +23,14 @@ import (
 	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/cli/cli/command"
+	yaml "github.com/goccy/go-yaml"
 	"github.com/moby/moby/api/types/container"
 	"github.com/sirupsen/logrus"
 	"go.bug.st/f"
 	semver "go.bug.st/relaxed-semver"
 
 	"github.com/arduino/arduino-app-cli/cmd/feedback"
+	"github.com/arduino/arduino-app-cli/internal/buildtag"
 	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
 	"github.com/arduino/arduino-app-cli/internal/fatomic"
 	"github.com/arduino/arduino-app-cli/internal/helpers"
@@ -162,7 +166,6 @@ func getAllSupportedBrickImages(bricksIndex *bricksindex.BricksIndex, servicesIn
 		for _, r := range brick.RequiresServices {
 			service, ok := servicesIndex.FindServiceByID(r.ID)
 			if !ok {
-				feedback.Warnf("brick %s requires service %s, but it was not found in the services index", brick.ID, r.ID)
 				continue
 			}
 			if serviceComposeFile, ok := service.GetComposeFile(); ok {
@@ -178,7 +181,23 @@ func getAllSupportedBrickImages(bricksIndex *bricksindex.BricksIndex, servicesIn
 	return f.Uniq(result), nil
 }
 
+// extractImagesFromCompose returns the images of the compose file that are ours.
 func extractImagesFromCompose(composeFile *paths.Path) ([]string, error) {
+	images, err := composeImages(composeFile)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(images, func(image string) bool {
+		if !isOurImage(image) {
+			slog.Warn("skipping image that is not one of ours", "image", image)
+			return true
+		}
+		return false
+	}), nil
+}
+
+// composeImages returns all the images of the compose file.
+func composeImages(composeFile *paths.Path) ([]string, error) {
 	var result []string
 
 	content, err := composeFile.ReadFile()
@@ -199,11 +218,7 @@ func extractImagesFromCompose(composeFile *paths.Path) ([]string, error) {
 		return nil, err
 	}
 	for _, v := range prj.Services {
-		if isOurImage(v.Image) {
-			result = append(result, v.Image)
-		} else {
-			slog.Warn("skipping image that is not one of ours", "image", v.Image)
-		}
+		result = append(result, v.Image)
 	}
 	return result, nil
 }
@@ -233,9 +248,14 @@ func (s SystemCleanupResult) IsEmpty() bool {
 	return s == SystemCleanupResult{}
 }
 
+type SystemCleanupOptions struct {
+	// Releases removes the images of the installed releases too.
+	Releases bool
+}
+
 // SystemCleanup removes dangling containers and unused images.
 // Also running apps are stopped and removed.
-func SystemCleanup(ctx context.Context, cfg config.Configuration, bricksindex *bricksindex.BricksIndex, servicesindex *servicesindex.ServicesIndex, modelsIndex *modelsindex.ModelsIndex, docker command.Cli, platform platform.Platform) (SystemCleanupResult, error) {
+func SystemCleanup(ctx context.Context, cfg config.Configuration, bricksindex *bricksindex.BricksIndex, servicesindex *servicesindex.ServicesIndex, modelsIndex *modelsindex.ModelsIndex, docker command.Cli, platform platform.Platform, opts SystemCleanupOptions) (SystemCleanupResult, error) {
 	var result SystemCleanupResult
 
 	// Read before anything removes the containers: they tell which network is ours.
@@ -277,6 +297,16 @@ func SystemCleanup(ctx context.Context, cfg config.Configuration, bricksindex *b
 	if err != nil {
 		return result, err
 	}
+	// The bricks installed from the bricks index may run our images too.
+	imagesMustStay = append(imagesMustStay, installedBrickImages(bricksindex, servicesindex)...)
+	if !opts.Releases {
+		// A release that cannot be read can lose its images: its start fails until a prepare.
+		releaseImages, err := getReleaseImages(cfg)
+		if err != nil {
+			feedback.Warnf("the images of some releases may be removed - %v", err)
+		}
+		imagesMustStay = append(imagesMustStay, releaseImages...)
+	}
 	slog.Debug("images that must stay", "imagesMustStay", imagesMustStay)
 
 	allImages, err := dockerhelper.ListImages(ctx, docker.Client())
@@ -286,6 +316,19 @@ func SystemCleanup(ctx context.Context, cfg config.Configuration, bricksindex *b
 	slog.Debug("all images already pulled", "allImages", allImages)
 
 	imagesToRemove := removableImages(allImages, imagesMustStay)
+	// An image that must stay can be named by another reference, a digest instead of a tag.
+	idsMustStay, err := imageIDs(ctx, docker.Client(), imagesMustStay)
+	if err != nil {
+		return result, err
+	}
+	imagesToRemove = slices.DeleteFunc(imagesToRemove, func(image string) bool {
+		id, err := dockerhelper.ImageID(ctx, docker.Client(), image)
+		if err != nil {
+			feedback.Warnf("failed to inspect image %s - %v", image, err)
+			return true
+		}
+		return idsMustStay[id]
+	})
 	slog.Info("images to remove", "imagesToRemove", imagesToRemove)
 
 	for _, image := range imagesToRemove {
@@ -324,12 +367,45 @@ func getRequiredImages(cfg config.Configuration, bricksindex *bricksindex.Bricks
 	return requiredImages, nil
 }
 
+// getReleaseImages lists the images of the installed releases, from the compose file
+// their install rendered. The error joins the releases it cannot read; the images of
+// the others are still returned.
+func getReleaseImages(cfg config.Configuration) ([]string, error) {
+	releasePaths, errs := app.FindAppsInFolders(paths.NewPathList(cfg.ReleasesDir().String()))
+	var images []string
+	for _, releasePath := range releasePaths {
+		release, err := app.Load(releasePath)
+		if err != nil {
+			errs = errors.Join(errs, fmt.Errorf("cannot load the release %s: %w", releasePath.Base(), err))
+			continue
+		}
+		releaseImages, err := composeImages(release.AppComposeFilePath())
+		if err != nil {
+			errs = errors.Join(errs, fmt.Errorf("cannot read the images of the release %s: %w", releasePath.Base(), err))
+			continue
+		}
+		images = append(images, releaseImages...)
+	}
+	return images, errs
+}
+
 func installPlatformPackage(ctx context.Context, plat platform.Platform, eventCB InitEventCallback) error {
+	if buildtag.ImmutableOS {
+		return nil
+	}
 	if !slices.Contains(platform.SupportedBoards(), plat.BoardName) {
 		eventCB(InitEvent{Type: InitLogEvent, Source: InitSourceDeb, Message: fmt.Sprintf("no platform-specific debian package to install for board '%s'", plat.BoardName)})
 		return nil
 	}
 	packageName := platform.DebianPackage(plat.BoardName)
+
+	// apt-mark lists the package only when it is installed and marked manual: then apt-get has nothing to do.
+	if cmd, err := paths.NewProcess(nil, "apt-mark", "showmanual", packageName); err == nil {
+		if stdout, _, err := cmd.RunAndCaptureOutput(ctx); err == nil && strings.TrimSpace(string(stdout)) == packageName {
+			eventCB(InitEvent{Type: InitLogEvent, Source: InitSourceDeb, Message: fmt.Sprintf("package '%s' already installed, skipping install", packageName)})
+			return nil
+		}
+	}
 
 	eventCB(InitEvent{Type: InitLogEvent, Source: InitSourceDeb, Message: fmt.Sprintf("Installing package '%s'", packageName)})
 
@@ -389,18 +465,18 @@ func downloadLibsAndPlatformsUsedInExamples(ctx context.Context, cfg config.Conf
 		}})
 	}
 
-	// Force-update of the Arduino Libraries index
+	// Update the Arduino Libraries index, unless it is younger than IndexMaxAge
 	{
 		str, _ := commands.UpdateLibrariesIndexStreamResponseToCallbackFunction(ctx, downloadProgressCB)
-		if err := cli.UpdateLibrariesIndex(&rpc.UpdateLibrariesIndexRequest{Instance: cliInstance}, str); err != nil {
+		if err := cli.UpdateLibrariesIndex(&rpc.UpdateLibrariesIndexRequest{Instance: cliInstance, UpdateIfOlderThanSecs: int64(IndexMaxAge.Seconds())}, str); err != nil {
 			return fmt.Errorf("could not update libraries index: %w", err)
 		}
 	}
 
-	// Force-update of the Arduino Platforms index
+	// Update the Arduino Platforms index, unless it is younger than IndexMaxAge
 	{
 		str, _ := commands.UpdateIndexStreamResponseToCallbackFunction(ctx, downloadProgressCB)
-		if err := cli.UpdateIndex(&rpc.UpdateIndexRequest{Instance: cliInstance}, str); err != nil {
+		if err := cli.UpdateIndex(&rpc.UpdateIndexRequest{Instance: cliInstance, UpdateIfOlderThanSecs: int64(IndexMaxAge.Seconds())}, str); err != nil {
 			return fmt.Errorf("could not update platforms index: %w", err)
 		}
 	}
@@ -458,8 +534,10 @@ func downloadLibsAndPlatformsUsedInExamples(ctx context.Context, cfg config.Conf
 	}()
 
 	// Download libraries used in each example app
+	eventCB(InitEvent{Type: InitLogEvent, Source: InitSourceArduino, Message: "Resolving the libraries of the example sketches ..."})
+	seenProfiles := map[string]bool{}
 	for _, appPath := range exampleAppsPath {
-		if err := downloadSketchLibsUsedInApp(ctx, appPath, platform, cli, cliInstance, downloadProgressCB); err != nil {
+		if err := downloadSketchLibsUsedInApp(ctx, appPath, seenProfiles, cli, cliInstance, downloadProgressCB, eventCB); err != nil {
 			return fmt.Errorf("could not download libs in app %s: %w", appPath, err)
 		}
 	}
@@ -511,25 +589,37 @@ func platformVersionToInstall(
 	return best.String(), nil
 }
 
-func downloadSketchLibsUsedInApp(ctx context.Context, appPath *paths.Path, platform platform.Platform, cli rpc.ArduinoCoreServiceServer, cliInstance *rpc.Instance, downloadProgressCB func(*rpc.DownloadProgress)) error {
+func downloadSketchLibsUsedInApp(ctx context.Context, appPath *paths.Path, seenProfiles map[string]bool, cli rpc.ArduinoCoreServiceServer, cliInstance *rpc.Instance, downloadProgressCB func(*rpc.DownloadProgress), eventCB InitEventCallback) error {
 	// Open the app to get the sketch path
 	app, err := app.Load(appPath)
 	if err != nil {
 		return err
 	}
 
-	// A release ships a frozen sketch profile, so there is nothing to migrate.
-	if editable, err := app.GetAsEditable(); err == nil {
-		if ok, err := migrateRemoveRouterBridgeIfNeeded(ctx, platform, editable); err != nil {
-			slog.Warn("Failed to migrate app to remove router bridge", "app", appPath, "error", err)
-		} else if ok {
-			slog.Info("App migrated, RouterBridge has been removed successfully", "app", appPath)
-		}
-	}
-
 	sketchPath, ok := app.GetSketchPath()
 	if !ok {
 		return nil
+	}
+
+	// Each Init is slow, and identical sketch.yaml files resolve to the same libraries: init only the first.
+	// A dir: library is relative to its sketch, so a file with one is always initialized.
+	content, err := sketchPath.Join("sketch.yaml").ReadFile()
+	if err != nil {
+		return fmt.Errorf("could not read sketch project: %w", err)
+	}
+	var project any
+	if err := yaml.Unmarshal(content, &project); err != nil {
+		return fmt.Errorf("could not parse sketch project: %w", err)
+	}
+	normalized, err := json.Marshal(project)
+	if err != nil {
+		return err
+	}
+	if !bytes.Contains(normalized, []byte(`"dir":`)) {
+		if seenProfiles[string(normalized)] {
+			return nil
+		}
+		seenProfiles[string(normalized)] = true
 	}
 
 	// Detect the sketch default defaultProfile
@@ -552,6 +642,9 @@ func downloadSketchLibsUsedInApp(ctx context.Context, appPath *paths.Path, platf
 		commands.InitStreamResponseToCallbackFunction(ctx, func(r *rpc.InitResponse) error {
 			if p := r.GetInitProgress().GetDownloadProgress(); p != nil {
 				downloadProgressCB(p)
+			}
+			if name := r.GetInitProgress().GetTaskProgress().GetName(); name != "" {
+				eventCB(InitEvent{Type: InitLogEvent, Source: InitSourceArduino, Message: name})
 			}
 			return nil
 		}),

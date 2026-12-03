@@ -6,8 +6,15 @@
 package orchestrator
 
 import (
+	"context"
+	"errors"
 	"testing"
 
+	"github.com/compose-spec/compose-go/v2/types"
+	"github.com/containerd/errdefs"
+	"github.com/docker/cli/cli/command"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -16,6 +23,76 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/modelsindex"
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
+
+type preparedImageClient struct {
+	client.APIClient
+	inspect func(string) error
+}
+
+func (c preparedImageClient) ImageInspect(_ context.Context, image string, _ ...client.ImageInspectOption) (client.ImageInspectResult, error) {
+	return client.ImageInspectResult{}, c.inspect(image)
+}
+
+type preparedImageCLI struct {
+	command.Cli
+	docker client.APIClient
+}
+
+func (c preparedImageCLI) Client() client.APIClient { return c.docker }
+
+func TestCheckImages(t *testing.T) {
+	daemonError := errors.New("cannot reach Docker")
+	for _, tc := range []struct {
+		name       string
+		inspectErr error
+		wantErr    error
+	}{
+		{name: "local image with implicit latest"},
+		{name: "missing image", inspectErr: errdefs.ErrNotFound, wantErr: ErrNotPrepared},
+		{name: "daemon failure", inspectErr: daemonError, wantErr: daemonError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			docker := preparedImageCLI{docker: preparedImageClient{inspect: func(image string) error {
+				require.Equal(t, "viktoruj/ping_pong", image)
+				return tc.inspectErr
+			}}}
+			prj := &types.Project{Services: types.Services{
+				"main": {Image: "viktoruj/ping_pong"},
+			}}
+			err := checkImages(t.Context(), docker, prj, nil)
+			if tc.wantErr == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestAnImageUsedByAContainerIsNotInspected checks that an image used by an existing container is not inspected.
+func TestAnImageUsedByAContainerIsNotInspected(t *testing.T) {
+	containers := []container.Summary{
+		{Image: "app-bricks/python-apps-base:1.0.0"},
+		// The name was moved to another image: the engine lists the container under the id
+		{Image: "sha256:0a1b2c"},
+	}
+
+	require.Equal(t,
+		[]string{"influxdb:2.9-alpine", "app-bricks/python-apps-base:1.0.1"},
+		imagesToCheck([]string{"app-bricks/python-apps-base:1.0.0", "influxdb:2.9-alpine", "app-bricks/python-apps-base:1.0.1"}, containers))
+	require.Equal(t, []string{"busybox"}, imagesToCheck([]string{"busybox"}, nil))
+
+	docker := preparedImageCLI{docker: preparedImageClient{inspect: func(image string) error {
+		require.Equal(t, "influxdb:2.9-alpine", image, "only the image no container uses is inspected")
+		return errdefs.ErrNotFound
+	}}}
+	prj := &types.Project{Services: types.Services{
+		"main":    {Image: "app-bricks/python-apps-base:1.0.0"},
+		"sidecar": {Image: "influxdb:2.9-alpine"},
+	}}
+	require.NoError(t, checkImages(t.Context(), docker, &types.Project{Services: types.Services{"main": prj.Services["main"]}}, containers))
+	require.ErrorIs(t, checkImages(t.Context(), docker, prj, containers), ErrNotPrepared)
+}
 
 func TestPrepareModelsSkipsWhatItShould(t *testing.T) {
 	bricksIndex := &bricksindex.BricksIndex{

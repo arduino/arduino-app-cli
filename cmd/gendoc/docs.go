@@ -246,6 +246,23 @@ func NewOpenApiGenerator(version string) *Generator {
 						},
 					},
 				},
+				"ServiceUnavailable": {
+					Response: &openapi3.Response{
+						Description: "Service Unavailable",
+						Content: map[string]openapi3.MediaType{
+							"application/json": {
+								Example: new(any(map[string]any{
+									"details": "A resource the request needs is not available.",
+								})),
+								Schema: &openapi3.SchemaOrRef{
+									SchemaReference: &openapi3.SchemaReference{
+										Ref: ErrorResponseSchema,
+									},
+								},
+							},
+						},
+					},
+				},
 				"Forbidden": {
 					Response: &openapi3.Response{
 						Description: "Forbidden",
@@ -574,6 +591,49 @@ before the app is started again.
 			},
 		},
 		{
+			OperationId: "restartApp",
+			Method:      http.MethodPost,
+			Path:        "/v1/apps/{id}/restart",
+			Request: (*struct {
+				ID      string `path:"id" description:"application identifier."`
+				Verbose bool   `query:"verbose" description:"Return a verbose output. Default is false."`
+				Force   bool   `query:"force" description:"Always stop and start the app, also when a fast restart in place is possible. Default is false."`
+			})(nil),
+			Description: "Restarts the application: stops it if it is running, then starts it again. If the app is not running, it is simply started. Fails if another app is running. The restart leverages Docker Compose and the Python launcher to perform a fast restart.",
+			Summary:     "Restart an existing app/example",
+			Tags:        []Tag{ApplicationTag},
+			CustomSuccessResponse: &CustomResponseDef{
+				ContentType:   "text/event-stream",
+				DataStructure: "",
+				Description: `A stream of Server-Sent Events (SSE) that notifies the progress.
+The client will receive events formatted as follows:
+
+**Event 'progress'**:
+Contains a JSON object with the percentage of completion.
+'event: progress'
+'data: {"progress":0.25}'
+
+**Event 'message'**:
+Contains a JSON object with an informational message.
+'event: message'
+'data: {"message":"Starting container..."}'
+
+**Event 'error'**:
+Contains a JSON object with the details of an error.
+'event: error'
+'data: {"code":"INTERNAL_SERVER_ERROR","message":"An error occurred during operation"}'
+
+When the containers or models the start needs are not on the board, the error code
+is 'not_prepared'.
+'data: {"code":"not_prepared","message":"the app is not prepared: the container \"...\" is not on the board"}'
+`,
+			},
+			PossibleErrors: []ErrorResponse{
+				{StatusCode: http.StatusPreconditionFailed, Reference: "#/components/responses/PreconditionFailed"},
+				{StatusCode: http.StatusInternalServerError, Reference: "#/components/responses/InternalServerError"},
+			},
+		},
+		{
 			OperationId: "buildApp",
 			Method:      http.MethodPost,
 			Path:        "/v1/apps/{appID}/build",
@@ -768,6 +828,7 @@ Contains a JSON object with the details of an error.
 			PossibleErrors: []ErrorResponse{
 				{StatusCode: http.StatusPreconditionFailed, Reference: "#/components/responses/PreconditionFailed"},
 				{StatusCode: http.StatusBadRequest, Reference: "#/components/responses/BadRequest"},
+				{StatusCode: http.StatusConflict, Reference: "#/components/responses/Conflict"},
 				{StatusCode: http.StatusInternalServerError, Reference: "#/components/responses/InternalServerError"},
 			},
 		},
@@ -980,17 +1041,108 @@ Contains a JSON object with the details of an error.
 			OperationId: "getBricks",
 			Method:      http.MethodGet,
 			Path:        "/v1/bricks",
-			Request:     nil,
+			Request: (*struct {
+				Query string `query:"query" description:"Return only the bricks that contain every word of the query, ignoring case."`
+			})(nil),
 			CustomSuccessResponse: &CustomResponseDef{
 				ContentType:   "application/json",
 				DataStructure: bricks.BrickListResult{},
 				Description:   "Successful response",
 				StatusCode:    http.StatusOK,
 			},
-			Description: "Returns all the existing bricks. Bricks that are ready to use are marked as installed.",
+			Description: "Returns the built-in bricks and the bricks of the bricks index, one entry per brick. The bricks of the index list their versions that support the board, from the newest, marking the installed ones.",
 			Summary:     "Get a list of available bricks",
 			Tags:        []Tag{BrickTag},
 			PossibleErrors: []ErrorResponse{
+				{StatusCode: http.StatusInternalServerError, Reference: "#/components/responses/InternalServerError"},
+			},
+		},
+		{
+			OperationId: "installBrick",
+			Method:      http.MethodPut,
+			Path:        "/v1/bricks/{id}",
+			Parameters: (*struct {
+				ID      string `path:"id" description:"The id of a third-party brick in the bricks index, in the form NAMESPACE:NAME." example:"acme:camera"`
+				Version string `query:"version" description:"The version to install. Without it, the latest version is installed. It must support the board." example:"1.0.0"`
+			})(nil),
+			CustomSuccessResponse: &CustomResponseDef{
+				ContentType:   "text/event-stream",
+				DataStructure: "",
+				Description: `A stream of Server-Sent Events (SSE) reporting the install.
+
+**Event 'message'**:
+A line of information: a warning when the bricks index cannot be updated and the saved one is
+used, and the lines of the pull of the container images of the brick.
+'event: message'
+'data: {"message":"Pulling container image ghcr.io/acme/camera:1.0.0 ..."}'
+
+**Event 'progress'**:
+The progress of the download of the brick, named after the brick and its version, then of the
+pull of its container images, named after the image being pulled.
+'event: progress'
+'data: {"name":"acme:camera@1.0.0","current":524288,"total":1048576,"progress":50}'
+'data: {"name":"Pulling image 1/1 (ghcr.io/acme/camera)","current":75876627,"total":105454144,"progress":71.95}'
+
+**Event 'done'**:
+The installed brick and version. "already_installed" is true when the version was installed
+already and nothing was done.
+'event: done'
+'data: {"id":"acme:camera","version":"1.0.0","already_installed":false}'
+
+**Event 'error'**:
+Contains a JSON object with the details of an error. The 200 status is sent with the stream, so
+every later failure is an error event. A disk with no free space for the brick or its images has
+the code 'insufficient_storage'.
+'event: error'
+'data: {"code":"INTERNAL_SERVER_ERROR","message":"An error occurred during operation"}'
+'data: {"code":"insufficient_storage","message":"downloading brick acme:camera@1.0.0: not enough disk space to install the brick: 1048576 bytes needed, 524288 bytes free"}'
+`,
+			},
+			Description: `Install a third-party brick from the bricks index, with the container images it needs. The progress is a stream of Server-Sent Events.
+
+The bricks index is updated first when it is missing, broken or older than one hour. If the update fails, the saved index is used and the stream starts with a warning; without a saved index the request fails with 503.
+
+A brick or version not in the index returns 404. A version that does not support the board returns 400. Without a version, the latest version is installed, and the request returns 400 if it does not support the board, even when an older version does.
+
+The request is idempotent: a version already installed is not downloaded again, and the stream sends "done" immediately.`,
+			Summary: "Install a third-party brick",
+			Tags:    []Tag{BrickTag},
+			// Only the failures that come before the stream opens. No 507: the disk space is
+			// known later, so that failure is an event.
+			PossibleErrors: []ErrorResponse{
+				{StatusCode: http.StatusBadRequest, Reference: "#/components/responses/BadRequest"},
+				{StatusCode: http.StatusNotFound, Reference: "#/components/responses/NotFound"},
+				{StatusCode: http.StatusInternalServerError, Reference: "#/components/responses/InternalServerError"},
+				{StatusCode: http.StatusServiceUnavailable, Reference: "#/components/responses/ServiceUnavailable"},
+			},
+		},
+		{
+			OperationId: "uninstallBrick",
+			Method:      http.MethodDelete,
+			Path:        "/v1/bricks/{id}",
+			Parameters: (*struct {
+				ID      string `path:"id" description:"The id of an installed third-party brick, in the form NAMESPACE:NAME." example:"acme:camera"`
+				Version string `query:"version" description:"The version to uninstall. Without it, every installed version is uninstalled." example:"1.0.0"`
+			})(nil),
+			CustomSuccessResponse: &CustomResponseDef{
+				ContentType:   "application/json",
+				DataStructure: handlers.BrickUninstallResponse{},
+				Description:   "The brick is uninstalled",
+				StatusCode:    http.StatusOK,
+			},
+			Description: `Uninstall a third-party brick, and remove the container images that only the uninstalled versions use.
+
+A built-in brick returns 400. A brick, or a version, that is not installed returns 404.
+
+A version used by a running app is not uninstalled, and the request returns 409. Without a version, one version in use blocks the whole uninstall: nothing is removed. Stop the app first, or uninstall the other versions one at a time.
+
+A failure after some versions were removed returns 500, and its details list the versions that were removed.`,
+			Summary: "Uninstall a third-party brick",
+			Tags:    []Tag{BrickTag},
+			PossibleErrors: []ErrorResponse{
+				{StatusCode: http.StatusBadRequest, Reference: "#/components/responses/BadRequest"},
+				{StatusCode: http.StatusNotFound, Reference: "#/components/responses/NotFound"},
+				{StatusCode: http.StatusConflict, Reference: "#/components/responses/Conflict"},
 				{StatusCode: http.StatusInternalServerError, Reference: "#/components/responses/InternalServerError"},
 			},
 		},
@@ -1457,9 +1609,12 @@ also when 'error' events were received.
 				Description: "Successful response",
 				StatusCode:  http.StatusOK,
 			},
-			Description: "Upsert a brick instance for an app. If the instance does not exist, it will be created. If it exists, it will be updated.",
-			Summary:     "Upsert a brick instance for an app",
-			Tags:        []Tag{ApplicationTag},
+			Description: "Upsert a brick instance for an app. If the instance does not exist, it will be created. If it exists, it will be updated. " +
+				"A third-party brick can be pinned to a version. If it is not installed in that version, or in any version when it is not pinned, " +
+				"it is added without being looked up in the bricks index, and the start of the app installs it: " +
+				"until then, its variables and model cannot be set.",
+			Summary: "Upsert a brick instance for an app",
+			Tags:    []Tag{ApplicationTag},
 			PossibleErrors: []ErrorResponse{
 				{StatusCode: http.StatusPreconditionFailed, Reference: "#/components/responses/PreconditionFailed"},
 				{StatusCode: http.StatusBadRequest, Reference: "#/components/responses/BadRequest"},
@@ -1479,7 +1634,7 @@ also when 'error' events were received.
 				Description: "Successful response",
 				StatusCode:  http.StatusOK,
 			},
-			Description: "Update a brick instance for an app. It update/add only the provided fields.",
+			Description: "Update a brick instance for an app. It update/add only the provided fields. The version of the brick cannot be updated.",
 			Summary:     "Update a brick instance for an app",
 			Tags:        []Tag{ApplicationTag},
 			PossibleErrors: []ErrorResponse{

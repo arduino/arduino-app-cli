@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 
 	rpc "github.com/arduino/arduino-cli/rpc/cc/arduino/cli/commands/v1"
 	"github.com/arduino/go-paths-helper"
@@ -47,8 +48,8 @@ func parseAppStatus(containers []container.Summary) []AppStatusInfo {
 		if !ok {
 			continue
 		}
-		appsStatusMap[appPath] = append(appsStatusMap[appPath], StatusFromDockerState(c.State, c.Status))
-
+		isMain, _ := strconv.ParseBool(c.Labels[DockerAppMainLabel])
+		appsStatusMap[appPath] = append(appsStatusMap[appPath], StatusFromDockerState(c.State, c.Status, isMain))
 	}
 
 	appendResult := func(appPath *paths.Path, status Status) {
@@ -96,15 +97,15 @@ func parseAppStatus(containers []container.Summary) []AppStatusInfo {
 func getAppsStatus(
 	ctx context.Context,
 	docker dockerClient.APIClient,
-) ([]AppStatusInfo, error) {
+) ([]AppStatusInfo, []container.Summary, error) {
 	containers, err := dockerhelper.Containers(ctx, docker, DockerAppLabel+"=true")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(containers) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return parseAppStatus(containers), nil
+	return parseAppStatus(containers), containers, nil
 }
 
 func getAppStatus(
@@ -135,7 +136,7 @@ func getRunningApp(
 	ctx context.Context,
 	docker dockerClient.APIClient,
 ) (*app.ArduinoApp, error) {
-	apps, err := getAppsStatus(ctx, docker)
+	apps, _, err := getAppsStatus(ctx, docker)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get running apps: %w", err)
 	}
@@ -168,6 +169,20 @@ func getAppServicesFromContainers(ctx context.Context, docker dockerClient.APICl
 		}
 	}
 	return services, nil
+}
+
+// mainContainer is the main container of the app, nil when it has none.
+func mainContainer(ctx context.Context, docker dockerClient.APIClient, appPath *paths.Path) (*container.Summary, error) {
+	containers, err := dockerhelper.Containers(ctx, docker, DockerAppMainLabel+"=true")
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range containers {
+		if c.Labels[DockerAppPathLabel] == appPath.String() {
+			return &c, nil
+		}
+	}
+	return nil, nil
 }
 
 // composeProjectName is the docker project an app installed at appPath runs as. An app

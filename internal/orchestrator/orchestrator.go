@@ -21,9 +21,12 @@ import (
 	"github.com/arduino/arduino-cli/commands"
 	rpc "github.com/arduino/arduino-cli/rpc/cc/arduino/cli/commands/v1"
 	"github.com/arduino/go-paths-helper"
+	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/cli/cli/command"
 	"github.com/goccy/go-yaml"
 	"github.com/gosimple/slug"
+	"github.com/moby/moby/api/types/container"
+	dockerClient "github.com/moby/moby/client"
 	"github.com/sirupsen/logrus"
 	"go.bug.st/f"
 	semver "go.bug.st/relaxed-semver"
@@ -36,8 +39,8 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/launcher"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/modelsindex"
-	"github.com/arduino/arduino-app-cli/internal/orchestrator/peripherals"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/pipewire"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/servicesindex"
 	"github.com/arduino/arduino-app-cli/internal/platform"
@@ -49,6 +52,7 @@ var (
 	ErrAppNotFound      = fmt.Errorf("app not found")
 	ErrBadRequest       = fmt.Errorf("bad request")
 	ErrNotPrepared      = fmt.Errorf("app is not prepared")
+	ErrAppRunning       = fmt.Errorf("app is running")
 )
 
 type AppStreamMessage struct {
@@ -110,6 +114,10 @@ func StartApp(
 
 	bricksIndex = appToStart.Bricks(bricksIndex)
 
+	if err := ensureBricks(ctx, docker, cfg, servicesIndex, platform, appToStart, bricksIndex, prepare, cb); err != nil {
+		return err
+	}
+
 	modelsIndex = appToStart.Models(modelsIndex, docker, cfg, platform)
 
 	if prepare && !appToStart.IsRelease() {
@@ -126,25 +134,12 @@ func StartApp(
 		return err
 	}
 
-	requiredClasses, err := requiredDeviceClasses(bricksIndex, appToStart.Descriptor.Bricks)
-	if err != nil {
+	if err := checkDevices(ctx, platform, bricksIndex, appToStart.Descriptor.Bricks); err != nil {
 		return err
 	}
 
-	// Detect the board peripherals only when the app needs them.
-	var devices peripherals.AvailableDevices
-	if len(requiredClasses) > 0 {
-		devices, err = peripherals.Detect(ctx, platform)
-		if err != nil {
-			return err
-		}
-
-		if err := checkRequiredDevices(requiredClasses, devices); err != nil {
-			return err
-		}
-	}
-
-	appsStatus, err := getAppsStatus(ctx, docker.Client())
+	// The app containers give the status of each app and the images already on the board.
+	appsStatus, appContainers, err := getAppsStatus(ctx, docker.Client())
 	if err != nil {
 		return fmt.Errorf("failed to list apps status: %w", err)
 	}
@@ -194,85 +189,15 @@ func StartApp(
 		slog.Debug("unable to set status leds", slog.String("error", err.Error()))
 	}
 
-	sketchCallbackWriter := NewCallbackWriter(func(line string) {
-		cb(StreamMessage{data: line})
-	})
-
 	cb(StreamMessage{progress: &Progress{Name: "preparing", Progress: 0.0}})
 
-	if _, ok := appToStart.GetSketchPath(); ok {
-		if isRelease {
-			cb(StreamMessage{progress: &Progress{Name: "uploading sketch", Progress: 0.0}})
-
-			// The firmware of a release is the one the build compiled: a start only uploads it.
-			fwFile := appToStart.ProvisioningStateDir().Join(ReleaseFirmwareFileName)
-			if err := uploadFirmwareFile(ctx, verbose, fwFile, sketchCallbackWriter); err != nil {
-				return err
-			}
-		} else {
-			cb(StreamMessage{progress: &Progress{Name: "sketch compiling and uploading", Progress: 0.0}})
-
-			if editable, err := appToStart.GetAsEditable(); err == nil {
-				if ok, err := migrateRemoveRouterBridgeIfNeeded(ctx, platform, editable); err != nil {
-					cb(StreamMessage{data: "Failed to apply app migration for platform arduino:zephyr >0.54.1. Error: " + err.Error()})
-				} else if ok {
-					cb(StreamMessage{data: "Applied app migration for platform arduino:zephyr >0.54.1. Arduino_RouterBridge is now part of the platform and shouldn't be explicitly specified"})
-				}
-			}
-
-			if err := compileUploadSketch(ctx, verbose, platform, appToStart, sketchCallbackWriter); err != nil {
-				return err
-			}
-		}
-
-		cb(StreamMessage{progress: &Progress{Name: "sketch updated", Progress: 10.0}})
+	if err := updateSketch(ctx, verbose, platform, appToStart, cb); err != nil {
+		return err
 	}
 
 	if appToStart.MainPythonFile != nil {
-		appEnv := appEnvironment(ctx, appToStart, bricksIndex, modelsIndex, platform)
-
-		cb(StreamMessage{data: "python provisioning"})
-		provisionStartProgress := float32(0.0)
-		if _, ok := appToStart.GetSketchPath(); ok {
-			provisionStartProgress = 10.0
-		}
-
-		cb(StreamMessage{progress: &Progress{Name: "python provisioning", Progress: provisionStartProgress}})
-
-		// The compose files of a release are the ones the build resolved for the
-		// target board: resolving them again here would replace them.
-		if !isRelease {
-			// An app is provisioned every time it is started: it is editable, so its
-			// bricks, model or ports may have changed since the last run.
-			if err := provisioner.Resolve(&appToStart, appToStart.ProvisioningStateDir(), bricksIndex, servicesIndex, cfg, appEnv, platform); err != nil {
-				return err
-			}
-		}
-
-		// What the template references, answered on this board. The app half is in
-		// the template already, frozen, when the app comes from a release.
-		env := hostEnvironment(ctx, appToStart.FullPath, cfg).Merge(appEnv)
-		prj, err := provisioner.Render(ctx, &appToStart, env, appToStart.Secrets(bricksIndex))
+		prj, err := provisionApp(ctx, docker, provisioner, modelsIndex, bricksIndex, servicesIndex, appToStart, cfg, platform, prepare, appContainers, cb)
 		if err != nil {
-			return err
-		}
-
-		// Without a prepare, a start never fetches a missing image: it fails and asks for
-		// one first.
-		if !prepare {
-			if err := checkImages(ctx, docker, prj); err != nil {
-				return err
-			}
-		}
-
-		cb(StreamMessage{data: "python downloading"})
-
-		if err := dockerhelper.PullImages(ctx, docker.Client(), dockerhelper.ComposeImages(prj),
-			func(line string) { cb(StreamMessage{data: line}) },
-			func(label string, curr, total int64) {
-				// Downloading the images is from 20% to 80% of the start of an app.
-				cb(StreamMessage{progress: &Progress{Name: label, Progress: 20 + float32(curr*60/total)}})
-			}); err != nil {
 			return err
 		}
 
@@ -345,13 +270,14 @@ func stopAppWithCmd(ctx context.Context, docker command.Cli, platform platform.P
 		// The project name stops the app without its compose file, which an update
 		// can remove, and finds what an older cli started just the same.
 		projectName := composeProjectName(app.FullPath, cfg.AppsDir())
+		prj := startedProject(ctx, &app, projectName)
 		line := func(line string) { cb(StreamMessage{data: line}) }
 		var err error
 		switch cmd {
 		case "down":
-			err = dockerhelper.ComposeDown(ctx, docker, projectName, line)
+			err = dockerhelper.ComposeDown(ctx, docker, projectName, prj, line)
 		default:
-			err = dockerhelper.ComposeStop(ctx, docker, projectName, line)
+			err = dockerhelper.ComposeStop(ctx, docker, projectName, prj, line)
 		}
 		if err != nil {
 			return err
@@ -371,6 +297,9 @@ func StopAndDestroyApp(ctx context.Context, dockerClient command.Cli, platform p
 	}
 	if err := cleanAppCacheFiles(app, cb); err != nil {
 		return err
+	}
+	if err := appRuntimeDir(cfg, app.FullPath).RemoveAll(); err != nil {
+		slog.Warn("unable to remove the app runtime folder", slog.String("error", err.Error()))
 	}
 	return nil
 }
@@ -402,6 +331,9 @@ func cleanAppCacheFiles(app app.ArduinoApp, cb func(StreamMessage)) error {
 	return nil
 }
 
+// RestartApp always restarts the user code of the app, the sketch included: in place for a running
+// editable app, with a stop and a start for a running release or when force is set. An app that
+// does not run is started.
 func RestartApp(
 	ctx context.Context,
 	docker command.Cli,
@@ -413,8 +345,13 @@ func RestartApp(
 	cfg config.Configuration,
 	platform platform.Platform,
 	verbose bool,
+	force bool,
 	cb func(StreamMessage),
 ) error {
+	if cb == nil {
+		cb = func(StreamMessage) {}
+	}
+
 	runningApp, err := getRunningApp(ctx, docker.Client())
 	if err != nil {
 		return err
@@ -423,6 +360,13 @@ func RestartApp(
 	if runningApp != nil {
 		if runningApp.FullPath.String() != appToStart.FullPath.String() {
 			return fmt.Errorf("another app %q is running", runningApp.Name)
+		}
+
+		// The quicker reload operation is skipped if requested (force), or if the app is a release.
+		// It is skipped also for an app with local brick containers: they mount the source of the brick, so its
+		// changes do not change the compose project, and a reload of main would leave them running the old code.
+		if !force && !appToStart.IsRelease() && !hasLocalBrickContainers(appToStart) {
+			return restartInPlace(ctx, docker, provisioner, modelsIndex, bricksIndex, servicesIndex, appToStart, cfg, platform, verbose, cb)
 		}
 
 		if err := StopApp(ctx, docker, platform, *runningApp, cfg, cb); err != nil {
@@ -519,7 +463,7 @@ func ListApps(
 	}
 
 	// Get the status of all apps (it will return only the apps that have been started at least once)
-	appsStatus, err := getAppsStatus(ctx, docker.Client())
+	appsStatus, _, err := getAppsStatus(ctx, docker.Client())
 	if err != nil {
 		slog.Error("unable to get running app", slog.String("error", err.Error()))
 	}
@@ -619,7 +563,7 @@ func ListActiveApps(
 ) ([]AppInfo, error) {
 	// The statuses returned by getAppsStatus come only from Docker containers that have
 	// been started, so StatusUninitialized is never present.
-	appsStatus, err := getAppsStatus(ctx, docker.Client())
+	appsStatus, _, err := getAppsStatus(ctx, docker.Client())
 	if err != nil {
 		return nil, fmt.Errorf("failed to list apps status: %w", err)
 	}
@@ -697,6 +641,8 @@ type AppDetailedBrick struct {
 	Name         string `json:"name" required:"true"`
 	Category     string `json:"category,omitempty"`
 	RequireModel bool   `json:"require_model"`
+	Status       string `json:"status" required:"true"`
+	Version      string `json:"version,omitempty"`
 }
 
 func AppDetails(
@@ -759,15 +705,19 @@ func AppDetails(
 		CreatedAt:    release.CreatedAt,
 		Notes:        release.Notes,
 		Bricks: f.Map(userApp.Descriptor.Bricks, func(b app.Brick) AppDetailedBrick {
-			res := AppDetailedBrick{ID: b.ID}
-			bi, found := bricksIndex.FindBrickByID(b.ID)
-			if !found {
-				slog.Warn("brick not found in bricks index", slog.String("id", b.ID), slog.String("app", userApp.FullPath.String()))
+			bi, status := bricksIndex.FindAppBrick(b.ID, b.Version)
+			// The id is the name of a brick that is not installed, so that the name is never empty.
+			res := AppDetailedBrick{ID: b.ID, Name: b.ID, Status: string(status), Version: b.Version}
+			if bi == nil {
+				if status == bricksindex.AppBrickNotFound {
+					slog.Warn("brick not found in bricks index", slog.String("id", b.ID), slog.String("app", userApp.FullPath.String()))
+				}
 				return res
 			}
 			res.Name = bi.Name
 			res.Category = bi.Category
 			res.RequireModel = bi.RequireModel
+			res.Version = bi.Version()
 			return res
 		}),
 	}, nil
@@ -777,7 +727,7 @@ type CreateAppRequest struct {
 	Name        string
 	Icon        string
 	Description string
-	Bricks      []string
+	Bricks      []app.Brick
 	SkipSketch  bool
 }
 
@@ -796,11 +746,12 @@ func CreateApp(
 	}
 
 	appBricks := make([]app.Brick, 0, len(req.Bricks))
-	for _, id := range req.Bricks {
-		if _, found := bricksIndex.FindBrickByID(id); !found {
-			return CreateAppResponse{}, fmt.Errorf("%w: brick %q not found", ErrBadRequest, id)
+	for _, brick := range req.Bricks {
+		// A third-party brick that is not installed is not looked up: the start of the app installs it.
+		if _, err := bricksIndex.CheckAppBrick(brick.ID, brick.Version); err != nil {
+			return CreateAppResponse{}, fmt.Errorf("%w: %w", ErrBadRequest, err)
 		}
-		appBricks = append(appBricks, app.Brick{ID: id})
+		appBricks = append(appBricks, app.Brick{ID: brick.ID, Version: brick.Version})
 	}
 
 	basePath, appExists := findAppPathByName(req.Name, cfg)
@@ -1006,12 +957,25 @@ type AppEditRequest struct {
 }
 
 func EditApp(
+	ctx context.Context,
+	docker command.Cli,
 	req AppEditRequest,
 	editApp *app.ArduinoApp,
 	cfg config.Configuration,
 ) (editErr error) {
 	if req.Name != nil && slug.Make(*req.Name) == "" {
 		return fmt.Errorf("%w: invalid app name %q", app.ErrInvalidApp, *req.Name)
+	}
+
+	if req.Name != nil {
+		// Containers keep the old app path in their labels: renaming a running app breaks them.
+		status, err := getAppStatus(ctx, docker.Client(), *editApp)
+		if err != nil {
+			return fmt.Errorf("failed to get app status: %w", err)
+		}
+		if status.Status == StatusRunning || status.Status == StatusStarting || status.Status == StatusStopping {
+			return ErrAppRunning
+		}
 	}
 
 	if req.Name != nil || req.Icon != nil || req.Description != nil {
@@ -1122,6 +1086,224 @@ func editAppDefaults(userApp *app.ArduinoApp, isDefault bool, cfg config.Configu
 		}
 	}
 	return nil
+}
+
+// restartInPlace restarts the app in place with a docker compose up, and compiles and restarts the sketch.
+// When only the Python code changed, the launcher reloads it.
+func restartInPlace(
+	ctx context.Context,
+	docker command.Cli,
+	provisioner *Provision,
+	modelsIndex *modelsindex.ModelsIndex,
+	bricksIndex *bricksindex.BricksIndex,
+	servicesIndex *servicesindex.ServicesIndex,
+	appToStart app.ArduinoApp,
+	cfg config.Configuration,
+	platform platform.Platform,
+	verbose bool,
+	cb func(StreamMessage),
+) error {
+	bricksIndex = appToStart.Bricks(bricksIndex)
+	if err := ensureBricks(ctx, docker, cfg, servicesIndex, platform, appToStart, bricksIndex, true, cb); err != nil {
+		return err
+	}
+	modelsIndex = appToStart.Models(modelsIndex, docker, cfg, platform)
+	if err := prepareModels(ctx, docker, appToStart.Descriptor.Bricks, bricksIndex, modelsIndex, platform, cb); err != nil {
+		return err
+	}
+	if err := checkBricks(ctx, appToStart.Descriptor.Bricks, bricksIndex, modelsIndex, true); err != nil {
+		return err
+	}
+	if err := checkPortCollisions(appToStart.Descriptor, bricksIndex, servicesIndex); err != nil {
+		return err
+	}
+	if err := checkDevices(ctx, platform, bricksIndex, appToStart.Descriptor.Bricks); err != nil {
+		return err
+	}
+
+	cb(StreamMessage{data: fmt.Sprintf("Restarting app %q", appToStart.Name)})
+	cb(StreamMessage{progress: &Progress{Name: "preparing", Progress: 0.0}})
+
+	if err := updateSketch(ctx, verbose, platform, appToStart, cb); err != nil {
+		return err
+	}
+
+	if appToStart.MainPythonFile != nil {
+		// The images of the app containers are known to be on the board.
+		appContainers, err := dockerhelper.Containers(ctx, docker.Client(), DockerAppLabel+"=true")
+		if err != nil {
+			return err
+		}
+		prj, err := provisionApp(ctx, docker, provisioner, modelsIndex, bricksIndex, servicesIndex, appToStart, cfg, platform, true, appContainers, cb)
+		if err != nil {
+			return err
+		}
+		kept, err := mainContainer(ctx, docker.Client(), appToStart.FullPath)
+		if err != nil {
+			return err
+		}
+		upToDate, err := dockerhelper.ComposeUpToDate(ctx, docker.Client(), prj)
+		if err != nil {
+			return err
+		}
+		if upToDate {
+			cb(StreamMessage{data: "The containers of the app are up to date"})
+		} else if err := dockerhelper.ComposeUp(ctx, docker, prj, func(line string) { cb(StreamMessage{data: line}) }); err != nil {
+			return err
+		}
+		after, err := mainContainer(ctx, docker.Client(), appToStart.FullPath)
+		if err != nil {
+			return err
+		}
+		// A main container compose kept running gets the new app from the launcher, a new one starts it
+		if kept != nil && kept.State == container.StateRunning && after != nil && after.ID == kept.ID {
+			socket := appRuntimeDir(cfg, appToStart.FullPath).Join(launcherSocketFile)
+			// Only the first process of the container answers as the launcher
+			_, err = launcher.New(socket.String(), 15*time.Second).WithPeer(func(pid int) error {
+				inspected, err := docker.Client().ContainerInspect(ctx, after.ID, dockerClient.ContainerInspectOptions{})
+				if err != nil {
+					return err
+				}
+				if state := inspected.Container.State; state == nil || state.Pid != pid {
+					return fmt.Errorf("pid %d is not the first process of the app container", pid)
+				}
+				return nil
+			}).Start(ctx, nil)
+			// A container without a listening launcher, or with a stale one, needs to start again
+			var refused *launcher.Error
+			switch {
+			case err == nil:
+				cb(StreamMessage{data: "Reloading the app in its container"})
+			case errors.Is(err, launcher.ErrNotListening):
+				cb(StreamMessage{data: "No app launcher listens in the container, restarting the container"})
+				_, err = docker.Client().ContainerRestart(ctx, after.ID, dockerClient.ContainerRestartOptions{})
+			case errors.As(err, &refused) && refused.Code == launcher.CodeStale:
+				cb(StreamMessage{data: "The dependencies of the app changed, restarting the container"})
+				_, err = docker.Client().ContainerRestart(ctx, after.ID, dockerClient.ContainerRestartOptions{})
+			}
+			if err != nil {
+				return err
+			}
+		}
+	}
+	cb(StreamMessage{progress: &Progress{Name: "", Progress: 100.0}})
+	return nil
+}
+
+// updateSketch puts the sketch of the app on the micro: a release uploads the firmware it
+// ships, an editable app is compiled first.
+func updateSketch(ctx context.Context, verbose bool, platform platform.Platform, appToStart app.ArduinoApp, cb func(StreamMessage)) error {
+	if _, ok := appToStart.GetSketchPath(); !ok {
+		return nil
+	}
+
+	sketchCallbackWriter := NewCallbackWriter(func(line string) {
+		cb(StreamMessage{data: line})
+	})
+
+	if appToStart.IsRelease() {
+		cb(StreamMessage{progress: &Progress{Name: "uploading sketch", Progress: 0.0}})
+
+		// The firmware of a release is the one the build compiled: a start only uploads it.
+		fwFile := appToStart.ProvisioningStateDir().Join(ReleaseFirmwareFileName)
+		if err := uploadFirmwareFile(ctx, verbose, fwFile, sketchCallbackWriter); err != nil {
+			return err
+		}
+	} else {
+		cb(StreamMessage{progress: &Progress{Name: "sketch compiling and uploading", Progress: 0.0}})
+
+		if editable, err := appToStart.GetAsEditable(); err == nil {
+			if ok, err := migrateRemoveRouterBridgeIfNeeded(ctx, platform, editable); err != nil {
+				cb(StreamMessage{data: "Failed to apply app migration for platform arduino:zephyr >0.54.1. Error: " + err.Error()})
+			} else if ok {
+				cb(StreamMessage{data: "Applied app migration for platform arduino:zephyr >0.54.1. Arduino_RouterBridge is now part of the platform and shouldn't be explicitly specified"})
+			}
+		}
+
+		if err := compileUploadSketch(ctx, verbose, platform, appToStart, sketchCallbackWriter); err != nil {
+			return err
+		}
+	}
+
+	cb(StreamMessage{progress: &Progress{Name: "sketch updated", Progress: 10.0}})
+	return nil
+}
+
+// provisionApp writes and renders the compose files of the app, and fetches its images
+// when prepare is set. The images of the containers are known to be on the board.
+func provisionApp(
+	ctx context.Context,
+	docker command.Cli,
+	provisioner *Provision,
+	modelsIndex *modelsindex.ModelsIndex,
+	bricksIndex *bricksindex.BricksIndex,
+	servicesIndex *servicesindex.ServicesIndex,
+	appToStart app.ArduinoApp,
+	cfg config.Configuration,
+	platform platform.Platform,
+	prepare bool,
+	containers []container.Summary,
+	cb func(StreamMessage),
+) (*types.Project, error) {
+	appEnv := appEnvironment(ctx, appToStart, bricksIndex, modelsIndex, platform)
+
+	cb(StreamMessage{data: "python provisioning"})
+	provisionStartProgress := float32(0.0)
+	if _, ok := appToStart.GetSketchPath(); ok {
+		provisionStartProgress = 10.0
+	}
+
+	cb(StreamMessage{progress: &Progress{Name: "python provisioning", Progress: provisionStartProgress}})
+
+	// The compose files of a release are the ones the build resolved for the
+	// target board: resolving them again here would replace them.
+	if !appToStart.IsRelease() {
+		// An app is provisioned every time it is started: it is editable, so its
+		// bricks, model or ports may have changed since the last run.
+		if err := provisioner.Resolve(&appToStart, appToStart.ProvisioningStateDir(), bricksIndex, servicesIndex, cfg, appEnv, platform); err != nil {
+			return nil, err
+		}
+	}
+
+	// What the template references, answered on this board. The app half is in
+	// the template already, frozen, when the app comes from a release.
+	env := hostEnvironment(ctx, appToStart.FullPath, cfg).Merge(appEnv)
+	prj, err := provisioner.Render(ctx, &appToStart, env, appToStart.Secrets(bricksIndex))
+	if err != nil {
+		return nil, err
+	}
+
+	// Without a prepare, a start never fetches nor builds an image: it fails on a
+	// missing one and asks for a prepare first.
+	if !prepare {
+		if err := checkImages(ctx, docker, prj, containers); err != nil {
+			return nil, err
+		}
+		for name, service := range prj.Services {
+			service.PullPolicy = types.PullPolicyNever
+			prj.Services[name] = service
+		}
+	}
+
+	// The folder the launcher binds its socket in, created by the daemon so that the
+	// app user owns it: docker would create a missing bind source as root.
+	if launcherServed(prj) {
+		if err := appRuntimeDir(cfg, appToStart.FullPath).MkdirAll(); err != nil {
+			return nil, fmt.Errorf("failed to create the app runtime folder: %w", err)
+		}
+	}
+
+	cb(StreamMessage{data: "python downloading"})
+
+	if err := dockerhelper.PullImages(ctx, docker.Client(), imagesToCheck(dockerhelper.ComposeImages(prj), containers),
+		func(line string) { cb(StreamMessage{data: line}) },
+		func(label string, curr, total int64) {
+			// Downloading the images is from 20% to 80% of the start of an app.
+			cb(StreamMessage{progress: &Progress{Name: label, Progress: 20 + float32(curr*60/total)}})
+		}); err != nil {
+		return nil, err
+	}
+	return prj, nil
 }
 
 func compileUploadSketch(

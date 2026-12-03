@@ -50,17 +50,21 @@ func NewHTTPRouter(
 	mux.Handle("GET /v1/version", handlers.HandlerVersion(version))
 	mux.Handle("GET /v1/config", handlers.HandleConfig(cfg))
 	mux.Handle("GET /v1/examples", handlers.HandleExamples(cfg, bricksIndex, idProvider))
-	mux.Handle("GET /v1/bricks", handlers.HandleBrickList(brickService))
+	mux.Handle("GET /v1/bricks", handlers.HandleBrickList(brickService, platform))
 	mux.Handle("GET /v1/bricks/{brickID}", handlers.HandleBrickDetails(brickService, idProvider, cfg, platform))
+	mux.Handle("PUT /v1/bricks/{brickID}", handlers.HandleInstallBrick(dockerClient, cfg, servicesIndex, platform, bricksindex.DownloadConfig("arduino-app-cli/"+version)))
+	mux.Handle("DELETE /v1/bricks/{brickID}", handlers.HandleUninstallBrick(dockerClient, cfg, bricksIndex, servicesIndex, modelsIndex))
 
 	mux.Handle("GET /v1/properties", handlers.HandlePropertyKeys(cfg))
 	mux.Handle("GET /v1/properties/{key}", handlers.HandlePropertyGet(cfg))
 	mux.Handle("PUT /v1/properties/{key}", handlers.HandlePropertyUpsert(cfg))
 	mux.Handle("DELETE /v1/properties/{key}", handlers.HandlePropertyDelete(cfg))
 
-	mux.Handle("GET /v1/system/update/check", handlers.HandleCheckUpgradable(updater))
-	mux.Handle("GET /v1/system/update/events", handlers.HandleUpdateEvents(updater))
-	mux.Handle("PUT /v1/system/update/apply", handlers.HandleUpdateApply(updater))
+	if updater != nil {
+		mux.Handle("GET /v1/system/update/check", handlers.HandleCheckUpgradable(updater))
+		mux.Handle("GET /v1/system/update/events", handlers.HandleUpdateEvents(updater))
+		mux.Handle("PUT /v1/system/update/apply", handlers.HandleUpdateApply(updater))
+	}
 	mux.Handle("GET /v1/system/resources", handlers.HandleSystemResources(cfg))
 
 	mux.Handle("GET /v1/models", handlers.HandleModelsList(modelsIndex))
@@ -78,6 +82,7 @@ func NewHTTPRouter(
 	mux.Handle("GET /v1/apps/{appID}/logs", handlers.HandleAppLogs(dockerClient, idProvider, bricksIndex, servicesIndex, cfg))
 	mux.Handle("POST /v1/apps/{appID}/start", handlers.HandleAppStart(dockerClient, provisioner, modelsIndex, bricksIndex, servicesIndex, idProvider, cfg, platform))
 	mux.Handle("POST /v1/apps/{appID}/stop", handlers.HandleAppStop(dockerClient, idProvider, platform, cfg))
+	mux.Handle("POST /v1/apps/{appID}/restart", handlers.HandleAppRestart(dockerClient, provisioner, modelsIndex, bricksIndex, servicesIndex, idProvider, cfg, platform))
 	mux.Handle("POST /v1/apps/{appID}/build", handlers.HandleAppBuild(dockerClient, provisioner, idProvider, cfg, buildEvents))
 	mux.Handle("GET /v1/apps/build/events", handlers.HandleAppBuildEvents(buildEvents))
 	mux.Handle("POST /v1/apps/{appID}/clone", handlers.HandleAppClone(idProvider, cfg))

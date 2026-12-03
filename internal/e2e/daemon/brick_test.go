@@ -54,7 +54,7 @@ func setupTestBrick(t *testing.T) (*client.CreateAppResp, *client.ClientWithResp
 func TestBricksList(t *testing.T) {
 	httpClient := GetHttpclient(t)
 
-	response, err := httpClient.GetBricksWithResponse(t.Context(), func(ctx context.Context, req *http.Request) error { return nil })
+	response, err := httpClient.GetBricksWithResponse(t.Context(), nil, func(ctx context.Context, req *http.Request) error { return nil })
 	require.NoError(t, err)
 	require.NotEmpty(t, response.JSON200.Bricks)
 
@@ -68,7 +68,7 @@ func TestBricksList(t *testing.T) {
 		require.Equal(t, bIdx.Name, *brick.Name)
 		require.Equal(t, bIdx.Description, *brick.Description)
 		require.Equal(t, "Arduino", *brick.Author)
-		require.Equal(t, "installed", *brick.Status)
+		require.True(t, *brick.BuiltIn)
 		require.Equal(t, bIdx.RequireModel, *brick.RequireModel)
 	}
 }
@@ -123,7 +123,7 @@ func TestBricksDetails(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, http.StatusOK, response.StatusCode(), "status code should be 200 ok")
 		require.Equal(t, "Arduino", *response.JSON200.Author)
-		require.Equal(t, "installed", *response.JSON200.Status)
+		require.True(t, *response.JSON200.BuiltIn)
 		require.Equal(t, "arduino:image_classification", *response.JSON200.Id)
 		require.Equal(t, "Image Classification", *response.JSON200.Name)
 		require.NotEmpty(t, *response.JSON200.Description, "description should not be empty")

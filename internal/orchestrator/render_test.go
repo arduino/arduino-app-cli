@@ -6,6 +6,8 @@
 package orchestrator
 
 import (
+	"fmt"
+	"os"
 	"testing"
 
 	"github.com/arduino/go-paths-helper"
@@ -44,6 +46,16 @@ services:
 		main := document["services"].(map[string]any)["main"].(map[string]any)
 		require.Equal(t, "/here", main["working_dir"])
 		require.Equal(t, "busybox", main["image"], "a value without an expression is untouched")
+	})
+
+	t.Run("the main user is the uid and gid the cli runs as", func(t *testing.T) {
+		document := render(t, `
+services:
+  main:
+    user: '`+mainUserExpr+`'
+`)
+		main := document["services"].(map[string]any)["main"].(map[string]any)
+		require.Equal(t, fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), main["user"])
 	})
 
 	t.Run("a key that renders to nothing is dropped", func(t *testing.T) {
@@ -210,6 +222,8 @@ func TestRenderComposeFileWithIncludedBrick(t *testing.T) {
 services:
   ei-video-obj-detection-runner:
     image: arduino/video-object-detection:latest
+    pre_stop:
+      - command: sh -c "pid=$$(pgrep -o hypercorn) && kill -TERM $$pid || true"
 `)))
 	require.NoError(t, cfg.AssetDir().Join("bricks-list.yaml").WriteFile([]byte(`
 bricks:
@@ -226,12 +240,15 @@ bricks:
 	// A brick is free to declare a variable holding a template of its own.
 	appEnv := types.Mapping{"FOO": "bar", "PROMPT": "Hello {{ name }}, reply"}
 	require.NoError(t, generateComposeTemplate(&arduinoApp, arduinoApp.ProvisioningStateDir(), bricksIndex,
-		servicesIndex, "python-apps-base:latest", cfg, appEnv, unkownPlatform))
+		servicesIndex, "python-apps-base:latest", cfg, appEnv, unkownPlatform, true))
 
 	env := hostEnvironment(t.Context(), arduinoApp.FullPath, cfg).Merge(appEnv)
 	prj, err := renderComposeFile(t.Context(), &arduinoApp, env, types.Mapping{}, "test-app")
 	require.NoError(t, err)
 	require.True(t, arduinoApp.AppComposeFilePath().Exist(), "the compose file docker is given should exist")
+	rendered, err := arduinoApp.AppComposeFilePath().ReadFile()
+	require.NoError(t, err)
+	require.Contains(t, string(rendered), "pid=$$(pgrep -o hypercorn) && kill -TERM $$pid || true", "a literal $$ of a brick survives")
 
 	runner, err := prj.GetService("ei-video-obj-detection-runner")
 	require.NoError(t, err, "the service the brick declares should be included")
@@ -246,4 +263,21 @@ bricks:
 	require.Equal(t, "python-apps-base:latest", main.Image)
 	require.Equal(t, "Hello {{ name }}, reply", *main.Environment["PROMPT"])
 	require.Contains(t, main.DependsOn, "ei-video-obj-detection-runner")
+}
+
+func TestStartedProject(t *testing.T) {
+	arduinoApp := &app.ArduinoApp{FullPath: paths.New(t.TempDir())}
+	require.Nil(t, startedProject(t.Context(), arduinoApp, "my-app"))
+
+	// As renderComposeFile writes it: every $ escaped.
+	require.NoError(t, arduinoApp.ProvisioningStateDir().MkdirAll())
+	require.NoError(t, arduinoApp.AppComposeFilePath().WriteFile([]byte(`services:
+  runner:
+    image: runner:1.0
+    pre_stop:
+      - command: ["kill", "-TERM", "$$pid"]
+`)))
+	prj := startedProject(t.Context(), arduinoApp, "my-app")
+	require.NotNil(t, prj)
+	require.Equal(t, types.ShellCommand{"kill", "-TERM", "$pid"}, prj.Services["runner"].PreStop[0].Command)
 }

@@ -8,11 +8,15 @@ package orchestrator
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"maps"
 	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,6 +59,7 @@ func generateComposeTemplate(
 	cfg config.Configuration,
 	appEnv types.Mapping,
 	platform platform.Platform,
+	launcher bool,
 ) error {
 	slog.Debug("Generating main compose file for the App")
 
@@ -65,12 +70,22 @@ func generateComposeTemplate(
 
 	brickServices := make(map[string]servicesindex.Service)
 	var composeFiles paths.PathList
+	var brickMounts []volume
 	services := make([]serviceInfo, 0, len(arduinoApp.Descriptor.Bricks))
 	for _, brick := range arduinoApp.Descriptor.Bricks {
-		idxBrick, found := bricksIndex.FindBrickByID(brick.ID)
+		idxBrick, found := bricksIndex.FindBrick(brick.ID, brick.Version)
 		slog.Debug("Processing brick", slog.String("brick_id", brick.ID), slog.Bool("found", found))
 		if !found {
 			continue
+		}
+
+		// Only the bricks installed from the bricks index have a version.
+		if len(idxBrick.Versions) > 0 {
+			mount, err := thirdPartyBrickMount(idxBrick)
+			if err != nil {
+				return err
+			}
+			brickMounts = append(brickMounts, mount)
 		}
 
 		// 1. Retrieve ports that we have to expose defined in the brick
@@ -144,9 +159,9 @@ func generateComposeTemplate(
 	// The project name is not stated here: the render step names the app after the
 	// path it is installed at, which a release build cannot know.
 	var mainAppCompose struct {
-		Include  []string       `yaml:"include,omitempty"`
-		Services map[string]any `yaml:"services,omitempty"`
-		Networks map[string]any `yaml:"networks,omitempty"`
+		Include  []composeInclude `yaml:"include,omitempty"`
+		Services map[string]any   `yaml:"services,omitempty"`
+		Networks map[string]any   `yaml:"networks,omitempty"`
 	}
 
 	// The network carries the labels of its containers: a cleanup finds it once they
@@ -158,7 +173,7 @@ func generateComposeTemplate(
 		},
 	}}
 
-	includes, err := frozenComposeIncludes(composeFiles, genPath, cfg, appEnv)
+	includes, err := frozenComposeIncludes(composeFiles, arduinoApp.FullPath, genPath, cfg, appEnv)
 	if err != nil {
 		return err
 	}
@@ -175,6 +190,33 @@ func generateComposeTemplate(
 			Source: "/dev",
 			Target: "/dev",
 		},
+	}
+	for _, mount := range brickMounts {
+		volumes = append(volumes, mount)
+	}
+
+	labels := map[string]string{
+		DockerAppLabel:         "true",
+		DockerAppMainLabel:     "true",
+		DockerAppPathLabel:     appHomeRef,
+		DockerAppLauncherLabel: "true",
+	}
+
+	environment := templateEnvironment(appEnv)
+	command := []string{"launch"}
+	if launcher {
+		// Where the app launcher binds its control socket
+		volumes = append(volumes, volume{
+			Type:   "bind",
+			Source: appRuntimeDirRef,
+			Target: launcherSocketDir,
+		})
+	} else {
+		// run.sh runs the app as the first process of the container, and the template
+		// references nothing of the launcher: any daemon can render it.
+		command = nil
+		delete(labels, DockerAppLauncherLabel)
+		delete(environment, appRuntimeDirVar)
 	}
 
 	// Mounted only where the board has them.
@@ -218,6 +260,7 @@ func generateComposeTemplate(
 		runtimeGroupNames,              // access to the required runtime sockets
 		[]string{"fastrpc", "dmaheap"}, // support for NPU
 		[]string{"gpiod"},              // support GPIO access
+		[]string{"arduino"},
 	)
 
 	// A service with a healthcheck is waited for, the others only have to be started.
@@ -245,19 +288,17 @@ func generateComposeTemplate(
 	mainAppCompose.Services = map[string]any{"main": service{
 		Image:             pythonImage,
 		Volumes:           volumes,
-		Ports:             slices.Collect(maps.Keys(ports)),
+		Ports:             slices.Sorted(maps.Keys(ports)),
 		Entrypoint:        "/run.sh",
+		Command:           command,
 		DependsOn:         dependsOn,
-		User:              appUserExpr,
+		User:              mainUserExpr,
 		GroupAdd:          groupExprs(groupNames),
 		DeviceCgroupRules: cgroupRules,
+		SecurityOpt:       apparmorSecurityOpt(),
 		ExtraHosts:        []string{"msgpack-rpc-router:host-gateway"},
-		Labels: map[string]string{
-			DockerAppLabel:     "true",
-			DockerAppMainLabel: "true",
-			DockerAppPathLabel: appHomeRef,
-		},
-		Environment: templateEnvironment(appEnv),
+		Labels:            labels,
+		Environment:       environment,
 		Logging: &logging{
 			Driver: "json-file",
 			Options: map[string]string{
@@ -292,7 +333,7 @@ func generateComposeTemplate(
 // included by, substituted, and is the include: list of that template. What a copy states
 // no longer depends on the asset dir it came from, nor on the environment of whoever
 // starts the app: only the host facts are left for the render step to answer.
-func frozenComposeIncludes(composeFiles paths.PathList, genPath *paths.Path, cfg config.Configuration, appEnv types.Mapping) ([]string, error) {
+func frozenComposeIncludes(composeFiles paths.PathList, appDir *paths.Path, genPath *paths.Path, cfg config.Configuration, appEnv types.Mapping) ([]composeInclude, error) {
 	composesDir := genPath.Join("compose")
 	// A leftover copy from a previous resolve would be included again if a brick that
 	// was removed is added back with a compose of its own.
@@ -302,13 +343,30 @@ func frozenComposeIncludes(composeFiles paths.PathList, genPath *paths.Path, cfg
 
 	lookup := frozenLookup(cfg, appEnv)
 
-	includes := make([]string, 0, len(composeFiles))
+	includes := make([]composeInclude, 0, len(composeFiles))
 	for _, composeFile := range composeFiles {
-		// Keep the layout of the asset dir: it makes the copied names unique. A local
-		// brick is outside it, where RelFrom answers a ../ chain and not an error.
+		// The copy keeps the layout of the asset dir, of the installed bricks, or of the app for a
+		// local brick. For a local brick, RelFrom answers a ../ chain and not an error.
+		var projectDir string
 		relPath, err := composeFile.RelFrom(cfg.AssetDir())
-		if inside, _ := composeFile.IsInsideDir(cfg.AssetDir()); err != nil || !inside {
-			relPath = paths.New(composeFile.Parent().Base(), composeFile.Base())
+		if inside, _ := composeFile.IsInsideDir(cfg.BricksDir()); inside {
+			brickDir, err := composeFile.Parent().RelFrom(cfg.BricksDir())
+			if err != nil {
+				return nil, fmt.Errorf("failed to resolve the folder of %s: %w", composeFile, err)
+			}
+			relPath = paths.New("third-party-bricks").JoinPath(brickDir).Join(composeFile.Base())
+			// The relative paths of a third-party brick stay in its folder, wherever it is installed.
+			if projectDir, err = thirdPartyBrickRef(composeFile.Parent(), cfg.BricksDir()); err != nil {
+				return nil, err
+			}
+		} else if inside, _ := composeFile.IsInsideDir(cfg.AssetDir()); err != nil || !inside {
+			brickDir, err := composeFile.Parent().RelFrom(appDir)
+			if err != nil {
+				return nil, fmt.Errorf("failed to resolve the folder of %s: %w", composeFile, err)
+			}
+			relPath = brickDir.Join(composeFile.Base())
+			// The relative paths of a local brick stay in its folder, wherever the app is.
+			projectDir = path.Join(appHomeRef, brickDir.String())
 		}
 
 		frozen, err := frozenCompose(composeFile, lookup)
@@ -330,9 +388,16 @@ func frozenComposeIncludes(composeFiles paths.PathList, genPath *paths.Path, cfg
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve the include path of %s: %w", dst, err)
 		}
-		includes = append(includes, include.String())
+		includes = append(includes, composeInclude{Path: include.String(), ProjectDirectory: projectDir})
 	}
 	return includes, nil
+}
+
+// composeInclude is the long form of an include: the relative paths of the file are
+// resolved from ProjectDirectory, or from the folder of the file when it is empty.
+type composeInclude struct {
+	Path             string `yaml:"path"`
+	ProjectDirectory string `yaml:"project_directory,omitempty"`
 }
 
 // appRelative is the path the editor of the app shows, absolute for a file outside it.
@@ -379,10 +444,12 @@ func frozenLookup(cfg config.Configuration, appEnv types.Mapping) func(string) (
 	}
 }
 
-// frozenYAML substitutes the ${VAR} expressions of a yaml document: lookup says which
-// ones are baked in now and which stay a reference. A host fact stays as it is written,
-// default included, for the render step to answer.
+// frozenYAML substitutes the ${VAR} expressions that lookup answers; a host fact stays a reference.
+// The output is compose text: every $ escape of the input is kept.
 func frozenYAML(content []byte, lookup func(string) (string, bool)) ([]byte, error) {
+	// Interpolate turns $$ into $: doubled, a literal $$ is still $$ for the render step.
+	content = bytes.ReplaceAll(content, []byte("$$"), []byte("$$$$"))
+	// Escaped, a host fact comes out of Interpolate as written, default included.
 	for name := range hostVariables {
 		for _, end := range []string{"}", ":"} {
 			content = bytes.ReplaceAll(content, []byte("${"+name+end), []byte("$${"+name+end))
@@ -477,6 +544,37 @@ func templateEnvironment(appEnv types.Mapping) types.Mapping {
 		env["VIDEO_DEVICE"] = fmt.Sprintf("${VIDEO_DEVICE:-%s}", brickValue)
 	}
 	return env
+}
+
+const thirdPartyBricksDir = "/opt/third-party-bricks"
+
+const thirdPartyBricksRef = "${THIRD_PARTY_BRICKS_PATH}"
+
+// thirdPartyBrickMount binds the Python package of an installed third-party brick into the app
+// container, in a folder of its own. The brick is imported by its name.
+func thirdPartyBrickMount(brick *bricksindex.Brick) (volume, error) {
+	namespace, name, err := bricksindex.ParseBrickID(brick.ID)
+	if err != nil {
+		return volume{}, fmt.Errorf("brick %s: %w", brick.ID, err)
+	}
+	hash := sha256.Sum256([]byte(namespace + "/" + name))
+	return volume{
+		Type:   "bind",
+		Source: brick.FullPath.String(),
+		Target: thirdPartyBricksDir + "/" + hex.EncodeToString(hash[:4]) + "/" + name,
+		// The brick must have been installed: a missing folder is an error, not an empty brick.
+		Bind: &bindOptions{CreateHostPath: false},
+	}, nil
+}
+
+// thirdPartyBrickRef is a path inside the folder the third-party bricks are installed in, as a
+// reference to the host variable that answers it.
+func thirdPartyBrickRef(p, bricksDir *paths.Path) (string, error) {
+	rel, err := p.RelFrom(bricksDir)
+	if inside, _ := p.IsInsideDir(bricksDir); err != nil || !inside {
+		return "", fmt.Errorf("%s is not in the folder of the installed bricks %s", p, bricksDir)
+	}
+	return thirdPartyBricksRef + "/" + filepath.ToSlash(rel.String()), nil
 }
 
 // mountExpr binds a path where it is, `<host>:<container>` at another path in the
