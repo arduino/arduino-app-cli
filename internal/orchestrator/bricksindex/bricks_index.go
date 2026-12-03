@@ -34,9 +34,11 @@ type BricksIndex struct {
 	platform     platform.Platform
 }
 
+// WithAppBricks returns a copy of the index that includes the bricks of an app.
 func (b *BricksIndex) WithAppBricks(bricks []Brick) *BricksIndex {
-	b.AppBricks = bricks
-	return b
+	c := *b
+	c.AppBricks = bricks
+	return &c
 }
 
 // WithInstalledBricks includes the bricks installed in dir from the bricks index. They are read
@@ -397,7 +399,12 @@ func WriteBricksList(dir *paths.Path, bricks []Brick) error {
 }
 
 func Load(platform platform.Platform, path *paths.Path) (*BricksIndex, error) {
-	content, err := path.Join(bricksListFileName).Open()
+	file := path.Join(bricksListFileName)
+	if file.NotExist() {
+		slog.Info("bricks list not found, using an empty index", slog.String("path", file.String()))
+		return &BricksIndex{platform: platform}, nil
+	}
+	content, err := file.Open()
 	if err != nil {
 		return nil, err
 	}
