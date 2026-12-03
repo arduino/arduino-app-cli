@@ -55,7 +55,7 @@ func NewDaemonCmd(cfg config.Configuration, version string) *cobra.Command {
 				}
 			}
 
-			// Download the bricks index in the background i not already downloaded.
+			// Download the bricks index in the background if not already downloaded.
 			go func() {
 				if cfg.BricksIndexURL == nil {
 					return

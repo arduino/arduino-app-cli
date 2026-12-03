@@ -67,7 +67,7 @@ func TestBricksList(t *testing.T) {
 		require.True(t, found)
 		require.Equal(t, bIdx.Name, *brick.Name)
 		require.Equal(t, bIdx.Description, *brick.Description)
-		require.Equal(t, "Arduino", *brick.Author)
+		require.Equal(t, bIdx.Author, deref(brick.Author))
 		require.True(t, *brick.BuiltIn)
 		require.Equal(t, bIdx.RequireModel, *brick.RequireModel)
 	}
@@ -122,7 +122,7 @@ func TestBricksDetails(t *testing.T) {
 		response, err := httpClient.GetBrickDetailsWithResponse(t.Context(), validBrickID, func(ctx context.Context, req *http.Request) error { return nil })
 		require.NoError(t, err)
 		require.Equal(t, http.StatusOK, response.StatusCode(), "status code should be 200 ok")
-		require.Equal(t, "Arduino", *response.JSON200.Author)
+		require.Equal(t, builtInAuthor(t, validBrickID), deref(response.JSON200.Author))
 		require.True(t, *response.JSON200.BuiltIn)
 		require.Equal(t, "arduino:image_classification", *response.JSON200.Id)
 		require.Equal(t, "Image Classification", *response.JSON200.Name)
@@ -138,4 +138,22 @@ func TestBricksDetails(t *testing.T) {
 		require.Nil(t, response.JSON200.Variables)
 		require.Equal(t, []client.BrickConfigVariable{}, *(response.JSON200.ConfigVariables))
 	})
+}
+
+// builtInAuthor returns the author of a built-in brick in the bricks index of the test assets.
+func builtInAuthor(t *testing.T, id string) string {
+	brickIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata", "assets", config.RunnerVersion))
+	require.NoError(t, err)
+	brick, found := brickIndex.FindBrickByID(id)
+	require.True(t, found)
+	return brick.Author
+}
+
+// deref returns the value p points to, or the zero value if p is nil.
+func deref[T any](p *T) T {
+	if p == nil {
+		var zero T
+		return zero
+	}
+	return *p
 }
