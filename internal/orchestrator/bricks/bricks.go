@@ -528,7 +528,7 @@ func (s *Service) BrickCreate(
 	}
 	if brick == nil {
 		if len(req.Variables) > 0 || (req.Model != nil && *req.Model != "") {
-			return fmt.Errorf("%w: %s cannot be configured before it is installed", ErrBrickNotInstalled, brickInstance.Reference())
+			return fmt.Errorf("%w: %s %s cannot be configured before it is installed", ErrBrickNotInstalled, brickInstance.ID, brickInstance.Version)
 		}
 		brickInstance.Variables = nil
 		return saveBrickInstance(appCurrent, brickIndex, brickInstance)

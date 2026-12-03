@@ -6,18 +6,15 @@
 package app
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
-	"regexp"
 	"slices"
 
 	emoji "github.com/Andrew-M-C/go.emoji"
 	"github.com/arduino/go-paths-helper"
 	"github.com/goccy/go-yaml"
-	semver "go.bug.st/relaxed-semver"
 )
 
 type Brick struct {
@@ -38,31 +35,6 @@ type AppDescriptor struct {
 	RequiredDevices []string `yaml:"required_devices,omitempty"`
 }
 
-var pinnedBrickRegexp = regexp.MustCompile(`^(.+) \((.*)\)$`)
-
-// parseBrickReference splits a brick reference of the app.yaml, in the form "ID" or
-// "ID (VERSION)", into the id and the version, which is empty when not pinned.
-func parseBrickReference(ref string) (id, version string, err error) {
-	match := pinnedBrickRegexp.FindStringSubmatch(ref)
-	if match == nil {
-		return ref, "", nil
-	}
-	id, version = match[1], match[2]
-	if _, err := semver.Parse(version); version == "" || err != nil {
-		return "", "", fmt.Errorf("invalid version %q for brick %q", version, id)
-	}
-	return id, version, nil
-}
-
-// Reference is how the brick is written in the app.yaml: the id, followed by the version
-// in parentheses when it is pinned.
-func (md Brick) Reference() string {
-	if md.Version == "" {
-		return md.ID
-	}
-	return md.ID + " (" + md.Version + ")"
-}
-
 func (md Brick) MarshalYAML() ([]byte, error) {
 	if md.Model == "" && md.Version == "" && len(md.Variables) == 0 && len(md.Devices) == 0 {
 		return []byte(md.ID), nil
@@ -76,12 +48,7 @@ func (md *Brick) UnmarshalYAML(data []byte) error {
 	// check if string
 	var s string
 	if err := yaml.Unmarshal(data, &s); err == nil {
-		id, ver, err := parseBrickReference(s)
-		if err != nil {
-			return err
-		}
-		md.ID = id
-		md.Version = ver
+		md.ID = s
 		return nil
 	}
 
@@ -100,19 +67,11 @@ func (md *Brick) UnmarshalYAML(data []byte) error {
 		return fmt.Errorf("invalid brick item: multiple brick ids: %v. Expect single key", keys)
 	}
 
-	id, verFromID, err := parseBrickReference(keys[0])
-	if err != nil {
-		return fmt.Errorf("parsing id: %w", err)
-	}
-	v := m[keys[0]]
+	id := keys[0]
+	alias := m[keys[0]]
 
-	*md = Brick{
-		ID:        id,
-		Version:   cmp.Or(v.Version, verFromID),
-		Model:     v.Model,
-		Variables: v.Variables,
-		Devices:   v.Devices,
-	}
+	*md = Brick(alias)
+	md.ID = id
 	return nil
 }
 

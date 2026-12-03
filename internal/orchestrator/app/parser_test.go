@@ -173,25 +173,6 @@ func TestAppParser_BrickVersion(t *testing.T) {
 		}, bricks)
 	})
 
-	t.Run("backward compatibility", func(t *testing.T) {
-		bricks, err := parse(t, `
-  - acme:camera (1.2.0)
-  - acme:noop
-  - acme:hello:
-      model: my-model
-      version: 1.0.0
-  - acme:hello2 (1.0.0):
-      model: my-model
-`)
-		require.NoError(t, err)
-		require.Equal(t, []Brick{
-			{ID: "acme:camera", Version: "1.2.0"},
-			{ID: "acme:noop"},
-			{ID: "acme:hello", Version: "1.0.0", Model: "my-model"},
-			{ID: "acme:hello2", Version: "1.0.0", Model: "my-model"},
-		}, bricks)
-	})
-
 	for _, ref := range []string{"acme:camera ()", "acme:camera (latest)", "acme:camera (1.2.0.1)"} {
 		t.Run("invalid "+ref, func(t *testing.T) {
 			_, err := parse(t, "  - "+ref+"\n")
@@ -238,6 +219,9 @@ func TestAppDescriptor_MarshalYAML(t *testing.T) {
 							"device1",
 						},
 					},
+					{
+						ID: "id2",
+					},
 				},
 				Icon: "🖥️",
 				RequiredDevices: []string{
@@ -256,6 +240,7 @@ bricks:
       var1: val1
     devices:
     - device1
+- id2
 icon: 🖥️
 required_devices:
 - requiredDevice1
@@ -346,43 +331,6 @@ required_devices:
 				Icon: "🖥️",
 				RequiredDevices: []string{
 					"requiredDevice1",
-				},
-			},
-			wantErr: false,
-		},
-		{
-			name: "deprecated brick versions",
-			fileBody: `name: Name
-description: ""
-ports: []
-bricks:
-- id1:
-    version: 1.0.2
-- arduino:id2 (1.2.3)
-- arduino:no-version
-- arduino:old-version-and-model (1.2.3):
-    model: model1
-`,
-			want: AppDescriptor{
-				Name:  "Name",
-				Ports: []int{},
-				Bricks: []Brick{
-					{
-						ID:      "id1",
-						Version: "1.0.2",
-					},
-					{
-						ID:      "arduino:id2",
-						Version: "1.2.3",
-					},
-					{
-						ID: "arduino:no-version",
-					},
-					{
-						ID:      "arduino:old-version-and-model",
-						Version: "1.2.3",
-						Model:   "model1",
-					},
 				},
 			},
 			wantErr: false,
