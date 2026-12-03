@@ -354,6 +354,11 @@ type CustomResponseDef struct {
 type ErrorResponse struct {
 	StatusCode int    `json:"code"`
 	Reference  string `json:"message"`
+
+	// DataStructure, if not nil, is the body of an error that does not have the shape of the
+	// shared responses: it is documented in place of Reference, with Description.
+	DataStructure any    `json:"-"`
+	Description   string `json:"-"`
 }
 
 func (g *Generator) InitOperations() {
@@ -1136,14 +1141,18 @@ A built-in brick returns 400. A brick, or a version, that is not installed retur
 
 A version used by a running app is not uninstalled, and the request returns 409. Without a version, one version in use blocks the whole uninstall: nothing is removed. Stop the app first, or uninstall the other versions one at a time.
 
-A failure after some versions were removed returns 500, and its details list the versions that were removed.`,
+A failure returns 500, and the versions field lists the versions removed before the failure: they are no longer on the board.`,
 			Summary: "Uninstall a third-party brick",
 			Tags:    []Tag{BrickTag},
 			PossibleErrors: []ErrorResponse{
 				{StatusCode: http.StatusBadRequest, Reference: "#/components/responses/BadRequest"},
 				{StatusCode: http.StatusNotFound, Reference: "#/components/responses/NotFound"},
 				{StatusCode: http.StatusConflict, Reference: "#/components/responses/Conflict"},
-				{StatusCode: http.StatusInternalServerError, Reference: "#/components/responses/InternalServerError"},
+				{
+					StatusCode:    http.StatusInternalServerError,
+					DataStructure: handlers.BrickUninstallErrorResponse{},
+					Description:   "The uninstall failed, possibly after some versions were removed",
+				},
 			},
 		},
 		{
@@ -1843,6 +1852,13 @@ func (g *Generator) AddOperation(config OperationConfig) error {
 		}
 	})
 	for _, e := range config.PossibleErrors {
+		if e.DataStructure != nil {
+			opCtx.AddRespStructure(e.DataStructure, func(cu *openapi.ContentUnit) {
+				cu.HTTPStatus = e.StatusCode
+				cu.Description = e.Description
+			})
+			continue
+		}
 		opCtx.AddRespStructure(e, func(cu *openapi.ContentUnit) {
 			cu.Customize = func(cor openapi.ContentOrReference) {
 				cor.SetReference(e.Reference)

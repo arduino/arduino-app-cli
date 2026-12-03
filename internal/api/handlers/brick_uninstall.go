@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/docker/cli/cli/command"
 	semver "go.bug.st/relaxed-semver"
@@ -29,6 +28,13 @@ type BrickUninstallResponse struct {
 	ID       string   `json:"id" description:"The id of the uninstalled brick." example:"acme:camera" required:"true"`
 	Versions []string `json:"versions" description:"The uninstalled versions." example:"[\"1.0.0\",\"1.1.0\"]" required:"true"`
 	Warnings []string `json:"warnings" description:"The container images of the brick that could not be removed, and why. The brick is uninstalled anyway." required:"true"`
+}
+
+// BrickUninstallErrorResponse is the response of a brick uninstall that failed. The versions
+// removed before the failure are gone, and the client has to know.
+type BrickUninstallErrorResponse struct {
+	Details  string   `json:"details"`
+	Versions []string `json:"versions" description:"The versions uninstalled before the failure." example:"[\"1.0.0\"]" required:"true"`
 }
 
 // HandleUninstallBrick uninstalls a third-party brick: the version of the version query parameter
@@ -68,13 +74,15 @@ func HandleUninstallBrick(
 			return
 		}
 		if err != nil {
-			slog.Error("unable to uninstall brick", "brick", id, "error", err)
-			details := err.Error()
-			// The versions removed before the failure are gone, and the client has to know.
-			if len(res.Versions) > 0 {
-				details = fmt.Sprintf("%s (uninstalled: %s)", details, strings.Join(res.Versions, ", "))
+			slog.Error("unable to uninstall brick", "brick", id, "uninstalled", res.Versions, "error", err)
+			versions := res.Versions
+			if versions == nil {
+				versions = []string{}
 			}
-			render.EncodeResponse(w, http.StatusInternalServerError, models.ErrorResponse{Details: details})
+			render.EncodeResponse(w, http.StatusInternalServerError, BrickUninstallErrorResponse{
+				Details:  err.Error(),
+				Versions: versions,
+			})
 			return
 		}
 		if len(res.Versions) == 0 {
