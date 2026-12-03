@@ -155,6 +155,26 @@ func TestAppLayout(t *testing.T) {
 	}
 }
 
+func TestInstallEIModelsMakesTheModelExecutable(t *testing.T) {
+	shippedDir := paths.New(t.TempDir()).Join(releaseCustomEIDir)
+	shippedModelDir := shippedDir.Join("ei-model-1-2")
+	require.NoError(t, shippedModelDir.MkdirAll())
+	// As the extraction leaves them: the archive ships every file outside prebuild as not executable.
+	require.NoError(t, shippedModelDir.Join("model.eim").WriteFile([]byte("the impulse")))
+	require.NoError(t, shippedModelDir.Join("model.yaml").WriteFile([]byte("id: ei-model-1-2\n")))
+	eiModelsDir := paths.New(t.TempDir())
+
+	require.NoError(t, installEIModels(shippedDir, eiModelsDir))
+
+	modelFileInfo, err := eiModelsDir.Join("ei-model-1-2", "model.eim").Stat()
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0700), modelFileInfo.Mode().Perm())
+	descriptorInfo, err := eiModelsDir.Join("ei-model-1-2", "model.yaml").Stat()
+	require.NoError(t, err)
+	assert.Zero(t, descriptorInfo.Mode().Perm()&0111, "only the .eim is made executable")
+	assert.NoDirExists(t, shippedDir.String())
+}
+
 func TestStageReleaseIndexes(t *testing.T) {
 	t.Setenv("DOCKER_REGISTRY_BASE", "build.example/")
 	cfg := setTestOrchestratorConfig(t)
@@ -198,6 +218,7 @@ handlers:
       image: ${DOCKER_REGISTRY_BASE}models-downloader:ei
       volumes:
         - ${MODELS_PATH}/${models_repository}:/models
+        - /cache/a$$b:/cache
       actions:
         - download:
             command: ["/app/edge_impulse/download.sh"]
@@ -257,6 +278,8 @@ handlers:
 	require.True(t, found)
 	// The image is the one the build resolved, not a reference the board answers.
 	assert.Equal(t, "build.example/models-downloader:ei", handler.Image)
+	// The board substitutes the volumes once more: a literal $$ must still be there.
+	assert.Contains(t, modelsindex.ResolveVarsSlice(handler.Volumes, nil), "/cache/a$b:/cache")
 	_, found = frozen.Handlers.GetHandlerByID("ai-hub-handler")
 	assert.True(t, found, "handlers of built-in models should be included in the frozen index")
 }
