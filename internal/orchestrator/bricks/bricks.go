@@ -141,7 +141,7 @@ func mergeVersions(installed []BrickVersion, released []*bricksindex.RemoteRelea
 		if i := slices.IndexFunc(versionsCatalog, isVersionInstalled); i != -1 {
 			versionsCatalog[i].Installed = true
 		} else {
-			versionsCatalog = append(versionsCatalog, BrickVersion{Version: v.Version, Installed: true})
+			versionsCatalog = append(versionsCatalog, BrickVersion{Version: v.Version, Installed: true, Orphan: true})
 		}
 	}
 	slices.SortFunc(versionsCatalog, func(a, b BrickVersion) int {

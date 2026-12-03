@@ -36,7 +36,7 @@ func TestMergeVersions(t *testing.T) {
 		require.Equal(t, []BrickVersion{
 			{Version: "1.2.0", Size: 120},
 			{Version: "1.0.0", Installed: true, Size: 100},
-			{Version: "0.9.0", Installed: true},
+			{Version: "0.9.0", Installed: true, Orphan: true},
 		}, mergeVersions(installed("1.0.0", "0.9.0"), releases))
 	})
 
@@ -49,21 +49,21 @@ func TestMergeVersions(t *testing.T) {
 
 	t.Run("an installed version newer than the releases comes first", func(t *testing.T) {
 		require.Equal(t, []BrickVersion{
-			{Version: "2.0.0", Installed: true},
+			{Version: "2.0.0", Installed: true, Orphan: true},
 			{Version: "1.2.0", Size: 120},
 			{Version: "1.0.0", Installed: true, Size: 100},
 		}, mergeVersions(installed("2.0.0", "1.0.0"), releases))
 	})
 
-	t.Run("a brick not in the index has only its installed versions", func(t *testing.T) {
+	t.Run("a brick not in the index has only its installed versions, all orphan", func(t *testing.T) {
 		require.Equal(t, []BrickVersion{
-			{Version: "1.0.0", Installed: true},
+			{Version: "1.0.0", Installed: true, Orphan: true},
 		}, mergeVersions(installed("1.0.0"), nil))
 	})
 
 	t.Run("invalid versions are skipped", func(t *testing.T) {
 		require.Equal(t, []BrickVersion{
-			{Version: "1.0.0", Installed: true},
+			{Version: "1.0.0", Installed: true, Orphan: true},
 		}, mergeVersions(installed("1.0.0", "not-a-version"), nil))
 	})
 }

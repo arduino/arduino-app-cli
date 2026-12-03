@@ -149,6 +149,8 @@ type BrickVersion struct {
 	Installed bool   `json:"installed"`
 	// Size is the size in bytes of the release archive in the index, 0 if the version is not in it.
 	Size int64 `json:"size,omitempty"`
+	// Orphan reports whether the version is installed but no longer released in the index.
+	Orphan bool `json:"orphan"`
 }
 
 // InstalledFromIndex reports whether the brick was installed from the remote bricks index.

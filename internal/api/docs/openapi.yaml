@@ -2512,6 +2512,8 @@ components:
       properties:
         installed:
           type: boolean
+        orphan:
+          type: boolean
         size:
           type: integer
         version:
