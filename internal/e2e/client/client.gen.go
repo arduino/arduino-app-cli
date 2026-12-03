@@ -364,6 +364,15 @@ type BrickListResult struct {
 	Bricks *[]BrickListItem `json:"bricks,omitempty"`
 }
 
+// BrickUninstallErrorResponse defines model for BrickUninstallErrorResponse.
+type BrickUninstallErrorResponse struct {
+	Code    *string `json:"code,omitempty"`
+	Details *string `json:"details,omitempty"`
+
+	// Versions The versions uninstalled before the failure.
+	Versions *[]string `json:"versions"`
+}
+
 // BrickUninstallResponse defines model for BrickUninstallResponse.
 type BrickUninstallResponse struct {
 	// Id The id of the uninstalled brick.
@@ -5530,7 +5539,7 @@ type UninstallBrickResp struct {
 	JSON400      *BadRequest
 	JSON404      *NotFound
 	JSON409      *Conflict
-	JSON500      *InternalServerError
+	JSON500      *BrickUninstallErrorResponse
 }
 
 // Status returns HTTPResponse.Status
@@ -8033,7 +8042,7 @@ func ParseUninstallBrickResp(rsp *http.Response) (*UninstallBrickResp, error) {
 		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest InternalServerError
+		var dest BrickUninstallErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
