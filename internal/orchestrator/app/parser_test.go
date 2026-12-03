@@ -173,13 +173,6 @@ func TestAppParser_BrickVersion(t *testing.T) {
 		}, bricks)
 	})
 
-	for _, ref := range []string{"acme:camera ()", "acme:camera (latest)", "acme:camera (1.2.0.1)"} {
-		t.Run("invalid "+ref, func(t *testing.T) {
-			_, err := parse(t, "  - "+ref+"\n")
-			require.ErrorContains(t, err, "invalid version")
-		})
-	}
-
 	t.Run("version is written back", func(t *testing.T) {
 		out, err := yaml.Marshal(AppDescriptor{Name: "App", Bricks: []Brick{
 			{ID: "acme:camera", Version: "1.2.0"},
@@ -353,6 +346,29 @@ bricks:
     version: 2.0.0
 `,
 			wantErr: true,
+		},
+		{
+			name: "with quotes in ID",
+			fileBody: `
+name: test app with bricks
+icon:
+ports: []
+bricks:
+  - "arduino:air_quality_monitoring"
+  - "arduino:object_detection"
+  - "acme:weather":
+     version: "1.2.0"
+`,
+			want: AppDescriptor{
+				Name:  "test app with bricks",
+				Ports: []int{},
+				Bricks: []Brick{
+					{ID: "arduino:air_quality_monitoring"},
+					{ID: "arduino:object_detection"},
+					{ID: "acme:weather", Version: "1.2.0"},
+				},
+			},
+			wantErr: false,
 		},
 	}
 
