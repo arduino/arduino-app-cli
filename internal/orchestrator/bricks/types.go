@@ -5,7 +5,11 @@
 
 package bricks
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
+)
 
 type BrickListResult struct {
 	Bricks []BrickListItem `json:"bricks"`
@@ -14,7 +18,7 @@ type BrickListResult struct {
 type BrickListItem struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
-	Author       string `json:"author"`
+	Author       string `json:"author,omitempty"`
 	Description  string `json:"description"`
 	Category     string `json:"category"`
 	RequireModel bool   `json:"require_model"`
@@ -34,10 +38,7 @@ func (b BrickListItem) IsInstalled() bool {
 
 // BrickVersion is a version of a brick of the remote index that supports the board: installed,
 // in the index, or both. The versions of a brick are sorted from the newest, so the first is the latest.
-type BrickVersion struct {
-	Version   string `json:"version"`
-	Installed bool   `json:"installed"`
-}
+type BrickVersion = bricksindex.BrickVersion
 
 type AppBrickInstancesResult struct {
 	BrickInstances []AppBrickInstanceListItem `json:"bricks"`
@@ -46,7 +47,8 @@ type AppBrickInstancesResult struct {
 type AppBrickInstanceListItem struct {
 	ID               string                `json:"id"`
 	Name             string                `json:"name"`
-	Author           string                `json:"author"`
+	Author           string                `json:"author,omitempty"`
+	Namespace        string                `json:"namespace,omitempty"`
 	Description      string                `json:"description"`
 	Category         string                `json:"category"`
 	Status           string                `json:"status"`
@@ -63,7 +65,8 @@ type AppBrickInstanceListItem struct {
 type AppBrickInstanceDetails struct {
 	ID               string                `json:"id"`
 	Name             string                `json:"name"`
-	Author           string                `json:"author"`
+	Author           string                `json:"author,omitempty"`
+	Namespace        string                `json:"namespace,omitempty"`
 	Description      string                `json:"description"`
 	Category         string                `json:"category"`
 	Status           string                `json:"status"`
@@ -115,7 +118,7 @@ type LocalBrickRenameResult struct {
 type BrickDetailsResult struct {
 	ID                        string                   `json:"id"`
 	Name                      string                   `json:"name"`
-	Author                    string                   `json:"author"`
+	Author                    string                   `json:"author,omitempty"`
 	Description               string                   `json:"description"`
 	Category                  string                   `json:"category"`
 	RequireModel              bool                     `json:"require_model"`

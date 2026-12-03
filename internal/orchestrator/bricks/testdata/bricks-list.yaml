@@ -1,6 +1,7 @@
 bricks:
 - id: arduino:arduino_cloud
   name: Arduino Cloud
+  author: Arduino
   description: Connects to Arduino Cloud
   mount_devices_into_container: false
   ports: []
@@ -12,6 +13,7 @@ bricks:
     description: Arduino Cloud Secret
 - id: arduino:dbstorage_sqlstore
   name: Database - SQL
+  author: Arduino
   description: Simplified database storage layer for Arduino sensor data using SQLite
     local database.
   mount_devices_into_container: false
@@ -19,10 +21,12 @@ bricks:
   category: storage
 - id: arduino:brick-with-require-model
   name: A brick with required model
+  author: Arduino
   description: "Brick with required model"
   model_name: mobilenet-image-classification
 - id: arduino:brick-with-custom-model
   name: A brick with a custom model
+  author: Arduino
   description: "Brick with custom model"
   variables:
   - name: EI_OBJ_DETECTION_MODEL

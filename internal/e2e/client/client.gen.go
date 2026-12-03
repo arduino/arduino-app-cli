@@ -179,6 +179,7 @@ type AppBrickInstanceDetails struct {
 	Id               *string                `json:"id,omitempty"`
 	Model            *string                `json:"model,omitempty"`
 	Name             *string                `json:"name,omitempty"`
+	Namespace        *string                `json:"namespace,omitempty"`
 	Readme           *string                `json:"readme,omitempty"`
 	RequireModel     *bool                  `json:"require_model,omitempty"`
 	Status           *string                `json:"status,omitempty"`
@@ -201,6 +202,7 @@ type AppBrickInstanceListItem struct {
 	Id               *string                `json:"id,omitempty"`
 	Model            *string                `json:"model,omitempty"`
 	Name             *string                `json:"name,omitempty"`
+	Namespace        *string                `json:"namespace,omitempty"`
 	RequireModel     *bool                  `json:"require_model,omitempty"`
 	Status           *string                `json:"status,omitempty"`
 
@@ -396,6 +398,8 @@ type BrickVariable struct {
 // BrickVersion defines model for BrickVersion.
 type BrickVersion struct {
 	Installed *bool   `json:"installed,omitempty"`
+	Orphan    *bool   `json:"orphan,omitempty"`
+	Size      *int    `json:"size,omitempty"`
 	Version   *string `json:"version,omitempty"`
 }
 

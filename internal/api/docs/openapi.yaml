@@ -2127,6 +2127,8 @@ components:
           type: string
         name:
           type: string
+        namespace:
+          type: string
         readme:
           type: string
         require_model:
@@ -2167,6 +2169,8 @@ components:
         model:
           type: string
         name:
+          type: string
+        namespace:
           type: string
         require_model:
           type: boolean
@@ -2512,6 +2516,10 @@ components:
       properties:
         installed:
           type: boolean
+        orphan:
+          type: boolean
+        size:
+          type: integer
         version:
           type: string
       type: object
