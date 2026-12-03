@@ -234,7 +234,7 @@ func BuildRelease(
 	cb(StreamMessage{data: "building the python environment", progress: &Progress{Name: "python environment", Progress: 20.0}})
 	var installedBricks []bricksindex.Brick
 	for _, brick := range appToBuild.Descriptor.Bricks {
-		if definition, found := bricksIndex.FindBrick(brick.ID, brick.Version); found && definition.Version != "" {
+		if definition, found := bricksIndex.FindBrick(brick.ID, brick.Version); found && definition.Version() != "" {
 			installedBricks = append(installedBricks, *definition)
 		}
 	}

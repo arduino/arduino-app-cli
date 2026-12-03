@@ -137,8 +137,8 @@ func (b *BricksIndex) FindBrick(id, version string) (*Brick, bool) {
 	}
 	// The definition a release froze answers whether the board installed the brick or not.
 	if idx := slices.IndexFunc(b.BuiltInBricks, func(brick Brick) bool {
-		listed, err := semver.Parse(brick.Version)
-		return brick.ID == id && brick.Version != "" && err == nil && listed.Equal(v)
+		listed, err := semver.Parse(brick.Version())
+		return brick.ID == id && brick.Version() != "" && err == nil && listed.Equal(v)
 	}); idx != -1 {
 		return &b.BuiltInBricks[idx], true
 	}

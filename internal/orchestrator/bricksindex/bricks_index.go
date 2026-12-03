@@ -76,7 +76,7 @@ func (b *BricksIndex) IsLocal(id string) bool {
 // IsBuiltIn reports whether the brick ships with the cli. A brick of the list with a version
 // is from the bricks index (see BuiltInBricks).
 func (b *BricksIndex) IsBuiltIn(id string) bool {
-	return slices.ContainsFunc(b.BuiltInBricks, func(brick Brick) bool { return brick.ID == id && brick.Version == "" })
+	return slices.ContainsFunc(b.BuiltInBricks, func(brick Brick) bool { return brick.ID == id && brick.Version() == "" })
 }
 
 // IsFromIndex reports whether the brick is from the bricks index, that is neither one of the
@@ -120,9 +120,14 @@ const (
 )
 
 // FindAppBrick returns the definition of a brick of an app, in the version the app pins it to,
-// and its status. The definition is nil if the status is not AppBrickInstalled.
+// and its status. The definition is nil if nothing is known of the brick: a brick from the bricks
+// index that is not installed has a definition only in a release, which froze it.
 func (b *BricksIndex) FindAppBrick(id, version string) (*Brick, AppBrickStatus) {
 	if brick, found := b.FindBrick(id, version); found {
+		// The definition a release froze is found whether the board installed the brick or not.
+		if b.IsFromIndex(id) && !b.IsInstalled(id, version) {
+			return brick, AppBrickNotInstalled
+		}
 		return brick, AppBrickInstalled
 	}
 	if _, err := b.CheckAppBrick(id, version); err == nil {
@@ -407,7 +412,7 @@ type bricksList struct {
 func WriteBricksList(dir *paths.Path, bricks []Brick) error {
 	list := bricksList{Bricks: make([]listedBrick, 0, len(bricks))}
 	for _, brick := range bricks {
-		list.Bricks = append(list.Bricks, listedBrick{Brick: brick, Version: brick.Version})
+		list.Bricks = append(list.Bricks, listedBrick{Brick: brick, Version: brick.Version()})
 	}
 	data, err := yaml.Marshal(list)
 	if err != nil {
@@ -456,7 +461,8 @@ func Load(platform platform.Platform, path *paths.Path) (*BricksIndex, error) {
 		}
 		if listed.Version != "" {
 			brick.Source = namespace
-			brick.Version = listed.Version
+			brick.Namespace = namespace
+			brick.Versions = []BrickVersion{{Version: listed.Version}}
 		}
 		index.BuiltInBricks = append(index.BuiltInBricks, brick)
 	}

@@ -71,7 +71,7 @@ func ensureBricks(
 	if !install {
 		return fmt.Errorf("%w: the brick %q is not installed", ErrNotPrepared, missing[0].Reference())
 	}
-	if err := installBricks(ctx, docker, cfg, servicesIndex, platform, missing, cb); err != nil {
+	if err := installBricks(ctx, docker, cfg, servicesIndex, platform, missing, true, cb); err != nil {
 		return fmt.Errorf("failed to install the bricks of the app: %w", err)
 	}
 	return nil

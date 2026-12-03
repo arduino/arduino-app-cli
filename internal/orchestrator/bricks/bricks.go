@@ -232,11 +232,11 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 	brickInstance := a.Descriptor.Bricks[brickIndex]
 
 	brick, status := bricksIndex.FindAppBrick(brickInstance.ID, brickInstance.Version)
-	switch status {
-	case bricksindex.AppBrickNotFound:
+	if status == bricksindex.AppBrickNotFound {
 		return AppBrickInstanceDetails{}, ErrBrickNotFound
-	case bricksindex.AppBrickNotInstalled:
-		// Nothing more is known of the brick until it is installed.
+	}
+	if brick == nil {
+		// Nothing more is known of the brick until it is installed, unless a release froze it.
 		return AppBrickInstanceDetails{
 			ID:               brickID,
 			Name:             brickID, // using the ID as name to avoid empty UI element

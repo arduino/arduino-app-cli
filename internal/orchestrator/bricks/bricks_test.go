@@ -1196,6 +1196,46 @@ func TestAppBrickInstancesList(t *testing.T) {
 	}
 }
 
+func TestAppBrickInstancesOfARelease(t *testing.T) {
+	appDir := paths.New(t.TempDir(), "release")
+	require.NoError(t, appDir.Join("python").MkdirAll())
+	require.NoError(t, appDir.Join("python", "main.py").WriteFile([]byte("")))
+	require.NoError(t, appDir.Join("app.yaml").WriteFile([]byte("name: Release\nbricks:\n- acme:hello (1.0.0):\n")))
+	require.NoError(t, appDir.Join(app.ReleaseManifestFileName).WriteFile([]byte("name: Release\n")))
+	require.NoError(t, appDir.Join(".cache").MkdirAll())
+	require.NoError(t, appDir.Join(".cache", "bricks-list.yaml").WriteFile([]byte(
+		"bricks:\n  - id: acme:hello\n    name: Hello\n    version: 1.0.0\n    variables:\n      - name: GREETING\n        default_value: hi\n")))
+	a, err := app.Load(appDir)
+	require.NoError(t, err)
+	require.True(t, a.IsRelease())
+
+	bricksDir := paths.New(t.TempDir())
+	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
+	require.NoError(t, err)
+	svc := NewService(&modelsindex.ModelsIndex{}, bricksIndex.WithInstalledBricks(bricksDir), nil)
+
+	// Before the prepare the brick is not installed, but the release knows it: it can be configured.
+	list := svc.AppBrickInstancesList(&a).BrickInstances
+	require.Len(t, list, 1)
+	require.Equal(t, "not_installed", list[0].Status)
+	require.Equal(t, "Hello", list[0].Name)
+	require.Equal(t, []BrickConfigVariable{{Name: "GREETING", Value: "hi"}}, list[0].ConfigVariables)
+	details, err := svc.AppBrickInstanceDetails(t.Context(), &a, "acme:hello")
+	require.NoError(t, err)
+	require.Equal(t, "not_installed", details.Status)
+	require.Equal(t, "Hello", details.Name)
+	require.Equal(t, []BrickConfigVariable{{Name: "GREETING", Value: "hi"}}, details.ConfigVariables)
+
+	// Once the prepare installs it, it is installed.
+	dir := bricksDir.Join("acme", "hello", "1.0.0", "src", "hello")
+	require.NoError(t, dir.MkdirAll())
+	require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte("id: acme:hello\nname: Hello\n")))
+	require.Equal(t, "installed", svc.AppBrickInstancesList(&a).BrickInstances[0].Status)
+	details, err = svc.AppBrickInstanceDetails(t.Context(), &a, "acme:hello")
+	require.NoError(t, err)
+	require.Equal(t, "installed", details.Status)
+}
+
 func TestAppBrickInstancesThirdParty(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
 	writeInstalled := func(version, variable string) {
