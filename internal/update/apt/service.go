@@ -50,7 +50,7 @@ func (s *Service) ListUpgradablePackages(ctx context.Context, matcher func(updat
 		slog.Warn("error running dpkg configure command, skipped", "error", err)
 	}
 
-	err := runUpdateCommand(ctx)
+	err := runAptUpdateCommand(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -91,21 +91,16 @@ func (s *Service) UpgradePackages(ctx context.Context, packages []update.Package
 	})
 	eventCB(update.NewDataEvent(update.StartEvent, "Upgrade is starting"))
 	eventCB(update.NewProgressEvent("apt upgrade", aptUpgradeProgress))
-	stream := runUpgradeCommand(ctx, names)
-	for line, err := range stream {
-		if err != nil {
-			return fmt.Errorf("error running upgrade command: %w", err)
-		}
-		eventCB(update.NewDataEvent(update.UpgradeLineEvent, line))
+	err := runAptUpgradeCommand(ctx, names, func(line string) { eventCB(update.NewDataEvent(update.UpgradeLineEvent, line)) })
+	if err != nil {
+		return err
 	}
 
 	eventCB(update.NewDataEvent(update.StartEvent, "apt cleaning cache is starting"))
 	eventCB(update.NewProgressEvent("apt cache cleanup", aptCacheCleanProgress))
-	for line, err := range runAptCleanCommand(ctx) {
-		if err != nil {
-			return fmt.Errorf("error running apt clean command: %w", err)
-		}
-		eventCB(update.NewDataEvent(update.UpgradeLineEvent, line))
+	err = runAptCleanCommand(ctx, func(line string) { eventCB(update.NewDataEvent(update.UpgradeLineEvent, line)) })
+	if err != nil {
+		return err
 	}
 	eventCB(update.NewProgressEvent("docker images download", imagesDownloadProgress))
 
@@ -182,28 +177,42 @@ func runDpkgConfigureCommand(ctx context.Context) error {
 	return nil
 }
 
-func runUpdateCommand(ctx context.Context) error {
+func runAptUpdateCommand(ctx context.Context) error {
 	cmd, err := sudo.AptUpdate.Process()
 	if err != nil {
 		return err
 	}
+
 	if out, err := cmd.RunAndCaptureCombinedOutput(ctx); err != nil {
-		if isAptLockHeldErr(out, err) {
-			return update.NewLockHeldError(fmt.Errorf("%w: %s", err, out))
+		if isAptLockHeldErr(string(out), err) {
+			return update.NewLockHeldError(fmt.Errorf("error running apt-get update command: %w: %s", err, out))
 		}
 		return fmt.Errorf("error running apt-get update command: %w: %s", err, out)
 	}
+
 	return nil
 }
 
-func isAptLockHeldErr(out []byte, err error) bool {
+func isAptLockHeldErr(out string, err error) bool {
 	exitErr, ok := errors.AsType[*exec.ExitError](err)
 	if !ok || exitErr.ExitCode() != 100 {
 		return false
 	}
-	// check "/lock"" as all files locked by apt are "*/lock*"
-	// just checking "lock" may result in a false positive for words like "block"
-	return strings.Contains(strings.ToLower(string(out)), "/lock")
+
+	var aptLockFiles = []string{
+		"/var/lib/dpkg/lock-frontend",
+		"/var/lib/dpkg/lock",
+		"/var/lib/apt/lists/lock",
+		"/var/cache/apt/archives/lock",
+	}
+
+	for _, f := range aptLockFiles {
+		if strings.Contains(out, f) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // checkAptLockHeld probes whether the dpkg lock is held by another process
@@ -228,7 +237,7 @@ func checkAptLockHeld(ctx context.Context) error {
 	return nil
 }
 
-func runUpgradeCommand(ctx context.Context, names []string) iter.Seq2[string, error] {
+func runAptUpgradeCommand(ctx context.Context, names []string, onLine func(string)) error {
 	aptOptions := []string{
 		"-o", "Acquire::Retries=3",
 		"-o", "Acquire::http::Timeout=30",
@@ -244,53 +253,53 @@ func runUpgradeCommand(ctx context.Context, names []string) iter.Seq2[string, er
 	args = append(args, aptOptions...)
 	args = append(args, names...)
 
-	return func(yield func(string, error) bool) {
-		cmd, err := sudo.AptUpgrade.Process(args...)
-		if err != nil {
-			_ = yield("", err)
-			return
-		}
-
-		stdout := orchestrator.NewCallbackWriter(func(line string) {
-			if !yield(line, nil) {
-				if err := cmd.Kill(); err != nil {
-					slog.Error("Failed to kill upgrade command", slog.String("error", err.Error()))
-				}
-			}
-		})
-		cmd.RedirectStderrTo(stdout)
-		cmd.RedirectStdoutTo(stdout)
-
-		if err := cmd.RunWithinContext(ctx); err != nil {
-			_ = yield("", err)
-			return
-		}
+	cmd, err := sudo.AptUpgrade.Process(args...)
+	if err != nil {
+		return err
 	}
+
+	tail := tail{}
+	w := orchestrator.NewCallbackWriter(func(line string) {
+		onLine(line)
+		tail.writeLine(line)
+	})
+
+	cmd.RedirectStderrTo(w)
+	cmd.RedirectStdoutTo(w)
+
+	if err := cmd.RunWithinContext(ctx); err != nil {
+		tailString := tail.String()
+		if isAptLockHeldErr(tailString, err) {
+			return update.NewLockHeldError(fmt.Errorf("%w: %s", err, tailString))
+		}
+		return fmt.Errorf("%w: %s", err, tailString)
+	}
+	return nil
 }
 
-func runAptCleanCommand(ctx context.Context) iter.Seq2[string, error] {
-	return func(yield func(string, error) bool) {
-		cmd, err := sudo.AptClean.Process()
-		if err != nil {
-			_ = yield("", err)
-			return
-		}
-
-		stdout := orchestrator.NewCallbackWriter(func(line string) {
-			if !yield(line, nil) {
-				if err := cmd.Kill(); err != nil {
-					slog.Error("Failed to kill apt clean command", slog.String("error", err.Error()))
-				}
-			}
-		})
-		cmd.RedirectStderrTo(stdout)
-		cmd.RedirectStdoutTo(stdout)
-
-		if err := cmd.RunWithinContext(ctx); err != nil {
-			_ = yield("", err)
-			return
-		}
+func runAptCleanCommand(ctx context.Context, onLine func(line string)) error {
+	cmd, err := sudo.AptClean.Process()
+	if err != nil {
+		return err
 	}
+
+	tail := tail{}
+	w := orchestrator.NewCallbackWriter(func(line string) {
+		onLine(line)
+		tail.writeLine(line)
+	})
+
+	cmd.RedirectStderrTo(w)
+	cmd.RedirectStdoutTo(w)
+
+	if err := cmd.RunWithinContext(ctx); err != nil {
+		tailString := tail.String()
+		if isAptLockHeldErr(tailString, err) {
+			return update.NewLockHeldError(fmt.Errorf("%w: %s", err, tailString))
+		}
+		return fmt.Errorf("%w: %s", err, tailString)
+	}
+	return nil
 }
 
 func runSystemInit(ctx context.Context) iter.Seq2[orchestrator.InitResult, error] {
@@ -413,4 +422,46 @@ func parseSimulatedUpgradeOutput(r io.Reader) []update.UpgradablePackage {
 		res = append(res, pkg)
 	}
 	return res
+}
+
+const defaultTailN = 10
+
+// TODO: this is a good candidate for pkg folder. Example: pkg/io
+type tail struct {
+	lines []string
+	n     int
+	next  int
+}
+
+func (t *tail) writeLine(line string) {
+	if t.n == 0 {
+		t.n = defaultTailN
+	}
+
+	if t.next >= len(t.lines) {
+		t.lines = append(t.lines, line)
+	} else {
+		t.lines[t.next] = line
+	}
+	t.next = (t.next + 1) % t.n
+}
+
+func (t *tail) String() string {
+	if len(t.lines) == 0 {
+		return ""
+	}
+
+	i := t.next
+	if i >= len(t.lines) {
+		i = 0
+	}
+
+	sb := strings.Builder{}
+	for range len(t.lines) {
+		_, _ = sb.WriteString(t.lines[i])
+		_, _ = sb.WriteRune('\n')
+		i = (i + 1) % t.n
+	}
+
+	return sb.String()
 }
