@@ -185,9 +185,9 @@ func runAptUpdateCommand(ctx context.Context) error {
 
 	if out, err := cmd.RunAndCaptureCombinedOutput(ctx); err != nil {
 		if isAptLockHeldErr(string(out), err) {
-			return update.NewLockHeldError(fmt.Errorf("%w: %s", err, string(out)))
+			return update.NewLockHeldError(fmt.Errorf("error running apt-get update command: %w: %s", err, out))
 		}
-		return fmt.Errorf("%w: %s", err, string(out))
+		return fmt.Errorf("error running apt-get update command: %w: %s", err, out)
 	}
 
 	return nil
@@ -198,9 +198,21 @@ func isAptLockHeldErr(out string, err error) bool {
 	if !ok || exitErr.ExitCode() != 100 {
 		return false
 	}
-	// check "/lock"" as all files locked by apt are "*/lock*"
-	// just checking "lock" may result in a false positive for words like "block"
-	return strings.Contains(out, "/lock")
+
+	var aptLockFiles = []string{
+		"/var/lib/dpkg/lock-frontend",
+		"/var/lib/dpkg/lock",
+		"/var/lib/apt/lists/lock",
+		"/var/cache/apt/archives/lock",
+	}
+
+	for _, f := range aptLockFiles {
+		if strings.Contains(out, f) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // checkAptLockHeld probes whether the dpkg lock is held by another process
