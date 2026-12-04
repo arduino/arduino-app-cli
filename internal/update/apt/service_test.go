@@ -6,6 +6,8 @@
 package apt
 
 import (
+	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -265,6 +267,78 @@ func TestTail(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.want, tail.String())
+		})
+	}
+}
+
+func Test_isAptLockHeldErr(t *testing.T) {
+	// apt exits 100 when it cannot acquire a lock, and isAptLockHeldErr only
+	// sees that code through an *exec.ExitError, so the cases run a real command.
+	exited := func(t *testing.T, script string) error {
+		t.Helper()
+		err := exec.Command("sh", "-c", script).Run()
+		require.Error(t, err)
+		return err
+	}
+
+	tests := []struct {
+		name string
+		out  string
+		err  error
+		want bool
+	}{
+		{
+			name: "dpkg frontend lock held",
+			out:  "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1234 (apt-get)",
+			err:  exited(t, "exit 100"),
+			want: true,
+		},
+		{
+			name: "dpkg lock held",
+			out:  "E: Could not get lock /var/lib/dpkg/lock. It is held by process 1234 (dpkg)",
+			err:  exited(t, "exit 100"),
+			want: true,
+		},
+		{
+			name: "apt lists lock held",
+			out:  "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1234 (apt-get)",
+			err:  exited(t, "exit 100"),
+			want: true,
+		},
+		{
+			name: "apt archives lock held",
+			out:  "E: Could not get lock /var/cache/apt/archives/lock. It is held by process 1234 (apt-get)",
+			err:  exited(t, "exit 100"),
+			want: true,
+		},
+		{
+			name: "word lock without a lock path is not a lock error",
+			out:  "E: The package foo is blocked by a held-back dependency",
+			err:  exited(t, "exit 100"),
+			want: false,
+		},
+		{
+			name: "lock path with a non-100 exit code is not a lock error",
+			out:  "E: Could not get lock /var/lib/dpkg/lock. It is held by process 1234 (apt-get)",
+			err:  exited(t, "exit 1"),
+			want: false,
+		},
+		{
+			name: "lock path with a non-exec error is not a lock error",
+			out:  "E: Could not get lock /var/lib/dpkg/lock. It is held by process 1234 (apt-get)",
+			err:  errors.New("command not started"),
+			want: false,
+		},
+		{
+			name: "unrelated exit 100 is not a lock error",
+			out:  "E: The repository 'foo' is not signed.",
+			err:  exited(t, "exit 100"),
+			want: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, isAptLockHeldErr(tt.out, tt.err))
 		})
 	}
 }
