@@ -1,0 +1,117 @@
+name: Code Metrics
+
+# Measures how the code grows over time and charts the trend in the job summary.
+# The history is stored as a CSV file on the "metrics-history" branch.
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      save:
+        description: "Save the result to the metrics-history branch (always done on the default branch)"
+        type: boolean
+        default: false
+  # TEMPORARY: lets the workflow run before it is on main. Remove before merging.
+  push:
+    branches: [metrics-action]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: code-metrics
+  cancel-in-progress: false
+
+env:
+  HISTORY_BRANCH: metrics-history
+  HISTORY_FILE: metrics.csv
+
+jobs:
+  metrics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      # The token is not saved in .git/config, so tests cannot push.
+      # Only the git steps below get it.
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      # Unit tests only: e2e tests and the board tests need Docker and adb.
+      # A failing test must not block the metrics: failures are reported as a warning and in the summary.
+      - name: Run unit tests with coverage
+        env:
+          DOCKER_TESTS: "^(TestExecAsRoot|TestRemoteFS|TestRemoteShell|TestRemoteShellQuoting|TestRemoteForwarder|TestRemoteTransfer|TestRemoteTransferBehavioralCheck)$"
+        run: |
+          go test -timeout 5m -skip "$DOCKER_TESTS" -coverprofile="$RUNNER_TEMP/cover.out" \
+            $(go list ./internal/... ./pkg/... ./cmd/... | grep -v /internal/e2e) > "$RUNNER_TEMP/test.log" 2>&1 || true
+          grep -E '^(--- FAIL|FAIL\s)' "$RUNNER_TEMP/test.log" > "$RUNNER_TEMP/failed.txt" || true
+          if [[ -s "$RUNNER_TEMP/failed.txt" ]]; then
+            # A failed test also fails its package, so tests and packages are counted apart.
+            # A package can fail with no failed test (build error, panic, timeout).
+            tests=$(grep -c '^--- FAIL' "$RUNNER_TEMP/failed.txt" || true)
+            packages=$(grep -cE '^FAIL\s' "$RUNNER_TEMP/failed.txt" || true)
+            echo "::warning title=Unit tests failed::$tests failed test(s) in $packages failed package(s): coverage may be lower than real. See the job summary."
+            # Only the failures and the lines right after them, not the whole log.
+            grep -E -A 10 '^(--- FAIL|FAIL\s)' "$RUNNER_TEMP/test.log"
+          fi
+
+      - name: Collect metrics
+        run: |
+          scripts/metrics/collect.sh "$RUNNER_TEMP/cover.out" > "$RUNNER_TEMP/new.csv"
+          cat "$RUNNER_TEMP/new.csv"
+
+      - name: Load history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          HIST="$RUNNER_TEMP/history"
+          AUTH="AUTHORIZATION: basic $(echo -n "x-access-token:$GH_TOKEN" | base64 -w0)"
+          if git -c http.extraheader="$AUTH" ls-remote --exit-code --heads origin "$HISTORY_BRANCH" > /dev/null; then
+            git -c http.extraheader="$AUTH" fetch --depth=1 origin "$HISTORY_BRANCH"
+            git worktree add --detach "$HIST" FETCH_HEAD
+          else
+            git worktree add --detach "$HIST"
+            git -C "$HIST" checkout --orphan "$HISTORY_BRANCH"
+            git -C "$HIST" rm -rfq .
+          fi
+
+      - name: Add today's metrics
+        run: scripts/metrics/history.py add "$RUNNER_TEMP/history/$HISTORY_FILE" "$RUNNER_TEMP/new.csv"
+
+      - name: Write job summary
+        run: |
+          scripts/metrics/history.py summary "$RUNNER_TEMP/history/$HISTORY_FILE" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -s "$RUNNER_TEMP/failed.txt" ]]; then
+            {
+              echo "## Failed unit tests"
+              echo
+              echo "Coverage may be lower than real because these tests failed:"
+              echo
+              echo '```'
+              cat "$RUNNER_TEMP/failed.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Save history
+        if: github.ref_name == github.event.repository.default_branch || inputs.save
+        working-directory: ${{ runner.temp }}/history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$HISTORY_FILE"
+          git diff --cached --quiet && exit 0
+          git commit -m "metrics: $(date -u +%Y-%m-%d) ($(git -C "$GITHUB_WORKSPACE" rev-parse --short HEAD))"
+          AUTH="AUTHORIZATION: basic $(echo -n "x-access-token:$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$AUTH" push origin "HEAD:refs/heads/$HISTORY_BRANCH"
