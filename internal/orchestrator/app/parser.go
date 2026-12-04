@@ -44,6 +44,15 @@ func (md Brick) MarshalYAML() ([]byte, error) {
 	return yaml.Marshal(map[string]brickAlias{md.ID: brickAlias(md)})
 }
 
+// Reference returns the brick as the CLI writes it: the id, followed by the version
+// after '@' when the brick is pinned.
+func (md Brick) Reference() string {
+	if md.Version == "" {
+		return md.ID
+	}
+	return md.ID + "@" + md.Version
+}
+
 func (md *Brick) UnmarshalYAML(data []byte) error {
 	// check if string
 	var s string
