@@ -11,6 +11,7 @@ import (
 
 	"github.com/arduino/go-paths-helper"
 	"github.com/goccy/go-yaml"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -100,13 +101,12 @@ func TestArduinoApp_Load(t *testing.T) {
 	// Create minimal setup
 	err = paths.New(tempDir, "python").MkdirAll()
 	require.NoError(t, err)
-	err = os.WriteFile(paths.New(tempDir, "python", "main.py").String(), []byte("print('Hello World')"), 0600)
+	err = os.WriteFile(paths.New(tempDir, "python", "main.py").String(), []byte("print('Hello World')"), 0o600)
 	require.NoError(t, err)
 	// Create a valid app.yaml file
 	appYaml := paths.New(tempDir, "app.yaml")
 
-	appDescriptor :=
-		`name: Test App
+	appDescriptor := `name: Test App
 bricks:
   - arduino:object_detection:
       model: yolox-object-detection
@@ -114,7 +114,7 @@ bricks:
         "EI_OBJ_DETECTION_MODEL": "/home/arduino/.arduino-bricks/models/face-det.eim"
 `
 
-	err = os.WriteFile(appYaml.String(), []byte(appDescriptor), 0600)
+	err = os.WriteFile(appYaml.String(), []byte(appDescriptor), 0o600)
 	require.NoError(t, err)
 
 	app, err := Load(paths.New(tempDir))
@@ -137,7 +137,7 @@ bricks:
         - my-dev-1
         - my-dev-2
 `
-	require.NoError(t, os.WriteFile(appYaml.String(), []byte(content), 0600))
+	require.NoError(t, os.WriteFile(appYaml.String(), []byte(content), 0o600))
 
 	desc, err := ParseDescriptorFile(appYaml)
 	require.NoError(t, err)
@@ -185,4 +185,204 @@ func TestAppParser_BrickVersion(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []Brick{{ID: "acme:camera", Version: "1.2.0"}, {ID: "acme:noop"}}, desc.Bricks)
 	})
+}
+
+func TestAppDescriptor_MarshalYAML(t *testing.T) {
+	tests := []struct {
+		name          string
+		appDescriptor AppDescriptor
+		want          string
+		wantErr       bool
+	}{
+		{
+			name: "a bit of everything",
+			appDescriptor: AppDescriptor{
+				Name:        "Name",
+				Description: "Description",
+				Ports:       []int{1000},
+				Bricks: []Brick{
+					{
+						ID:      "id1",
+						Version: "1.0.2",
+						Model:   "model1",
+						Variables: map[string]string{
+							"var1": "val1",
+						},
+						Devices: []string{
+							"device1",
+						},
+					},
+					{
+						ID: "id2",
+					},
+				},
+				Icon: "🖥️",
+				RequiredDevices: []string{
+					"requiredDevice1",
+				},
+			},
+			want: `name: Name
+description: Description
+ports:
+- 1000
+bricks:
+- id1:
+    version: 1.0.2
+    model: model1
+    variables:
+      var1: val1
+    devices:
+    - device1
+- id2
+icon: 🖥️
+required_devices:
+- requiredDevice1
+`,
+			wantErr: false,
+		},
+		{
+			name: "bricks with and without version",
+			appDescriptor: AppDescriptor{
+				Name: "Name",
+				Bricks: []Brick{
+					{
+						ID:      "id1",
+						Version: "1.0.2",
+					},
+					{
+						ID: "arduino:id2",
+					},
+				},
+			},
+			want: `name: Name
+description: ""
+ports: []
+bricks:
+- id1:
+    version: 1.0.2
+- arduino:id2
+`,
+			wantErr: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, gotErr := yaml.Marshal(tt.appDescriptor)
+			if tt.wantErr {
+				assert.Error(t, gotErr)
+				return
+			}
+
+			assert.NoError(t, gotErr)
+			assert.Equal(t, tt.want, string(got))
+		})
+	}
+}
+
+func TestAppDescriptor_UnmarshalYAML(t *testing.T) {
+	tests := []struct {
+		name     string
+		fileBody string
+		want     AppDescriptor
+		wantErr  bool
+	}{
+		{
+			name: "a bit of everything",
+			fileBody: `name: Name
+description: Description
+ports:
+- 1000
+bricks:
+- id1:
+    version: 1.0.2
+    model: model1
+    variables:
+      var1: val1
+    devices:
+    - device1
+icon: 🖥️
+required_devices:
+- requiredDevice1
+`,
+			want: AppDescriptor{
+				Name:        "Name",
+				Description: "Description",
+				Ports:       []int{1000},
+				Bricks: []Brick{
+					{
+						ID:      "id1",
+						Version: "1.0.2",
+						Model:   "model1",
+						Variables: map[string]string{
+							"var1": "val1",
+						},
+						Devices: []string{
+							"device1",
+						},
+					},
+				},
+				Icon: "🖥️",
+				RequiredDevices: []string{
+					"requiredDevice1",
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "a brick item with no key",
+			fileBody: `name: Name
+bricks:
+- {}
+`,
+			wantErr: true,
+		},
+		{
+			name: "a brick item with more than one key",
+			fileBody: `name: Name
+bricks:
+- acme:a:
+    version: 1.0.0
+  acme:b:
+    version: 2.0.0
+`,
+			wantErr: true,
+		},
+		{
+			name: "with quotes in ID",
+			fileBody: `
+name: test app with bricks
+icon:
+ports: []
+bricks:
+  - "arduino:air_quality_monitoring"
+  - "arduino:object_detection"
+  - "acme:weather":
+     version: "1.2.0"
+`,
+			want: AppDescriptor{
+				Name:  "test app with bricks",
+				Ports: []int{},
+				Bricks: []Brick{
+					{ID: "arduino:air_quality_monitoring"},
+					{ID: "arduino:object_detection"},
+					{ID: "acme:weather", Version: "1.2.0"},
+				},
+			},
+			wantErr: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got AppDescriptor
+			gotErr := yaml.Unmarshal([]byte(tt.fileBody), &got)
+			if tt.wantErr {
+				assert.Error(t, gotErr)
+				return
+			}
+
+			assert.NoError(t, gotErr)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
