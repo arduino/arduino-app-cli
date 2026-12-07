@@ -145,7 +145,8 @@ cat /var/lib/arduino-app-cli/assets/*/docs/arduino/<brick>/README.md
 - **Third-party Bricks** (not built in, e.g. `acme:weather`) come from the
   online bricks index: find them with `brick search` (after `brick update-index`).
   Use them only when the user asks for them. Declare them in `app.yaml` like any
-  other Brick, optionally pinning a version as `- acme:weather (1.2.0)`.
+  other Brick, optionally pinning a version with a `version` field (e.g.
+  `acme:weather` with `version: 1.2.0`).
   `app start` installs the missing ones.
 - **Secrets** (API keys, bot tokens, device IDs) go in **Brick Configuration**
   (env vars set in App Lab), **never** in `app.yaml` or source.
