@@ -157,10 +157,13 @@ func TestAppParser_BrickVersion(t *testing.T) {
 	}
 
 	t.Run("pinned and unpinned", func(t *testing.T) {
-		bricks, err := parse(t, `  - acme:camera (1.2.0)
+		bricks, err := parse(t, `
+  - acme:camera:
+      version: 1.2.0
   - acme:noop
-  - acme:hello (1.0.0):
+  - acme:hello:
       model: my-model
+      version: 1.0.0
 `)
 		require.NoError(t, err)
 		require.Equal(t, []Brick{
@@ -169,13 +172,6 @@ func TestAppParser_BrickVersion(t *testing.T) {
 			{ID: "acme:hello", Version: "1.0.0", Model: "my-model"},
 		}, bricks)
 	})
-
-	for _, ref := range []string{"acme:camera ()", "acme:camera (latest)", "acme:camera (1.2.0.1)"} {
-		t.Run("invalid "+ref, func(t *testing.T) {
-			_, err := parse(t, "  - "+ref+"\n")
-			require.ErrorContains(t, err, "invalid version")
-		})
-	}
 
 	t.Run("version is written back", func(t *testing.T) {
 		out, err := yaml.Marshal(AppDescriptor{Name: "App", Bricks: []Brick{

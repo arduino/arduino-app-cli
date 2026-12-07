@@ -15,7 +15,9 @@ ports: [{{ joinInts .Ports }}]
 {{- if .Bricks }}
 bricks:
 {{- range .Bricks }}
-  - {{ printf "%q" .Reference }}
+  - {{ printf "%s" .ID}}{{ if .Version -}}:
+      version: {{printf "%q" .Version}}
+    {{- end}}
 {{- end }}
 {{- else }}
 bricks: []
