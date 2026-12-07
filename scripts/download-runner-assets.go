@@ -4,10 +4,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Command download-runner-assets downloads the python runner's static assets (docs,
-// examples, compose templates, ...) bundled in the arduino/app-bricks-py release wheel,
-// the same ones `task download-runner-assets` fetches with the `gh` CLI. This fetches the
-// wheel straight from its release download URL, so it needs no external tool besides a
-// network connection.
+// examples, compose templates, ...) bundled in the arduino/app-bricks-py release wheel.
+// It is what `task download-runner-assets` runs. This fetches the wheel straight from its
+// release download URL, so it needs no external tool besides a network connection.
 //
 // Usage: go run ./scripts/download-runner-assets.go <dest>
 package main
