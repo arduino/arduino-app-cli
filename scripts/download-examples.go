@@ -5,12 +5,12 @@
 
 //go:build ignore
 
-// Command download-examples downloads the examples of the arduino/app-bricks-examples
-// release at the version set in config.ExamplesVersion, the same ones the
-// `build-deb:clone-examples` task clones with git. This fetches the release tarball
-// straight from GitHub, so it needs no external tool besides a network connection.
+// Command download-examples downloads the examples of the given arduino/app-bricks-examples
+// release into <dest>/examples. It is what the `download-examples` task runs, with
+// the Taskfile's EXAMPLE_VERSION. This fetches the release tarball straight from GitHub,
+// so it needs no external tool besides a network connection.
 //
-// Usage: go run ./scripts/download-examples.go <dest>
+// Usage: go run ./scripts/download-examples.go <version> <dest>
 package main
 
 import (
@@ -25,8 +25,6 @@ import (
 
 	"github.com/arduino/go-paths-helper"
 	"go.bug.st/downloader/v3"
-
-	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 )
 
 const (
@@ -41,14 +39,15 @@ const (
 var included = []string{"core-and-foundational", "inspirational", "bricks", "examples.json"}
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintf(os.Stderr, "Usage: go run ./scripts/download-examples.go <dest>\n")
+	if len(os.Args) != 3 || os.Args[1] == "" || os.Args[2] == "" {
+		fmt.Fprintf(os.Stderr, "Usage: go run ./scripts/download-examples.go <version> <dest>\n")
 		os.Exit(1)
 	}
-	dest := paths.New(os.Args[1])
+	version := os.Args[1]
+	dest := paths.New(os.Args[2])
 
-	fmt.Printf("Downloading examples version %s into %s...\n", config.ExamplesVersion, dest.Join("examples"))
-	if err := downloadExamples(context.Background(), config.ExamplesVersion, dest); err != nil {
+	fmt.Printf("Downloading examples version %s into %s...\n", version, dest.Join("examples"))
+	if err := downloadExamples(context.Background(), version, dest); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to download examples: %s\n", err)
 		os.Exit(1)
 	}

@@ -123,7 +123,9 @@ tasks:
   build-deb:
     desc: Build debian package
     deps:
-      - build-deb:clone-examples
+      - task: download-examples
+        vars:
+          DEST: debian/arduino-app-cli/var/lib/arduino-app-cli
       - build-deb:copyright
       - task: download-runner-assets
         vars:
@@ -134,33 +136,23 @@ tasks:
       ARCH: '{{.ARCH | default "arm64"}}'
       OUTPUT: '{{.OUTPUT | default "./build"}}'
 
-  build-deb:clone-examples:
-    desc: "Clones the examples repo directly into the debian structure"
+  download-examples:
+    desc: "Downloads the examples into the given DEST directory"
     vars:
-      # Written by this task, read by its status: the clone itself records no version.
-      # Outside the packaged tree, so the deb does not carry it.
-      STAMP: "build/examples-version"
+      # Written by this task, read by its status: the download itself records no version.
+      # Outside DEST, so a deb built from it does not carry it; one per destination.
+      STAMP: 'build/examples-version-{{.DEST | replace "/" "_"}}'
+    requires:
+      vars: [DEST]
     status:
-      - test -d "debian/arduino-app-cli/var/lib/arduino-app-cli/examples"
+      - test -d "{{.DEST}}/examples"
       - test "$(cat {{.STAMP}} 2>/dev/null)" = "{{.EXAMPLE_VERSION}}"
     cmds:
       - |
           set -e
-          echo "Examples version set as: {{ .EXAMPLE_VERSION }}"
-          TMP_PATH="$(mktemp -d)"
-          DEST_PATH="debian/arduino-app-cli/var/lib/arduino-app-cli/"
-          echo "Cloning arduino/app-bricks-examples into temporary directory ${TMP_PATH}..."
-          git clone --depth 1 --branch "{{ .EXAMPLE_VERSION }}" https://github.com/arduino/app-bricks-examples "${TMP_PATH}"
-          rm -rf "${DEST_PATH}/examples"
-          mkdir -p "${DEST_PATH}/examples"
-          mv "${TMP_PATH}/core-and-foundational" "${DEST_PATH}/examples"
-          mv "${TMP_PATH}/inspirational" "${DEST_PATH}/examples"
-          mv "${TMP_PATH}/bricks" "${DEST_PATH}/examples"
-          mv "${TMP_PATH}/examples.json" "${DEST_PATH}/examples"
-          rm -rf "${TMP_PATH}"
+          go run ./scripts/download-examples.go "{{ .EXAMPLE_VERSION }}" "{{.DEST}}"
           mkdir -p "$(dirname "{{.STAMP}}")"
           echo "{{ .EXAMPLE_VERSION }}" > "{{.STAMP}}"
-          echo "Examples successfully cloned."
     silent: false
 
   build-deb:copyright:
@@ -270,17 +262,6 @@ tasks:
       sed_replacement: s#RunnerVersion = \".*#RunnerVersion = \"{{.RUNNER_VERSION}}\"#
     cmds:
       - cmd: echo "Updating the runnerVersion in config.go to '{{.RUNNER_VERSION}}'"
-      - cmd: sed -i "{{.sed_replacement}}" internal/orchestrator/config/config.go
-        platforms: [linux, windows]
-      - cmd: sed -i '' "{{.sed_replacement}}" internal/orchestrator/config/config.go
-        platforms: [darwin]
-
-  bump:example-version:
-    desc: Update the ExamplesVersion constant in config.go to match EXAMPLE_VERSION.
-    vars:
-      sed_replacement: s#ExamplesVersion = \".*#ExamplesVersion = \"{{.EXAMPLE_VERSION}}\"#
-    cmds:
-      - cmd: echo "Updating the ExamplesVersion in config.go to '{{.EXAMPLE_VERSION}}'"
       - cmd: sed -i "{{.sed_replacement}}" internal/orchestrator/config/config.go
         platforms: [linux, windows]
       - cmd: sed -i '' "{{.sed_replacement}}" internal/orchestrator/config/config.go
