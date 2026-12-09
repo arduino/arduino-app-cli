@@ -113,15 +113,25 @@ func (o MenuOptions) Has(optionValue MenuOptionValue) bool {
 }
 
 func GetPlatformMenuOptions(ctx context.Context, platform platform.Platform) (MenuOptions, error) {
+	info, err := getBoardDetails(ctx, platform)
+	if err != nil {
+		return MenuOptions{}, err
+	}
+	return boardMenuOptions(info), nil
+}
+
+// getBoardDetails gets the details of the board of the platform from an instance without
+// a sketch profile.
+func getBoardDetails(ctx context.Context, platform platform.Platform) (*rpc.BoardDetailsResponse, error) {
 	logrus.SetLevel(logrus.ErrorLevel) // Reduce the log level of arduino-cli
 	srv := commands.NewArduinoCoreServer()
 	if err := SetArduinoCliConfig(ctx, srv); err != nil {
-		return MenuOptions{}, err
+		return nil, err
 	}
 
 	var inst *rpc.Instance
 	if resp, err := srv.Create(ctx, &rpc.CreateRequest{}); err != nil {
-		return MenuOptions{}, err
+		return nil, err
 	} else {
 		inst = resp.GetInstance()
 	}
@@ -136,18 +146,17 @@ func GetPlatformMenuOptions(ctx context.Context, platform platform.Platform) (Me
 			return nil
 		}),
 	); err != nil {
-		return MenuOptions{}, err
+		return nil, err
 	}
 
-	info, err := srv.BoardDetails(ctx, &rpc.BoardDetailsRequest{
+	return srv.BoardDetails(ctx, &rpc.BoardDetailsRequest{
 		Instance: inst,
 		Fqbn:     platform.FQBN,
 	})
-	if err != nil {
-		return MenuOptions{}, err
-	}
+}
 
-	var options MenuOptions
+func boardMenuOptions(info *rpc.BoardDetailsResponse) MenuOptions {
+	options := make(MenuOptions, 0, len(info.GetConfigOptions()))
 	for _, config := range info.GetConfigOptions() {
 		option := MenuOption{name: config.GetOption()}
 		for _, value := range config.GetValues() {
@@ -155,5 +164,5 @@ func GetPlatformMenuOptions(ctx context.Context, platform platform.Platform) (Me
 		}
 		options = append(options, option)
 	}
-	return options, nil
+	return options
 }

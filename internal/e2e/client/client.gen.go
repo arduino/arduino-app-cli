@@ -175,9 +175,11 @@ type AppBrickInstanceDetails struct {
 	Category         *string                `json:"category,omitempty"`
 	CompatibleModels *[]AIModel             `json:"compatible_models,omitempty"`
 	ConfigVariables  *[]BrickConfigVariable `json:"config_variables,omitempty"`
+	Description      *string                `json:"description,omitempty"`
 	Id               *string                `json:"id,omitempty"`
 	Model            *string                `json:"model,omitempty"`
 	Name             *string                `json:"name,omitempty"`
+	Namespace        *string                `json:"namespace,omitempty"`
 	Readme           *string                `json:"readme,omitempty"`
 	RequireModel     *bool                  `json:"require_model,omitempty"`
 	Status           *string                `json:"status,omitempty"`
@@ -196,9 +198,11 @@ type AppBrickInstanceListItem struct {
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	CompatibleModels *[]AIModel             `json:"compatible_models,omitempty"`
 	ConfigVariables  *[]BrickConfigVariable `json:"config_variables,omitempty"`
+	Description      *string                `json:"description,omitempty"`
 	Id               *string                `json:"id,omitempty"`
 	Model            *string                `json:"model,omitempty"`
 	Name             *string                `json:"name,omitempty"`
+	Namespace        *string                `json:"namespace,omitempty"`
 	RequireModel     *bool                  `json:"require_model,omitempty"`
 	Status           *string                `json:"status,omitempty"`
 
@@ -364,6 +368,14 @@ type BrickListResult struct {
 	Bricks *[]BrickListItem `json:"bricks,omitempty"`
 }
 
+// BrickUninstallErrorResponse defines model for BrickUninstallErrorResponse.
+type BrickUninstallErrorResponse struct {
+	Details *string `json:"details,omitempty"`
+
+	// Versions The versions uninstalled before the failure.
+	Versions *[]string `json:"versions"`
+}
+
 // BrickUninstallResponse defines model for BrickUninstallResponse.
 type BrickUninstallResponse struct {
 	// Id The id of the uninstalled brick.
@@ -386,6 +398,8 @@ type BrickVariable struct {
 // BrickVersion defines model for BrickVersion.
 type BrickVersion struct {
 	Installed *bool   `json:"installed,omitempty"`
+	Orphan    *bool   `json:"orphan,omitempty"`
+	Size      *int    `json:"size,omitempty"`
 	Version   *string `json:"version,omitempty"`
 }
 
@@ -5530,7 +5544,7 @@ type UninstallBrickResp struct {
 	JSON400      *BadRequest
 	JSON404      *NotFound
 	JSON409      *Conflict
-	JSON500      *InternalServerError
+	JSON500      *BrickUninstallErrorResponse
 }
 
 // Status returns HTTPResponse.Status
@@ -8033,7 +8047,7 @@ func ParseUninstallBrickResp(rsp *http.Response) (*UninstallBrickResp, error) {
 		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest InternalServerError
+		var dest BrickUninstallErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

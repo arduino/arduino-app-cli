@@ -7,9 +7,11 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -134,7 +136,33 @@ func TestHandleUninstallBrick(t *testing.T) {
 		cfg := installed(t, "1.0.0")
 		rec := uninstallBrick(t, cfg, &fakeContainerClient{err: errors.New("docker unreachable")}, "/v1/bricks/acme:camera")
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
-		assert.Contains(t, rec.Body.String(), "docker unreachable")
+		var res BrickUninstallErrorResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
+		assert.Contains(t, res.Details, "docker unreachable")
+		assert.Empty(t, res.Versions)
+		assert.Contains(t, rec.Body.String(), `"versions":[]`)
 		assert.True(t, cfg.BricksDir().Join("acme", "camera", "1.0.0").Exist())
+	})
+
+	t.Run("failure after some versions are removed", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root moves a folder it cannot write")
+		}
+		cfg := installed(t, "1.0.0", "1.1.0")
+		// Moving a folder to another parent writes its "..", so a folder that cannot be written
+		// cannot be moved: 1.0.0 is uninstalled, then 1.1.0 fails.
+		locked := cfg.BricksDir().Join("acme", "camera", "1.1.0")
+		require.NoError(t, locked.Chmod(0o555))
+		t.Cleanup(func() { _ = locked.Chmod(0o755) })
+
+		rec := uninstallBrick(t, cfg, &fakeContainerClient{}, "/v1/bricks/acme:camera")
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		var res BrickUninstallErrorResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
+		assert.Contains(t, res.Details, "uninstalling brick acme:camera@1.1.0")
+		assert.NotContains(t, res.Details, "uninstalled:")
+		assert.Equal(t, []string{"1.0.0"}, res.Versions)
+		assert.True(t, cfg.BricksDir().Join("acme", "camera", "1.0.0").NotExist())
+		assert.True(t, locked.Exist())
 	})
 }

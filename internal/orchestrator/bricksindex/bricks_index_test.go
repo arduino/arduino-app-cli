@@ -191,6 +191,7 @@ func TestBricksIndexYAMLFormats(t *testing.T) {
 			expectedBricks: []Brick{
 				{
 					ID:                        "arduino:simple_brick",
+					Namespace:                 "arduino",
 					Name:                      "Test Brick",
 					Description:               "A test brick",
 					Category:                  "",
@@ -227,6 +228,7 @@ func TestBricksIndexYAMLFormats(t *testing.T) {
 			expectedBricks: []Brick{
 				{
 					ID:                        "arduino:complex_brick",
+					Namespace:                 "arduino",
 					Name:                      "Complex Brick",
 					Description:               "A complex test brick",
 					Category:                  "storage",
@@ -264,6 +266,7 @@ func TestBricksIndexYAMLFormats(t *testing.T) {
 			expectedBricks: []Brick{
 				{
 					ID:          "arduino:simple_brick",
+					Namespace:   "arduino",
 					Name:        "Test Brick",
 					Description: "A test brick",
 					RequiresServices: []RequiresService{
@@ -290,6 +293,7 @@ func TestBricksIndexYAMLFormats(t *testing.T) {
 			expectedBricks: []Brick{
 				{
 					ID:          "arduino:simple_brick",
+					Namespace:   "arduino",
 					Name:        "Test Brick",
 					Description: "A test brick",
 					RequiresServices: []RequiresService{
@@ -312,6 +316,7 @@ func TestBricksIndexYAMLFormats(t *testing.T) {
 			expectedBricks: []Brick{
 				{
 					ID:                        "arduino:brick_with_frameworks",
+					Namespace:                 "arduino",
 					Name:                      "Brick With Frameworks",
 					Description:               "A brick compatible with more than one framework",
 					AIFrameworksCompatibility: []string{"genie", "llamacpp"},
@@ -334,6 +339,7 @@ func TestBricksIndexYAMLFormats(t *testing.T) {
 			expectedBricks: []Brick{
 				{
 					ID:           "arduino:brick_with_model_by_boards",
+					Namespace:    "arduino",
 					Name:         "Brick With Model By Boards",
 					Description:  "A brick with model_by_boards",
 					ModelName:    "default-model",

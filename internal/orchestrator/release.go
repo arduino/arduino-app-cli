@@ -246,9 +246,9 @@ func BuildRelease(
 	// python only ships without a firmware.
 	if _, hasSketch := stagedApp.GetSketchPath(); hasSketch {
 		cb(StreamMessage{data: "building sketch", progress: &Progress{Name: "sketch", Progress: 80.0}})
-		// The compile reads the staged sources and caches in the app folder, as a
-		// start does. Only the firmware lands in the release, in prebuild.
-		if err := buildSketch(ctx, stagedApp, plat, appToBuild.SketchBuildPath(), prebuildDir, req.Verbose, cb); err != nil {
+		// The compile reads the staged sources and builds in the staging dir, so it never overwrites the
+		// build cache. Only the firmware lands in the release, in prebuild.
+		if err := buildSketch(ctx, stagedApp, plat, stagingDir.Join("sketch-build"), prebuildDir, req.Verbose, cb); err != nil {
 			return BuildReleaseResult{}, nil, err
 		}
 	}

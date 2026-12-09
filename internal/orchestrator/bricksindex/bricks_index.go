@@ -141,7 +141,7 @@ func (b *BricksIndex) FindAppBrick(id, version string) (*Brick, AppBrickStatus) 
 func (b *BricksIndex) ListBricks() []Brick {
 	bricks := slices.Concat(b.AppBricks, b.BuiltInBricks)
 	for _, installed := range b.installedBricks() {
-		// The bricks of the app and the ones of the bricks list take precedence.
+		// Skip an installed brick when an app brick or a built-in brick has the same id.
 		if !slices.ContainsFunc(bricks, func(brick Brick) bool { return brick.ID == installed.ID }) {
 			bricks = append(bricks, installed)
 		}
@@ -155,14 +155,18 @@ func (b *BricksIndex) ListBricks() []Brick {
 // Search returns the bricks of ListBricks that contain every word of query, ignoring case.
 func (b *BricksIndex) Search(query string) []Brick {
 	return slices.DeleteFunc(b.ListBricks(), func(brick Brick) bool {
-		return !MatchesQuery(query, brick.ID, brick.Name, brick.Namespace, brick.Source, brick.Description)
+		return !MatchesQuery(query, brick.ID, brick.Name, brick.Namespace, brick.Source, brick.Author, brick.Description)
 	})
 }
 
-// BrickVersion is a version of a brick of the remote bricks index.
+// BrickVersion is a version of a brick, installed or released in the remote bricks index.
 type BrickVersion struct {
-	Version   string
-	Installed bool
+	Version   string `json:"version"`
+	Installed bool   `json:"installed"`
+	// Size is the size in bytes of the release archive in the index, 0 if the version is not in it.
+	Size int64 `json:"size,omitempty"`
+	// Orphan reports whether the version is installed but no longer released in the index.
+	Orphan bool `json:"orphan"`
 }
 
 // InstalledFromIndex reports whether the brick was installed from the remote bricks index.
@@ -236,6 +240,7 @@ func (r *RequiresServices) UnmarshalYAML(node ast.Node) error {
 type Brick struct {
 	ID                          string                    `yaml:"id"`
 	Name                        string                    `yaml:"name"`
+	Author                      string                    `yaml:"author,omitempty"`
 	Description                 string                    `yaml:"description"`
 	SupportedBoards             []string                  `yaml:"supported_boards,omitempty"`
 	Category                    string                    `yaml:"category,omitempty"`
@@ -250,11 +255,10 @@ type Brick struct {
 	RequiresServices            RequiresServices          `yaml:"requires_services,omitempty"`
 	ModelConfigurationVariables []string                  `yaml:"model_configuration_variables,omitempty"`
 
-	Source string `yaml:"-"`
-	// Versions and Namespace are set only for the bricks installed from the remote bricks index.
+	Source    string `yaml:"-"`
+	Namespace string `yaml:"-"`
 	// Versions are sorted from the newest; the files of the brick are of the first one.
-	Versions  []BrickVersion `yaml:"-"`
-	Namespace string         `yaml:"-"`
+	Versions []BrickVersion `yaml:"-"`
 
 	FullPath     *paths.Path `yaml:"-"`
 	ComposeFile  *paths.Path `yaml:"-"` // brick_compose.yaml file path, optional
@@ -451,6 +455,7 @@ func Load(platform platform.Platform, path *paths.Path) (*BricksIndex, error) {
 			return nil, err
 		}
 		brick.Source = "Arduino"
+		brick.Namespace = namespace
 		brick.FullPath = path
 		brick.ReadmeFile = path.Join("docs", namespace, brickName, "README.md")
 		brick.ExamplesPath = path.Join("examples", namespace, brickName)
@@ -461,7 +466,6 @@ func Load(platform platform.Platform, path *paths.Path) (*BricksIndex, error) {
 		}
 		if listed.Version != "" {
 			brick.Source = namespace
-			brick.Namespace = namespace
 			brick.Versions = []BrickVersion{{Version: listed.Version}}
 		}
 		index.BuiltInBricks = append(index.BuiltInBricks, brick)

@@ -1,0 +1,139 @@
+{
+  "bricks": [
+    {
+      "id": "ambient_labs:ambient_light",
+      "namespace": "ambient_labs",
+      "author": "Dario Sammaruga",
+      "name": "Ambient Light",
+      "description": "Reads an ambient light sensor, reports illuminance in lux with a dark/bright state and publishes the readings to a bundled MQTT broker.",
+      "releases": [
+        {
+          "version": "1.2.1",
+          "url": "https://github.com/dsammaruga/ambient-light-brick/releases/download/1.2.1/ambient_light-1.2.1.zip",
+          "hash": "3dc06a4233b57484fd5ef7b3661fe0e396f697c354709eab0b144bd7a10fe8bf",
+          "size": 10163,
+          "readme_url": "https://github.com/dsammaruga/ambient-light-brick/blob/1.2.1/src/ambient_light/README.md",
+          "supported_boards": [
+            "unoq",
+            "ventunoq"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ambient_labs:ambient_light_simple",
+      "namespace": "ambient_labs",
+      "author": "Dario Sammaruga",
+      "name": "Ambient Light Simple",
+      "description": "Reads an ambient light sensor and reports illuminance in lux with a dark/bright state. No container and no variables.",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "url": "https://github.com/dsammaruga/ambient-light-simple-brick/releases/download/1.0.0/ambient_light_simple-1.0.0.zip",
+          "hash": "48cf9e67666b650772a28dd952ec846768cbce99d73dc9057d9a576cc71e880d",
+          "size": 5837,
+          "readme_url": "https://github.com/dsammaruga/ambient-light-simple-brick/blob/1.0.0/src/ambient_light_simple/README.md",
+          "supported_boards": [
+            "unoq",
+            "ventunoq"
+          ]
+        },
+        {
+          "version": "1.0.1",
+          "url": "https://github.com/dsammaruga/ambient-light-simple-brick/releases/download/1.0.1/ambient_light_simple-1.0.1.zip",
+          "hash": "a7c5e25963f89cc6a4d65734146e96c6e914875be9caf590e1e613062c6dbd7f",
+          "size": 5837,
+          "readme_url": "https://github.com/dsammaruga/ambient-light-simple-brick/blob/1.0.1/src/ambient_light_simple/README.md",
+          "supported_boards": [
+            "unoq",
+            "ventunoq"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ambient_labs:ambient_light_vars",
+      "namespace": "ambient_labs",
+      "author": "Dario Sammaruga",
+      "name": "Ambient Light Vars",
+      "description": "Reads an ambient light sensor and reports illuminance in lux with a dark/bright state, configured through brick variables. No container.",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "url": "https://github.com/dsammaruga/ambient-light-vars-brick/releases/download/1.0.0/ambient_light_vars-1.0.0.zip",
+          "hash": "864e6c8255d6ce49cee3678a109934277a746f7a642cb8c8d998204ea3c7e2c2",
+          "size": 6586,
+          "readme_url": "https://github.com/dsammaruga/ambient-light-vars-brick/blob/1.0.0/src/ambient_light_vars/README.md",
+          "supported_boards": [
+            "unoq",
+            "ventunoq"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dsammaruga:ambient_light",
+      "namespace": "dsammaruga",
+      "author": "Dario Sammaruga",
+      "name": "Ambient Light",
+      "description": "Reads an ambient light sensor, reports illuminance in lux with a dark/bright state and publishes the readings to a bundled MQTT broker.",
+      "releases": [
+        {
+          "version": "1.0.2",
+          "url": "https://github.com/dsammaruga/ambient-light-brick/releases/download/1.0.2/ambient_light-1.0.2.zip",
+          "hash": "48783b8ef335b18b374ae1dfb815f6c1328ce3580845ec365f4c8cd8edfdaa64",
+          "size": 8060,
+          "readme_url": "https://github.com/dsammaruga/ambient-light-brick/blob/1.0.2/src/ambient_light/README.md"
+        },
+        {
+          "version": "1.0.3",
+          "url": "https://github.com/dsammaruga/ambient-light-brick/releases/download/1.0.3/ambient_light-1.0.3.zip",
+          "hash": "73786f5271ce4707fe9a423d2c86652477becebf4b333ae71d0ccd6285624193",
+          "size": 8053,
+          "readme_url": "https://github.com/dsammaruga/ambient-light-brick/blob/1.0.3/src/ambient_light/README.md"
+        },
+        {
+          "version": "1.1.1",
+          "url": "https://github.com/dsammaruga/ambient-light-brick/releases/download/1.1.1/ambient_light-1.1.1.zip",
+          "hash": "1815538bb6a9db14d57268c8497be0d066333c10f8b567bb56bf20d53ec63f8b",
+          "size": 16716,
+          "readme_url": "https://github.com/dsammaruga/ambient-light-brick/blob/1.1.1/src/ambient_light/README.md",
+          "supported_boards": [
+            "unoq",
+            "ventunoq"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stefanotorneo:plant_monitoring",
+      "namespace": "stefanotorneo",
+      "author": "Stefano Torneo",
+      "name": "Plant Monitoring",
+      "description": "Monitors the environmental conditions for plant care, including light levels.",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "url": "https://github.com/stefanotorneo/plant-monitoring-brick/releases/download/1.0.0/plant_monitoring-1.0.0.zip",
+          "hash": "68ad7571a055cfe044eca055a5edaee7d374fda959f03ae8be4b0c16811ac7a6",
+          "size": 3193,
+          "readme_url": "https://github.com/stefanotorneo/plant-monitoring-brick/blob/1.0.0/src/plant_monitoring/README.md"
+        },
+        {
+          "version": "1.1.0",
+          "url": "https://github.com/stefanotorneo/plant-monitoring-brick/releases/download/v1.1.0/plant_monitoring-1.1.0.zip",
+          "hash": "c920d2c7f5d9c69cd00696b2583a35aebb60d35aa6c4aec76334f5293c41823c",
+          "size": 3646,
+          "readme_url": "https://github.com/stefanotorneo/plant-monitoring-brick/blob/v1.1.0/src/plant_monitoring/README.md"
+        },
+        {
+          "version": "2.0.0",
+          "url": "https://github.com/stefanotorneo/plant-monitoring-brick/releases/download/2.0.0/plant_monitoring-2.0.0.zip",
+          "hash": "ae7eb2dc08f4dfab2d6a2e7b514be9b0d92c69f9f6000ba1c45fb27085ae9cac",
+          "size": 1663,
+          "readme_url": "https://github.com/stefanotorneo/plant-monitoring-brick/blob/2.0.0/src/plant_monitoring/README.md"
+        }
+      ]
+    }
+  ]
+}

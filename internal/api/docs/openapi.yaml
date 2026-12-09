@@ -790,6 +790,8 @@ paths:
             Contains a JSON object with the percentage of completion.
             'event: progress'
             'data: {"name":"containers","progress":25}'
+            A model download also carries its bytes, named after the model.
+            'data: {"name":"yolox-object-detection","progress":60,"current":1048576,"total":4194304}'
 
             **Event 'message'**:
             Contains a JSON object with an informational message.
@@ -1140,6 +1142,8 @@ paths:
             Contains a JSON object with the percentage of completion.
             'event: progress'
             'data: {"name":"containers","progress":25}'
+            A model download also carries its bytes, named after the model.
+            'data: {"name":"yolox-object-detection","progress":60,"current":1048576,"total":4194304}'
 
             **Event 'message'**:
             Contains a JSON object with an informational message.
@@ -1198,7 +1202,7 @@ paths:
 
         A version used by a running app is not uninstalled, and the request returns 409. Without a version, one version in use blocks the whole uninstall: nothing is removed. Stop the app first, or uninstall the other versions one at a time.
 
-        A failure after some versions were removed returns 500, and its details list the versions that were removed.
+        A failure returns 500, and the versions field lists the versions removed before the failure: they are no longer on the board.
       operationId: uninstallBrick
       parameters:
       - description: The version to uninstall. Without it, every installed version
@@ -1232,7 +1236,11 @@ paths:
         "409":
           $ref: '#/components/responses/Conflict'
         "500":
-          $ref: '#/components/responses/InternalServerError'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrickUninstallErrorResponse'
+          description: The uninstall failed, possibly after some versions were removed
       summary: Uninstall a third-party brick
       tags:
       - Brick
@@ -2111,11 +2119,15 @@ components:
           items:
             $ref: '#/components/schemas/BrickConfigVariable'
           type: array
+        description:
+          type: string
         id:
           type: string
         model:
           type: string
         name:
+          type: string
+        namespace:
           type: string
         readme:
           type: string
@@ -2150,11 +2162,15 @@ components:
           items:
             $ref: '#/components/schemas/BrickConfigVariable'
           type: array
+        description:
+          type: string
         id:
           type: string
         model:
           type: string
         name:
+          type: string
+        namespace:
           type: string
         require_model:
           type: boolean
@@ -2445,6 +2461,21 @@ components:
           nullable: true
           type: array
       type: object
+    BrickUninstallErrorResponse:
+      properties:
+        details:
+          type: string
+        versions:
+          description: The versions uninstalled before the failure.
+          example:
+          - 1.0.0
+          items:
+            type: string
+          nullable: true
+          type: array
+      required:
+      - versions
+      type: object
     BrickUninstallResponse:
       properties:
         id:
@@ -2485,6 +2516,10 @@ components:
       properties:
         installed:
           type: boolean
+        orphan:
+          type: boolean
+        size:
+          type: integer
         version:
           type: string
       type: object

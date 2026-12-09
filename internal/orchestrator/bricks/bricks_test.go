@@ -524,6 +524,7 @@ func TestBricksDetails(t *testing.T) {
 bricks:
 - id: arduino:object_detection
   name: Object Detection
+  author: Arduino
   description: Detect objects in images using a pre-trained model
   model_name: yolox-object-detection
   mount_devices_into_container: true
@@ -538,10 +539,12 @@ bricks:
     default_value: /home/arduino/.arduino-bricks/models
 - id: arduino:weather_forecast
   name: Weather Forecast
+  author: Arduino
   category:  "miscellaneous"
   model_name: ""
 - id: arduino:one_model_brick
   name: one model brick
+  author: Arduino
   category:  "miscellaneous"
   model_name: ""
   `), 0600))
@@ -735,6 +738,7 @@ func TestAppBrickInstanceModelsDetails(t *testing.T) {
 bricks:
 - id: arduino:object_detection
   name: Object Detection
+  author: Arduino
   model_name: yolox-object-detection
   category: video
   variables:
@@ -746,6 +750,8 @@ bricks:
     default_value: /home/arduino/.arduino-bricks/models
 - id: arduino:weather_forecast
   name: Weather Forecast
+  author: Arduino
+  description: Get the weather forecast
   category:  "miscellaneous"
   model_name: ""
 `
@@ -817,6 +823,7 @@ bricks:
 			validate: func(t *testing.T, res AppBrickInstanceDetails) {
 				require.Equal(t, "arduino:weather_forecast", res.ID)
 				require.Equal(t, "Weather Forecast", res.Name)
+				require.Equal(t, "Get the weather forecast", res.Description)
 				require.Equal(t, "installed", res.Status)
 				require.Empty(t, res.ModelID)
 				require.Empty(t, res.CompatibleModels)
@@ -890,10 +897,13 @@ func TestAppBrickInstancesList(t *testing.T) {
 	bricksYaml := `bricks:
 - id: arduino:weather_forecast
   name: Weather Forecast
+  author: Arduino
+  description: Get the weather forecast
   category: miscellaneous
   variables: []
 - id: arduino:object_detection
   name: Object Detection
+  author: Arduino
   category: video
   model_name: yolox-object-detection
   variables:
@@ -905,6 +915,7 @@ func TestAppBrickInstancesList(t *testing.T) {
     description: path to the model file
 - id: arduino:audio_classification
   name: Audio Classification
+  author: Arduino
   category: audio
   model_name: glass-breaking
   variables:
@@ -914,12 +925,14 @@ func TestAppBrickInstancesList(t *testing.T) {
     default_value: /models/ootb/ei/glass-breaking.eim
 - id: arduino:streamlit_ui
   name: WebUI - Streamlit
+  author: Arduino
   category: ui
   ports:
   - "7000"
   - "8000"
 - id: arduino:with-hidden-vars
   name: I have some hidden variables
+  author: Arduino
   variables:
   - name: HIDDEN_VAR
     default_value: /i/am/hidden
@@ -1031,6 +1044,7 @@ func TestAppBrickInstancesList(t *testing.T) {
 
 				require.Equal(t, "arduino:weather_forecast", brick.ID)
 				require.Equal(t, "Weather Forecast", brick.Name)
+				require.Equal(t, "Get the weather forecast", brick.Description)
 				require.Equal(t, "miscellaneous", brick.Category)
 				require.Equal(t, "installed", brick.Status)
 				require.Equal(t, "Arduino", brick.Author)
@@ -1200,7 +1214,7 @@ func TestAppBrickInstancesOfARelease(t *testing.T) {
 	appDir := paths.New(t.TempDir(), "release")
 	require.NoError(t, appDir.Join("python").MkdirAll())
 	require.NoError(t, appDir.Join("python", "main.py").WriteFile([]byte("")))
-	require.NoError(t, appDir.Join("app.yaml").WriteFile([]byte("name: Release\nbricks:\n- acme:hello (1.0.0):\n")))
+	require.NoError(t, appDir.Join("app.yaml").WriteFile([]byte("name: Release\nbricks:\n- acme:hello:\n    version: 1.0.0\n")))
 	require.NoError(t, appDir.Join(app.ReleaseManifestFileName).WriteFile([]byte("name: Release\n")))
 	require.NoError(t, appDir.Join(".cache").MkdirAll())
 	require.NoError(t, appDir.Join(".cache", "bricks-list.yaml").WriteFile([]byte(
@@ -1238,18 +1252,26 @@ func TestAppBrickInstancesOfARelease(t *testing.T) {
 
 func TestAppBrickInstancesThirdParty(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
-	writeInstalled := func(version, variable string) {
+	writeInstalled := func(version, variable, author string) {
 		dir := bricksDir.Join("acme", "weather", version, "src", "weather")
 		require.NoError(t, dir.MkdirAll())
-		config := "id: acme:weather\nname: Weather " + version + "\nvariables:\n  - name: " + variable + "\n    default_value: x\n"
+		config := "id: acme:weather\nname: Weather " + version + "\n"
+		if author != "" {
+			config += "author: " + author + "\n"
+		}
+		config += "description: Weather " + version + " forecast\nvariables:\n  - name: " + variable + "\n    default_value: x\n"
 		require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte(config)))
 	}
-	writeInstalled("1.0.0", "CITY")
-	writeInstalled("2.0.0", "LOCATION")
+	writeInstalled("1.0.0", "CITY", "ACME Weather")
+	writeInstalled("2.0.0", "LOCATION", "")
 
 	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 	require.NoError(t, err)
-	svc := NewService(&modelsindex.ModelsIndex{}, bricksIndex.WithInstalledBricks(bricksDir), nil)
+	// acme:radio is not in the remote index.
+	remoteIndex := &bricksindex.RemoteIndex{Bricks: []bricksindex.RemoteBrick{
+		{ID: "acme:audio", Namespace: "acme", Author: "ACME Audio", Name: "Audio", Description: "Plays audio"},
+	}}
+	svc := NewService(&modelsindex.ModelsIndex{}, bricksIndex.WithInstalledBricks(bricksDir), remoteIndex)
 
 	a := &app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{
 		{ID: "acme:weather", Version: "1.0.0"},
@@ -1264,17 +1286,47 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		})
 		require.Equal(t, []string{
 			"acme:weather@1.0.0 Weather 1.0.0 installed",
-			"acme:audio@1.2.0 acme:audio not_installed",
-			"acme:radio@ acme:radio not_installed",
+			"acme:audio@1.2.0 Audio not_installed",                                  // the name in the remote index
+			"acme:radio@ acme:radio not_installed",                                  // not in the remote index: named after its id
 			"arduino:dbstorage_sqlstore@1.0.0 arduino:dbstorage_sqlstore not_found", // a built-in brick cannot be pinned
 		}, got)
 		require.Equal(t, []BrickConfigVariable{{Name: "CITY", Value: "x"}}, svc.AppBrickInstancesList(a).BrickInstances[0].ConfigVariables)
+	})
+
+	t.Run("list descriptions", func(t *testing.T) {
+		got := f.Map(svc.AppBrickInstancesList(a).BrickInstances, func(b AppBrickInstanceListItem) string { return b.Description })
+		require.Equal(t, []string{
+			"Weather 1.0.0 forecast", // of the pinned version
+			"Plays audio",            // not installed: from the remote index
+			"",                       // not installed and not in the remote index
+			"",                       // not found
+		}, got)
+	})
+
+	t.Run("list authors", func(t *testing.T) {
+		got := f.Map(svc.AppBrickInstancesList(a).BrickInstances, func(b AppBrickInstanceListItem) string { return b.Author })
+		require.Equal(t, []string{
+			"ACME Weather", // installed: from its brick_config.yaml, not the namespace
+			"ACME Audio",   // not installed: from the remote index
+			"",             // not installed and not in the remote index
+			"",             // not found
+		}, got)
+	})
+
+	t.Run("author of an installed brick without one in its brick_config.yaml", func(t *testing.T) {
+		a := &app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:weather", Version: "2.0.0"}}}}
+		require.Empty(t, svc.AppBrickInstancesList(a).BrickInstances[0].Author)
+		res, err := svc.AppBrickInstanceDetails(t.Context(), a, "acme:weather")
+		require.NoError(t, err)
+		require.Empty(t, res.Author)
 	})
 
 	t.Run("details of the pinned version", func(t *testing.T) {
 		res, err := svc.AppBrickInstanceDetails(t.Context(), a, "acme:weather")
 		require.NoError(t, err)
 		require.Equal(t, "Weather 1.0.0", res.Name)
+		require.Equal(t, "ACME Weather", res.Author)
+		require.Equal(t, "Weather 1.0.0 forecast", res.Description)
 		require.Equal(t, "1.0.0", res.Version)
 		require.Equal(t, "installed", res.Status)
 		require.Equal(t, []BrickConfigVariable{{Name: "CITY", Value: "x"}}, res.ConfigVariables)
@@ -1285,7 +1337,9 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, AppBrickInstanceDetails{
 			ID:               "acme:audio",
-			Name:             "acme:audio",
+			Name:             "Audio",
+			Author:           "ACME Audio",
+			Description:      "Plays audio",
 			Status:           "not_installed",
 			Version:          "1.2.0",
 			CompatibleModels: []AIModel{},

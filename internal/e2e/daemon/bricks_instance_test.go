@@ -81,7 +81,7 @@ func TestGetAppBrickInstances(t *testing.T) {
 		require.Len(t, *brickInstances.JSON200.Bricks, 1)
 		require.Equal(t, ImageClassifactionBrickID, *(*brickInstances.JSON200.Bricks)[0].Id)
 		require.Nil(t, (*brickInstances.JSON200.Bricks)[0].ConfigVariables)
-		require.Equal(t, "Arduino", *(*brickInstances.JSON200.Bricks)[0].Author)
+		require.Equal(t, builtInAuthor(t, ImageClassifactionBrickID), deref((*brickInstances.JSON200.Bricks)[0].Author))
 		require.Equal(t, "video", *(*brickInstances.JSON200.Bricks)[0].Category)
 		require.True(t, *(*brickInstances.JSON200.Bricks)[0].RequireModel)
 		require.Nil(t, (*brickInstances.JSON200.Bricks)[0].Variables)

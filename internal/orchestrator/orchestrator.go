@@ -76,6 +76,8 @@ type StreamMessage struct {
 type Progress struct {
 	Name     string
 	Progress float32
+	Current  int64
+	Total    int64
 }
 
 func (p *StreamMessage) IsData() bool           { return p.data != "" }
@@ -189,7 +191,7 @@ func StartApp(
 
 	cb(StreamMessage{progress: &Progress{Name: "preparing", Progress: 0.0}})
 
-	if err := updateSketch(ctx, verbose, platform, appToStart, cb); err != nil {
+	if err := updateSketch(ctx, verbose, platform, appToStart, false, cb); err != nil {
 		return err
 	}
 
@@ -1122,7 +1124,7 @@ func restartInPlace(
 	cb(StreamMessage{data: fmt.Sprintf("Restarting app %q", appToStart.Name)})
 	cb(StreamMessage{progress: &Progress{Name: "preparing", Progress: 0.0}})
 
-	if err := updateSketch(ctx, verbose, platform, appToStart, cb); err != nil {
+	if err := updateSketch(ctx, verbose, platform, appToStart, true, cb); err != nil {
 		return err
 	}
 
@@ -1190,7 +1192,7 @@ func restartInPlace(
 
 // updateSketch puts the sketch of the app on the micro: a release uploads the firmware it
 // ships, an editable app is compiled first.
-func updateSketch(ctx context.Context, verbose bool, platform platform.Platform, appToStart app.ArduinoApp, cb func(StreamMessage)) error {
+func updateSketch(ctx context.Context, verbose bool, platform platform.Platform, appToStart app.ArduinoApp, skipUnchanged bool, cb func(StreamMessage)) error {
 	if _, ok := appToStart.GetSketchPath(); !ok {
 		return nil
 	}
@@ -1218,7 +1220,7 @@ func updateSketch(ctx context.Context, verbose bool, platform platform.Platform,
 			}
 		}
 
-		if err := compileUploadSketch(ctx, verbose, platform, appToStart, sketchCallbackWriter); err != nil {
+		if err := compileUploadSketch(ctx, verbose, platform, appToStart, skipUnchanged, sketchCallbackWriter); err != nil {
 			return err
 		}
 	}
@@ -1309,6 +1311,7 @@ func compileUploadSketch(
 	verbose bool,
 	platform platform.Platform,
 	arduinoApp app.ArduinoApp,
+	skipUnchanged bool,
 	w io.Writer,
 ) error {
 	sketchPath, ok := arduinoApp.GetSketchPath()
@@ -1321,6 +1324,16 @@ func compileUploadSketch(
 		return fmt.Errorf("failed to create build directory: %w", err)
 	}
 
+	if skipUnchanged {
+		if uploaded, err := uploadUnchangedSketch(ctx, platform, sketchPath, buildPath, w); err != nil || uploaded {
+			return err
+		}
+	}
+	// Getting here means a build is needed. Delete any existing, stale, fingerprint file.
+	if err := removeSketchFingerprint(buildPath); err != nil {
+		return fmt.Errorf("failed to remove the sketch fingerprint: %w", err)
+	}
+
 	srv, inst, err := initializeArduinoCli(ctx, sketchPath, w)
 	if err != nil {
 		return err
@@ -1329,15 +1342,17 @@ func compileUploadSketch(
 		_, _ = srv.Destroy(ctx, &rpc.DestroyRequest{Instance: inst})
 	}()
 
-	menuOptions, err := GetPlatformMenuOptions(ctx, platform)
+	boardInfo, err := getBoardDetails(ctx, platform)
 	if err != nil {
-		slog.Warn("failed to get platform menu options", slog.String("error", err.Error()))
+		slog.Warn("failed to get board details", slog.String("error", err.Error()))
 	}
-	fqbn := platform.FQBN
-	if menuOptions.Has(WaitForApp) {
-		fqbn += ":" + WaitForApp.String()
+	fqbn, useLegacyFlashToRam := sketchFQBN(platform, boardMenuOptions(boardInfo))
+
+	// The fingerprint of the inputs, computed before the build reads them.
+	var hash string
+	if boardInfo != nil {
+		hash = sketchBuildFingerprint(ctx, srv, sketchPath, fqbn, useLegacyFlashToRam, boardInfo.GetVersion())
 	}
-	useLegacyFlashToRam := !menuOptions.Has(WaitForApp) && platform.SupportFlashToRam()
 
 	// Compile the sketch
 	if err := compileSketch(
@@ -1347,6 +1362,13 @@ func compileUploadSketch(
 		verbose, w,
 	); err != nil {
 		return err
+	}
+	if hash != "" {
+		// Every build records its fingerprint, so that a later restart can skip the build
+		// when the sketch did not change.
+		if err := saveSketchFingerprint(buildPath, sketchPath, hash); err != nil {
+			slog.Warn("failed to save the sketch fingerprint", slog.String("error", err.Error()))
+		}
 	}
 
 	// Upload the sketch

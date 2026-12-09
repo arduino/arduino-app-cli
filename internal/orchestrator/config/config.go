@@ -18,11 +18,15 @@ import (
 	"github.com/arduino/go-paths-helper"
 	semver "go.bug.st/relaxed-semver"
 
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
 // runnerVersion do not edit, this is generate with `task bump:runner-version`
 var RunnerVersion = "0.14.0rc3"
+
+// defaultBricksIndexURL is the default URL for the Arduino Bricks index file.
+const defaultBricksIndexURL = "https://downloads.arduino.cc/bricks/brick-index.tar.bz2"
 
 type Configuration struct {
 	appsDir                          *paths.Path
@@ -39,7 +43,7 @@ type Configuration struct {
 	AllowRoot                        bool
 	LibrariesAPIURL                  *url.URL
 	EdgeImpulseAPIURL                *url.URL
-	BricksIndexURL                   *url.URL
+	BricksIndex                      *bricksindex.IndexResource
 	ArduinoPlatformVersionConstraint semver.Constraint
 }
 
@@ -147,11 +151,20 @@ func NewFromEnv() (Configuration, error) {
 	}
 
 	// TODO: set the default URL of the bricks index once it is final.
-	var parsedBricksIndexURL *url.URL
-	if bricksIndexURL := os.Getenv("ARDUINO_APP_CLI__BRICKS_INDEX_URL"); bricksIndexURL != "" {
-		parsedBricksIndexURL, err = url.Parse(bricksIndexURL)
+	var bricksIndex *bricksindex.IndexResource
+	{
+		bricksIndexURL := cmp.Or(os.Getenv("ARDUINO_APP_CLI__BRICKS_INDEX_URL"), defaultBricksIndexURL)
+		parsedBricksIndexURL, err := url.Parse(bricksIndexURL)
 		if err != nil {
 			return Configuration{}, fmt.Errorf("invalid ARDUINO_APP_CLI__BRICKS_INDEX_URL: %w", err)
+		}
+		// The index must be signed by Arduino, unless the check is disabled to use an index
+		// that is not published by Arduino, e.g. during development.
+		if skip, _ := strconv.ParseBool(os.Getenv("ARDUINO_APP_CLI__BRICKS_INDEX_SKIP_SIGNATURE_VERIFICATION")); skip {
+			slog.Warn("The signature of the bricks index is not verified")
+			bricksIndex = &bricksindex.IndexResource{URL: parsedBricksIndexURL}
+		} else {
+			bricksIndex = bricksindex.NewSignedIndexResource(parsedBricksIndexURL)
 		}
 	}
 
@@ -176,7 +189,7 @@ func NewFromEnv() (Configuration, error) {
 		AllowRoot:                        allowRoot,
 		LibrariesAPIURL:                  parsedLibrariesURL,
 		EdgeImpulseAPIURL:                parsedEdgeImpulseURL,
-		BricksIndexURL:                   parsedBricksIndexURL,
+		BricksIndex:                      bricksIndex,
 		ArduinoPlatformVersionConstraint: constraint,
 	}
 
@@ -195,19 +208,13 @@ func (c *Configuration) EnsureFolders() error {
 	if err := c.ModelsDir().MkdirAll(); err != nil {
 		return err
 	}
-	if err := c.AssetDir().MkdirAll(); err != nil {
-		return err
-	}
-	if err := chmodSharedDir(c.AssetDir()); err != nil {
+	if err := mkSharedDirAll(c.AssetDir()); err != nil {
 		return err
 	}
 	if err := c.CustomModelsDir().MkdirAll(); err != nil {
 		return err
 	}
-	if err := c.ReleasesDir().MkdirAll(); err != nil {
-		return err
-	}
-	if err := chmodSharedDir(c.ReleasesDir()); err != nil {
+	if err := mkSharedDirAll(c.ReleasesDir()); err != nil {
 		return err
 	}
 
@@ -234,7 +241,7 @@ func (c *Configuration) ReleasesDir() *paths.Path {
 	return c.releasesDir
 }
 
-// BricksIndexDir holds the bricks index, as downloaded from BricksIndexURL.
+// BricksIndexDir holds the bricks index, as downloaded from BricksIndex.
 func (c *Configuration) BricksIndexDir() *paths.Path {
 	return c.dataDir
 }
@@ -301,6 +308,18 @@ func (c *Configuration) MkTempAssetDir() (*paths.Path, error) {
 		return nil, err
 	}
 	return dir, nil
+}
+
+// mkSharedDirAll creates the dir and makes it shared. A dir that already exists is left as
+// it is: it may be owned by another user, who is the only one allowed to chmod it.
+func mkSharedDirAll(dir *paths.Path) error {
+	if dir.Exist() {
+		return nil
+	}
+	if err := dir.MkdirAll(); err != nil {
+		return err
+	}
+	return chmodSharedDir(dir)
 }
 
 // chmodSharedDir sets 0775 plus the setgid bit, so that what is created inside inherits
