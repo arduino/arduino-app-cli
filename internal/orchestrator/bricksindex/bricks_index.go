@@ -460,6 +460,14 @@ func LoadBrickDir(platform platform.Platform, dir *paths.Path, source string) (B
 	return brick, nil
 }
 
+// AuthorOrApp returns the author of the brick. A local brick without one gets its source, "App".
+func (b Brick) AuthorOrApp() string {
+	if b.Author == "" && b.Source == "App" {
+		return b.Source
+	}
+	return b.Author
+}
+
 // SupportsBoard reports whether the brick can run on the board of the platform.
 func (b Brick) SupportsBoard(platform platform.Platform) bool {
 	return supportsBoard(b.SupportedBoards, platform)
