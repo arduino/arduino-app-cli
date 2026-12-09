@@ -36,7 +36,7 @@ func VerifyArduinoDetachedSignature(targetPath *paths.Path, signaturePath *paths
 // signature from the public key in keyPath.
 // If any of the above conditions fails this function returns false.
 // The PGP entity in the trusted keychain that produced the signature is returned too.
-func VerifyDetachedSignature(targetPath *paths.Path, signaturePath *paths.Path, keyPath *paths.Path) (bool, *openpgp.Entity, error) {
+func VerifyDetachedSignature(targetPath, signaturePath, keyPath *paths.Path) (bool, *openpgp.Entity, error) {
 	keyring, err := keyPath.Open()
 	if err != nil {
 		return false, nil, fmt.Errorf("opening signature keys: %w", err)

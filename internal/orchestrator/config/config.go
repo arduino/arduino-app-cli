@@ -25,6 +25,9 @@ import (
 // runnerVersion do not edit, this is generate with `task bump:runner-version`
 var RunnerVersion = "0.14.0rc3"
 
+// defaultBricksIndexURL is the default URL for the Arduino Bricks index file.
+const defaultBricksIndexURL = "https://downloads.arduino.cc/bricks/brick-index.tar.bz2"
+
 type Configuration struct {
 	appsDir                          *paths.Path
 	dataDir                          *paths.Path
@@ -150,7 +153,7 @@ func NewFromEnv() (Configuration, error) {
 	// TODO: set the default URL of the bricks index once it is final.
 	var bricksIndex *bricksindex.IndexResource
 	{
-		bricksIndexURL := cmp.Or(os.Getenv("ARDUINO_APP_CLI__BRICKS_INDEX_URL"), "https://downloads.arduino.cc/bricks/brick-index.tar.bz2")
+		bricksIndexURL := cmp.Or(os.Getenv("ARDUINO_APP_CLI__BRICKS_INDEX_URL"), defaultBricksIndexURL)
 		parsedBricksIndexURL, err := url.Parse(bricksIndexURL)
 		if err != nil {
 			return Configuration{}, fmt.Errorf("invalid ARDUINO_APP_CLI__BRICKS_INDEX_URL: %w", err)
