@@ -87,7 +87,7 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 		item := BrickListItem{
 			ID:           brick.ID,
 			Name:         brick.Name,
-			Author:       brick.Author,
+			Author:       authorOf(brick),
 			Description:  brick.Description,
 			Category:     brick.Category,
 			RequireModel: brick.RequireModel,
@@ -173,7 +173,7 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 		res.BrickInstances[i] = AppBrickInstanceListItem{
 			ID:              brick.ID,
 			Name:            brick.Name,
-			Author:          brick.Author,
+			Author:          authorOf(*brick),
 			Namespace:       brick.Namespace,
 			Description:     brick.Description,
 			Category:        brick.Category,
@@ -189,6 +189,14 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 
 	}
 	return res
+}
+
+// authorOf returns the author of the brick. A local brick without one gets its source, "App".
+func authorOf(brick bricksindex.Brick) string {
+	if brick.Author == "" && brick.Source == "App" {
+		return brick.Source
+	}
+	return brick.Author
 }
 
 // remoteInfo returns the name, the author and the description of a brick that is not on the
@@ -258,7 +266,7 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 	return AppBrickInstanceDetails{
 		ID:               brickID,
 		Name:             brick.Name,
-		Author:           brick.Author,
+		Author:           authorOf(*brick),
 		Namespace:        brick.Namespace,
 		Description:      brick.Description,
 		Category:         brick.Category,
@@ -376,7 +384,7 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 	return BrickDetailsResult{
 		ID:                        id,
 		Name:                      brick.Name,
-		Author:                    brick.Author,
+		Author:                    authorOf(*brick),
 		Description:               brick.Description,
 		Category:                  brick.Category,
 		RequireModel:              brick.RequireModel,
