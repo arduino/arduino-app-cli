@@ -54,14 +54,12 @@ func (md Brick) Reference() string {
 }
 
 func (md *Brick) UnmarshalYAML(data []byte) error {
-	// check if string
 	var s string
 	if err := yaml.Unmarshal(data, &s); err == nil {
 		md.ID = s
 		return nil
 	}
 
-	// if not a string, try with Brick
 	type brickAlias Brick // avoid recursion calls to Brick.UnmarshalYAML
 	m := map[string]brickAlias{}
 	if err := yaml.Unmarshal(data, &m); err != nil {
@@ -77,7 +75,7 @@ func (md *Brick) UnmarshalYAML(data []byte) error {
 	}
 
 	id := keys[0]
-	alias := m[keys[0]]
+	alias := m[id]
 
 	*md = Brick(alias)
 	md.ID = id
