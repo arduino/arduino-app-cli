@@ -232,6 +232,8 @@ func stopAppWithCmd(ctx context.Context, docker command.Cli, platform platform.P
 		cb = func(StreamMessage) {}
 	}
 
+	ctx = context.WithoutCancel(ctx)
+
 	switch cmd {
 	case "stop":
 		cb(StreamMessage{data: fmt.Sprintf("Stopping app %q", app.Name)})
