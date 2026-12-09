@@ -23,7 +23,7 @@ import (
 )
 
 // runnerVersion do not edit, this is generate with `task bump:runner-version`
-var RunnerVersion = "0.14.0rc3"
+var RunnerVersion = "0.14.0rc4"
 
 // defaultBricksIndexURL is the default URL for the Arduino Bricks index file.
 const defaultBricksIndexURL = "https://downloads.arduino.cc/bricks/brick-index.tar.bz2"
