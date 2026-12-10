@@ -370,6 +370,37 @@ bricks:
 			},
 			wantErr: false,
 		},
+		{
+			name: "with {} after brick id",
+			fileBody: `
+name: Image detection with UI
+description: Image detection with UI
+ports:
+- 7860
+bricks:
+- arduino:arduino_cloud: {}
+- arduino:video_image_classification:
+    model: vision/yolo11
+    variables:
+      VIDEO_DEVICE: /dev/my_camera
+`,
+			want: AppDescriptor{
+				Name:        "Image detection with UI",
+				Description: "Image detection with UI",
+				Ports:       []int{7860},
+				Bricks: []Brick{
+					{ID: "arduino:arduino_cloud"},
+					{
+						ID:    "arduino:video_image_classification",
+						Model: "vision/yolo11",
+						Variables: map[string]string{
+							"VIDEO_DEVICE": "/dev/my_camera",
+						},
+					},
+				},
+			},
+			wantErr: false,
+		},
 	}
 
 	for _, tt := range tests {
