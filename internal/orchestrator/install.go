@@ -68,18 +68,13 @@ func InstallRelease(
 		return InstallReleaseResult{}, fmt.Errorf("%w: %s not found", ErrBadRequest, archive)
 	}
 
-	// The name is read before extracting: the staging dir is named after it, and a
-	// release already installed is refused before writing anything.
+	// The name is read before extracting: the staging dir is named after it.
 	releaseName, err := readReleaseName(archive)
 	if err != nil {
 		return InstallReleaseResult{}, err
 	}
 	if !app.IsValidFolderName(releaseName) {
 		return InstallReleaseResult{}, fmt.Errorf("%w: release name %q is not valid", ErrBadRequest, releaseName)
-	}
-	releasePath := cfg.ReleasesDir().Join(releaseName)
-	if releasePath.Exist() {
-		return InstallReleaseResult{}, fmt.Errorf("%w: %s is already installed", ErrAppAlreadyExists, releaseName)
 	}
 
 	// Staged beside what it installs, so that installing it is a rename on the same
@@ -115,7 +110,7 @@ func InstallRelease(
 		return InstallReleaseResult{}, fmt.Errorf("%w: the release does not hold a valid app: %v", ErrBadRequest, err)
 	}
 
-	// Checked again: another install may have taken the name while this one extracted.
+	releasePath := cfg.ReleasesDir().Join(releaseName)
 	if releasePath.Exist() {
 		return InstallReleaseResult{}, fmt.Errorf("%w: %s is already installed", ErrAppAlreadyExists, releaseName)
 	}
