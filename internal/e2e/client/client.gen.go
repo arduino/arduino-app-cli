@@ -17,6 +17,27 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for BrickSource.
+const (
+	Builtin BrickSource = "builtin"
+	Index   BrickSource = "index"
+	Local   BrickSource = "local"
+)
+
+// Valid indicates whether the value is a known member of the BrickSource enum.
+func (e BrickSource) Valid() bool {
+	switch e {
+	case Builtin:
+		return true
+	case Index:
+		return true
+	case Local:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ModelOrigin.
 const (
 	Curated                ModelOrigin = "curated"
@@ -334,8 +355,10 @@ type BrickDetailsResult struct {
 	Readme                    *string                `json:"readme,omitempty"`
 	ReadmeUrl                 *string                `json:"readme_url,omitempty"`
 	RequireModel              *bool                  `json:"require_model,omitempty"`
-	Source                    *string                `json:"source,omitempty"`
-	UsedByApps                *[]AppReference        `json:"used_by_apps,omitempty"`
+
+	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
+	Source     *BrickSource    `json:"source,omitempty"`
+	UsedByApps *[]AppReference `json:"used_by_apps,omitempty"`
 
 	// Variables Deprecated: use config_variables instead. This field is kept for backward compatibility.
 	Variables *map[string]BrickVariable `json:"variables,omitempty"`
@@ -351,22 +374,27 @@ type BrickExamples struct {
 
 // BrickListItem defines model for BrickListItem.
 type BrickListItem struct {
-	Author       *string         `json:"author,omitempty"`
-	Category     *string         `json:"category,omitempty"`
-	Description  *string         `json:"description,omitempty"`
-	Id           *string         `json:"id,omitempty"`
-	Name         *string         `json:"name,omitempty"`
-	Namespace    *string         `json:"namespace,omitempty"`
-	Orphan       *bool           `json:"orphan,omitempty"`
-	RequireModel *bool           `json:"require_model,omitempty"`
-	Source       *string         `json:"source,omitempty"`
-	Versions     *[]BrickVersion `json:"versions,omitempty"`
+	Author       *string `json:"author,omitempty"`
+	Category     *string `json:"category,omitempty"`
+	Description  *string `json:"description,omitempty"`
+	Id           *string `json:"id,omitempty"`
+	Name         *string `json:"name,omitempty"`
+	Namespace    *string `json:"namespace,omitempty"`
+	Orphan       *bool   `json:"orphan,omitempty"`
+	RequireModel *bool   `json:"require_model,omitempty"`
+
+	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
+	Source   *BrickSource    `json:"source,omitempty"`
+	Versions *[]BrickVersion `json:"versions,omitempty"`
 }
 
 // BrickListResult defines model for BrickListResult.
 type BrickListResult struct {
 	Bricks *[]BrickListItem `json:"bricks,omitempty"`
 }
+
+// BrickSource Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
+type BrickSource string
 
 // BrickUninstallErrorResponse defines model for BrickUninstallErrorResponse.
 type BrickUninstallErrorResponse struct {

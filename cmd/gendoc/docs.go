@@ -24,6 +24,7 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/orchestrator"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricks"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/modelsindex"
 	"github.com/arduino/arduino-app-cli/internal/update"
 )
@@ -101,6 +102,19 @@ func NewOpenApiGenerator(version string) *Generator {
 				Type:        new(openapi3.SchemaTypeString),
 				Description: new("Where the model came from: \"curated\" is declared by the internal model list and installs from its id alone, \"user\" was downloaded from a source the caller supplied and needs that source again, \"edge-impulse-user-project\" was deployed from the caller's own Edge Impulse project."),
 				ReflectType: reflect.TypeOf(modelsindex.ModelOrigin("")),
+			},
+		},
+	)
+
+	reflector.Spec.Components.Schemas.WithMapOfSchemaOrRefValuesItem(
+		"BrickSource",
+		openapi3.SchemaOrRef{
+			Schema: &openapi3.Schema{
+				UniqueItems: new(true),
+				Enum:        f.Map(bricksindex.Source("").AllowedSources(), func(v bricksindex.Source) any { return v }),
+				Type:        new(openapi3.SchemaTypeString),
+				Description: new("Where the brick comes from: \"builtin\" ships with the cli, \"local\" is a brick of the app, \"index\" is from the remote bricks index."),
+				ReflectType: reflect.TypeOf(bricksindex.Source("")),
 			},
 		},
 	)
@@ -310,6 +324,10 @@ func NewOpenApiGenerator(version string) *Generator {
 			}
 			if params.Value.Type() == reflect.TypeOf(modelsindex.ModelOrigin("")) {
 				params.Schema.WithRef("#/components/schemas/ModelOrigin")
+				return true, nil
+			}
+			if params.Value.Type() == reflect.TypeOf(bricksindex.Source("")) {
+				params.Schema.WithRef("#/components/schemas/BrickSource")
 				return true, nil
 			}
 			return false, nil

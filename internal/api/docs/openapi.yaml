@@ -2399,7 +2399,7 @@ components:
         require_model:
           type: boolean
         source:
-          type: string
+          $ref: '#/components/schemas/BrickSource'
         used_by_apps:
           items:
             $ref: '#/components/schemas/AppReference'
@@ -2447,7 +2447,7 @@ components:
         require_model:
           type: boolean
         source:
-          type: string
+          $ref: '#/components/schemas/BrickSource'
         versions:
           items:
             $ref: '#/components/schemas/BrickVersion'
@@ -2461,6 +2461,15 @@ components:
           nullable: true
           type: array
       type: object
+    BrickSource:
+      description: 'Where the brick comes from: "builtin" ships with the cli, "local"
+        is a brick of the app, "index" is from the remote bricks index.'
+      enum:
+      - builtin
+      - local
+      - index
+      type: string
+      uniqueItems: true
     BrickUninstallErrorResponse:
       properties:
         details:

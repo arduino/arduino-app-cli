@@ -51,6 +51,10 @@ func (s Source) IsLocal() bool { return s == Local }
 // IsIndex reports whether the brick comes from the remote bricks index.
 func (s Source) IsIndex() bool { return s == Index }
 
+func (s Source) AllowedSources() []Source {
+	return []Source{BuiltIn, Local, Index}
+}
+
 // WithAppBricks returns a copy of the index that includes the bricks of an app.
 func (b *BricksIndex) WithAppBricks(bricks []Brick) *BricksIndex {
 	c := *b
