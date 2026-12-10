@@ -37,7 +37,7 @@ type BricksIndex struct {
 type Source string
 
 const (
-	BuiltIn Source = "built-in"
+	BuiltIn Source = "builtin"
 	Local   Source = "local"
 	Index   Source = "index"
 )
