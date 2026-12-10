@@ -448,10 +448,9 @@ func TestIsValidFolderName(t *testing.T) {
 func TestReleaseBricksFromTheBoard(t *testing.T) {
 	appDir := paths.New(t.TempDir())
 	require.NoError(t, appDir.Join(".cache").MkdirAll())
+	require.NoError(t, appDir.Join(".cache", "bricks-list.yaml").WriteFile([]byte("bricks:\n  - id: arduino:web_ui\n    name: Web UI\n")))
 	frozen := `
 bricks:
-  - id: arduino:web_ui
-    name: Web UI
   - id: acme:hello
     name: Hello
     version: 1.0.0
@@ -459,7 +458,7 @@ bricks:
       - name: HELLO_TOKEN
         secret: true
 `
-	require.NoError(t, appDir.Join(".cache", "bricks-list.yaml").WriteFile([]byte(frozen)))
+	require.NoError(t, appDir.Join(".cache", "frozen-bricks-config.yaml").WriteFile([]byte(frozen)))
 	releaseApp := ArduinoApp{
 		FullPath:   appDir,
 		Descriptor: AppDescriptor{Bricks: []Brick{{ID: "arduino:web_ui"}, {ID: "acme:hello", Version: "1.0.0"}}},
@@ -481,7 +480,8 @@ bricks:
 	assert.Contains(t, releaseApp.Secrets(board), "HELLO_TOKEN")
 	assert.False(t, bricks.IsBuiltIn("acme:hello"))
 	assert.False(t, bricks.IsInstalled("acme:hello", "1.0.0"), "the board has not installed the brick yet")
-	assert.Empty(t, board.BuiltInBricks, "the index of the board is not modified")
+	_, found = board.FindBrick("acme:hello", "1.0.0")
+	assert.False(t, found, "the index of the board is not modified")
 
 	brickDir := bricksDir.Join("acme", "hello", "1.0.0", "src", "hello")
 	require.NoError(t, brickDir.MkdirAll())

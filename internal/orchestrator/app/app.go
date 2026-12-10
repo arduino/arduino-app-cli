@@ -320,14 +320,10 @@ func (a *ArduinoApp) FindBrick(index *bricksindex.BricksIndex, id string) (*bric
 // release, so it may hold neither the brick nor the same definition of it. Only the
 // config of a brick is read from here, so no board fact is resolved.
 //
-// The release does not ship the files of the bricks from the bricks index it is pinned to:
-// they are the ones installed in bricksDir, on the board.
+// The release ships only the configs of the bricks from the bricks index it is pinned to, and
+// they are the ones that count: their files are the ones installed in bricksDir, on the board.
 func (a *ArduinoApp) ReleaseBricks(bricksDir *paths.Path) (*bricksindex.BricksIndex, error) {
-	frozen, err := bricksindex.Load(platform.Platform{}, a.ProvisioningStateDir())
-	if err != nil {
-		return nil, err
-	}
-	return frozen.WithInstalledBricks(bricksDir), nil
+	return bricksindex.LoadRelease(platform.Platform{}, a.ProvisioningStateDir(), bricksDir)
 }
 
 // Models is the models index to validate the app against: a release answers with the one

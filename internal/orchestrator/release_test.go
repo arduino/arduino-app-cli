@@ -235,7 +235,12 @@ handlers:
 	require.NoError(t, err)
 
 	localBrick := bricksindex.Brick{ID: "local:my_brick"}
-	bricksIndex := &bricksindex.BricksIndex{
+	// A brick from the bricks index, installed in the version the app pins it to.
+	helloDir := cfg.BricksDir().Join("acme", "hello", "1.0.0", "src", "hello")
+	require.NoError(t, helloDir.MkdirAll())
+	require.NoError(t, helloDir.Join("brick_config.yaml").WriteFile([]byte(
+		"id: acme:hello\nname: Hello\nvariables:\n  - name: GREETING\n    default_value: hi\n")))
+	bricksIndex := (&bricksindex.BricksIndex{
 		BuiltInBricks: []bricksindex.Brick{
 			{ID: "arduino:tts", RequireModel: true, ModelName: "piper-tts-en"},
 			{ID: "arduino:image_classification", RequireModel: true, ModelName: "ei:efficientnet-b4"},
@@ -244,7 +249,7 @@ handlers:
 			{ID: "arduino:asr", RequireModel: true, ModelName: "whisper-base"},
 		},
 		AppBricks: []bricksindex.Brick{localBrick},
-	}
+	}).WithInstalledBricks(cfg.BricksDir())
 	appToBuild := app.ArduinoApp{
 		Name:        "my-app",
 		LocalBricks: []bricksindex.Brick{localBrick},
@@ -253,6 +258,7 @@ handlers:
 			{ID: "arduino:tts", Model: "piper-tts-en"},
 			{ID: "arduino:image_classification", Model: "ei:efficientnet-b4"},
 			{ID: "arduino:asr"},
+			{ID: "acme:hello", Version: "1.0.0"},
 		}},
 	}
 
@@ -264,10 +270,19 @@ handlers:
 	require.NoError(t, err)
 	var bricks bricksindex.YamlBricksIndex
 	require.NoError(t, yaml.Unmarshal(content, &bricks))
-	// The brick the app brings along ships in src, so the index does not state it.
+	// The brick the app brings along ships in src, so the index does not state it, and the
+	// one from the bricks index is frozen apart.
 	assert.Equal(t, []string{"arduino:tts", "arduino:image_classification", "arduino:asr"},
 		[]string{bricks.Bricks[0].ID, bricks.Bricks[1].ID, bricks.Bricks[2].ID})
 	assert.Len(t, bricks.Bricks, 3)
+
+	// The board reads the frozen bricks back as the release ships them.
+	frozenBricks, err := bricksindex.LoadRelease(platform.Platform{}, prebuildDir, nil)
+	require.NoError(t, err)
+	hello, found := frozenBricks.FindBrick("acme:hello", "1.0.0")
+	require.True(t, found)
+	assert.Equal(t, []bricksindex.BrickVariable{{Name: "GREETING", DefaultValue: "hi"}}, hello.Variables)
+	assert.False(t, frozenBricks.IsBuiltIn("acme:hello"))
 
 	// The frozen index is read back the way a board reads its own.
 	frozen, err := modelsindex.Load(unoQPlatform, prebuildDir, cfg.ModelsDir(), cfg.CustomModelsDir(), nil, cfg)

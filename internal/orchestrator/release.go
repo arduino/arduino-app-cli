@@ -294,7 +294,8 @@ func stageReleaseIndexes(
 	appEnv types.Mapping,
 ) error {
 	// A brick the app brings along ships in src, so the board reads that one.
-	bricks := make([]bricksindex.Brick, 0, len(appToBuild.Descriptor.Bricks))
+	builtIn := make([]bricksindex.Brick, 0, len(appToBuild.Descriptor.Bricks))
+	fromIndex := make([]bricksindex.Brick, 0, len(appToBuild.Descriptor.Bricks))
 	for _, brick := range appToBuild.Descriptor.Bricks {
 		if slices.ContainsFunc(appToBuild.LocalBricks, func(local bricksindex.Brick) bool { return local.ID == brick.ID }) {
 			continue
@@ -303,9 +304,16 @@ func stageReleaseIndexes(
 		if !found {
 			return fmt.Errorf("brick %q is not in the index", brick.ID)
 		}
-		bricks = append(bricks, *definition)
+		if bricksIndex.IsBuiltIn(brick.ID) {
+			builtIn = append(builtIn, *definition)
+		} else {
+			fromIndex = append(fromIndex, *definition)
+		}
 	}
-	if err := bricksindex.WriteBricksList(prebuildDir, bricks); err != nil {
+	if err := bricksindex.WriteBricksList(prebuildDir, builtIn); err != nil {
+		return err
+	}
+	if err := bricksindex.WriteFrozenBricksConfig(prebuildDir, fromIndex); err != nil {
 		return err
 	}
 

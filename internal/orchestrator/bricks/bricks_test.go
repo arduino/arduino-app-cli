@@ -1217,7 +1217,7 @@ func TestAppBrickInstancesOfARelease(t *testing.T) {
 	require.NoError(t, appDir.Join("app.yaml").WriteFile([]byte("name: Release\nbricks:\n- acme:hello:\n    version: 1.0.0\n")))
 	require.NoError(t, appDir.Join(app.ReleaseManifestFileName).WriteFile([]byte("name: Release\n")))
 	require.NoError(t, appDir.Join(".cache").MkdirAll())
-	require.NoError(t, appDir.Join(".cache", "bricks-list.yaml").WriteFile([]byte(
+	require.NoError(t, appDir.Join(".cache", "frozen-bricks-config.yaml").WriteFile([]byte(
 		"bricks:\n  - id: acme:hello\n    name: Hello\n    version: 1.0.0\n    variables:\n      - name: GREETING\n        default_value: hi\n")))
 	a, err := app.Load(appDir)
 	require.NoError(t, err)
