@@ -232,6 +232,7 @@ func stopAppWithCmd(ctx context.Context, docker command.Cli, platform platform.P
 		cb = func(StreamMessage) {}
 	}
 
+	// Ignore cancellation requests, so that stopping an app is not interrupted in the middle.
 	ctx = context.WithoutCancel(ctx)
 
 	switch cmd {
