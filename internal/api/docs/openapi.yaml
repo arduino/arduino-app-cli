@@ -2365,8 +2365,6 @@ components:
           type: string
         author:
           type: string
-        built_in:
-          type: boolean
         category:
           type: string
         code_examples:
@@ -2400,6 +2398,8 @@ components:
           type: string
         require_model:
           type: boolean
+        source:
+          type: string
         used_by_apps:
           items:
             $ref: '#/components/schemas/AppReference'
@@ -2432,8 +2432,6 @@ components:
       properties:
         author:
           type: string
-        built_in:
-          type: boolean
         category:
           type: string
         description:
@@ -2448,6 +2446,8 @@ components:
           type: boolean
         require_model:
           type: boolean
+        source:
+          type: string
         versions:
           items:
             $ref: '#/components/schemas/BrickVersion'

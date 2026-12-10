@@ -73,9 +73,9 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 
 	for _, brick := range s.bricksIndex.ListBricks() {
 		installed[brick.ID] = true
-		fields := []string{brick.ID, brick.Name, brick.Namespace, brick.Source, brick.Author, brick.Description}
+		fields := []string{brick.ID, brick.Name, brick.Namespace, string(brick.Source), brick.Author, brick.Description}
 		var releases []*bricksindex.RemoteRelease
-		if brick.InstalledFromIndex() {
+		if brick.Source.IsIndex() {
 			if remoteBrick, err := s.remoteIndex.FindBrick(brick.ID); err == nil {
 				fields = append(fields, remoteBrick.ID, remoteBrick.Name, remoteBrick.Namespace, remoteBrick.Author, remoteBrick.Description)
 				releases = remoteBrick.SupportedReleases(platform)
@@ -92,9 +92,9 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 			Category:     brick.Category,
 			RequireModel: brick.RequireModel,
 			Namespace:    brick.Namespace,
-			BuiltIn:      !brick.InstalledFromIndex(),
+			Source:       brick.Source,
 		}
-		if brick.InstalledFromIndex() {
+		if brick.Source.IsIndex() {
 			item.Orphan = s.remoteIndex.IsOrphan(brick)
 			item.Versions = mergeVersions(brick.Versions, releases)
 		}
@@ -113,6 +113,7 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 			Author:      brick.Author,
 			Description: brick.Description,
 			Namespace:   brick.Namespace,
+			Source:      bricksindex.Index,
 			Versions:    versions,
 		})
 	}
@@ -325,6 +326,7 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 			Description:      remoteBrick.Description,
 			Namespace:        remoteBrick.Namespace,
 			ReadmeURL:        latest.ReadmeURL,
+			Source:           bricksindex.Index,
 			CodeExamples:     []CodeExample{},
 			UsedByApps:       []AppReference{},
 			CompatibleModels: []AIModel{},
@@ -351,11 +353,9 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 	}
 
 	examplesDir := cfg.ExamplesBaseDir().Join("bricks", brickNamespace, brickName)
-	builtIn := true
 	var orphan bool
 	var versions []BrickVersion
-	if brick.InstalledFromIndex() {
-		builtIn = false
+	if brick.Source.IsIndex() {
 		examplesDir = brick.ExamplesPath // installed from the index: <ver>/examples
 		var releases []*bricksindex.RemoteRelease
 		if remoteBrick, err := s.remoteIndex.FindBrick(brick.ID); err == nil {
@@ -388,7 +388,7 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 		CompatibleModels:          compatibleModels(ctx, s.modelsIndex.NewLookup(), brick.ID),
 		ConfigVariables:           configVariables,
 		AIFrameworksCompatibility: brick.AIFrameworksCompatibility,
-		BuiltIn:                   builtIn,
+		Source:                    brick.Source,
 		Namespace:                 brick.Namespace,
 		Orphan:                    orphan,
 		Versions:                  versions,

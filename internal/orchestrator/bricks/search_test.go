@@ -63,6 +63,7 @@ func TestSearch(t *testing.T) {
 		res := svc.Search("pwm", unoQPlatform)
 		require.Len(t, res.Bricks, 1)
 		require.Equal(t, "acme:weather", res.Bricks[0].ID)
+		require.Equal(t, bricksindex.Index, res.Bricks[0].Source)
 		require.Equal(t, "1.0.0", res.Bricks[0].Versions[1].Version)
 		require.True(t, res.Bricks[0].Versions[1].Installed)
 	})
@@ -77,12 +78,13 @@ func TestSearch(t *testing.T) {
 		res := svc.Search("receiver", unoQPlatform)
 		require.Len(t, res.Bricks, 1)
 		require.Equal(t, "acme:radio", res.Bricks[0].ID)
+		require.Equal(t, bricksindex.Index, res.Bricks[0].Source)
 		require.Empty(t, res.Bricks[0].Versions[0].Installed)
 	})
 
 	t.Run("a built-in brick matches on its fields", func(t *testing.T) {
 		res := svc.Search("sql", unoQPlatform)
 		require.Len(t, res.Bricks, 1)
-		require.True(t, res.Bricks[0].BuiltIn)
+		require.Equal(t, bricksindex.BuiltIn, res.Bricks[0].Source)
 	})
 }

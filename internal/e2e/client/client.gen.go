@@ -322,7 +322,6 @@ type BrickDetailsResult struct {
 	AiFrameworksCompatibility *[]string              `json:"ai_frameworks_compatibility,omitempty"`
 	ApiDocsPath               *string                `json:"api_docs_path,omitempty"`
 	Author                    *string                `json:"author,omitempty"`
-	BuiltIn                   *bool                  `json:"built_in,omitempty"`
 	Category                  *string                `json:"category,omitempty"`
 	CodeExamples              *[]CodeExample         `json:"code_examples,omitempty"`
 	CompatibleModels          *[]AIModel             `json:"compatible_models,omitempty"`
@@ -335,6 +334,7 @@ type BrickDetailsResult struct {
 	Readme                    *string                `json:"readme,omitempty"`
 	ReadmeUrl                 *string                `json:"readme_url,omitempty"`
 	RequireModel              *bool                  `json:"require_model,omitempty"`
+	Source                    *string                `json:"source,omitempty"`
 	UsedByApps                *[]AppReference        `json:"used_by_apps,omitempty"`
 
 	// Variables Deprecated: use config_variables instead. This field is kept for backward compatibility.
@@ -352,7 +352,6 @@ type BrickExamples struct {
 // BrickListItem defines model for BrickListItem.
 type BrickListItem struct {
 	Author       *string         `json:"author,omitempty"`
-	BuiltIn      *bool           `json:"built_in,omitempty"`
 	Category     *string         `json:"category,omitempty"`
 	Description  *string         `json:"description,omitempty"`
 	Id           *string         `json:"id,omitempty"`
@@ -360,6 +359,7 @@ type BrickListItem struct {
 	Namespace    *string         `json:"namespace,omitempty"`
 	Orphan       *bool           `json:"orphan,omitempty"`
 	RequireModel *bool           `json:"require_model,omitempty"`
+	Source       *string         `json:"source,omitempty"`
 	Versions     *[]BrickVersion `json:"versions,omitempty"`
 }
 

@@ -56,7 +56,7 @@ func TestInstalledBricks(t *testing.T) {
 	installed := (&BricksIndex{}).WithInstalledBricks(bricksDir).installedBricks()
 	got := make([]string, 0, len(installed))
 	for _, b := range installed {
-		require.Equal(t, "acme", b.Source)
+		require.Equal(t, Index, b.Source)
 		got = append(got, b.ID+"@"+versionsOf(b)+" "+b.Name)
 	}
 	require.Equal(t, []string{
@@ -90,7 +90,7 @@ func TestBricksIndexWithInstalledBricks(t *testing.T) {
 		brick, ok := index.FindBrickByID("acme:camera")
 		require.True(t, ok)
 		require.Equal(t, "1.10.0", brick.Versions[0].Version)
-		require.Equal(t, "acme", brick.Source)
+		require.Equal(t, Index, brick.Source)
 	})
 
 	t.Run("no supported version", func(t *testing.T) {

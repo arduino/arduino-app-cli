@@ -209,13 +209,14 @@ const (
 
 // loadInstalledBrick loads the release in brickDir
 func loadInstalledBrick(platform platform.Platform, brickDir *paths.Path, namespace, name string) (Brick, error) {
-	brick, err := LoadBrickDir(platform, brickDir.Join(releaseSrcDir, name), namespace)
+	brick, err := LoadBrickDir(platform, brickDir.Join(releaseSrcDir, name))
 	if err != nil {
 		return Brick{}, err
 	}
 	if id := namespace + ":" + name; brick.ID != id {
 		return Brick{}, fmt.Errorf("%s declares id %q instead of %q", brickConfigFileName, brick.ID, id)
 	}
+	brick.Source = Index
 	brick.Namespace = namespace
 	brick.ExamplesPath = brickDir.Join(releaseExamplesDir)
 	brick.DocsAPIPath = brickDir.Join(releaseDocsDir, "API.md")

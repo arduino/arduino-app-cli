@@ -409,21 +409,21 @@ func TestLoadBrickYamlBrickIndex(t *testing.T) {
 	t.Run("find a brick in local bricks", func(t *testing.T) {
 		bricksIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata/0.4.8"))
 		require.NoError(t, err)
-		brickWithLoca := bricksIndex.WithAppBricks([]Brick{{ID: "my-first-brick", Source: "another-source"}})
+		brickWithLoca := bricksIndex.WithAppBricks([]Brick{{ID: "my-first-brick", Source: Local}})
 		brick, found := brickWithLoca.FindBrickByID("my-first-brick")
 		require.True(t, found)
 		require.Equal(t, "my-first-brick", brick.ID)
-		require.Equal(t, "another-source", brick.Source)
+		require.Equal(t, Local, brick.Source)
 	})
 
 	t.Run("local brick has priority to yaml index", func(t *testing.T) {
 		bricksIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata/0.4.8"))
 		require.NoError(t, err)
-		brickWithLoca := bricksIndex.WithAppBricks([]Brick{{ID: "arduino:a-good-brick", Source: "another-source"}})
+		brickWithLoca := bricksIndex.WithAppBricks([]Brick{{ID: "arduino:a-good-brick", Source: Local}})
 		brick, found := brickWithLoca.FindBrickByID("arduino:a-good-brick")
 		require.True(t, found)
 		require.Equal(t, "arduino:a-good-brick", brick.ID)
-		require.Equal(t, "another-source", brick.Source)
+		require.Equal(t, Local, brick.Source)
 	})
 
 	t.Run("app bricks do not leak into the shared index", func(t *testing.T) {
