@@ -160,7 +160,7 @@ func (b *BricksIndex) ListBricks() []Brick {
 // Search returns the bricks of ListBricks that contain every word of query, ignoring case.
 func (b *BricksIndex) Search(query string) []Brick {
 	return slices.DeleteFunc(b.ListBricks(), func(brick Brick) bool {
-		return !MatchesQuery(query, brick.ID, brick.Name, brick.Namespace, string(brick.Source), brick.Author, brick.Description)
+		return !MatchesQuery(query, brick.ID, brick.Name, brick.Namespace, brick.Author, brick.Description)
 	})
 }
 

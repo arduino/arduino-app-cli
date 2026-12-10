@@ -73,7 +73,7 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 
 	for _, brick := range s.bricksIndex.ListBricks() {
 		installed[brick.ID] = true
-		fields := []string{brick.ID, brick.Name, brick.Namespace, string(brick.Source), brick.Author, brick.Description}
+		fields := []string{brick.ID, brick.Name, brick.Namespace, brick.Author, brick.Description}
 		var releases []*bricksindex.RemoteRelease
 		if brick.Source.IsIndex() {
 			if remoteBrick, err := s.remoteIndex.FindBrick(brick.ID); err == nil {
