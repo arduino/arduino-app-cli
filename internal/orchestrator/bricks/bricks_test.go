@@ -1213,24 +1213,25 @@ func TestAppBrickInstancesList(t *testing.T) {
 
 func TestAppBrickInstancesThirdParty(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
-	writeInstalled := func(version, variable, author string) {
+	writeInstalled := func(version, variable, author, license string) {
 		dir := bricksDir.Join("acme", "weather", version, "src", "weather")
 		require.NoError(t, dir.MkdirAll())
 		config := "id: acme:weather\nname: Weather " + version + "\n"
+		config += "license: " + license + "\nbrick_repo: https://github.com/acme/weather-" + version + "\n"
 		if author != "" {
 			config += "author: " + author + "\n"
 		}
 		config += "description: Weather " + version + " forecast\nvariables:\n  - name: " + variable + "\n    default_value: x\n"
 		require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte(config)))
 	}
-	writeInstalled("1.0.0", "CITY", "ACME Weather")
-	writeInstalled("2.0.0", "LOCATION", "")
+	writeInstalled("1.0.0", "CITY", "ACME Weather", "MIT")
+	writeInstalled("2.0.0", "LOCATION", "", "Apache-2.0")
 
 	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 	require.NoError(t, err)
 	// acme:radio is not in the remote index.
 	remoteIndex := &bricksindex.RemoteIndex{Bricks: []bricksindex.RemoteBrick{
-		{ID: "acme:audio", Namespace: "acme", Author: "ACME Audio", Name: "Audio", Description: "Plays audio"},
+		{ID: "acme:audio", Namespace: "acme", Author: "ACME Audio", Name: "Audio", Description: "Plays audio", RepoURL: "https://github.com/acme/audio", License: "MPL-2.0"},
 	}}
 	svc := NewService(&modelsindex.ModelsIndex{}, bricksIndex.WithInstalledBricks(bricksDir), remoteIndex)
 
@@ -1284,6 +1285,16 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		}, got)
 	})
 
+	t.Run("list licenses and repositories", func(t *testing.T) {
+		got := f.Map(svc.AppBrickInstancesList(a).BrickInstances, func(b AppBrickInstanceListItem) string { return b.License + " " + b.RepoURL })
+		require.Equal(t, []string{
+			"MIT https://github.com/acme/weather-1.0.0", // of the pinned version
+			"MPL-2.0 https://github.com/acme/audio",     // not installed: from the remote index
+			" ",                                         // not installed and not in the remote index
+			" ",                                         // not found
+		}, got)
+	})
+
 	t.Run("author of an installed brick without one in its brick_config.yaml", func(t *testing.T) {
 		a := &app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:weather", Version: "2.0.0"}}}}
 		require.Empty(t, svc.AppBrickInstancesList(a).BrickInstances[0].Author)
@@ -1298,6 +1309,8 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		require.Equal(t, "Weather 1.0.0", res.Name)
 		require.Equal(t, "ACME Weather", res.Author)
 		require.Equal(t, "Weather 1.0.0 forecast", res.Description)
+		require.Equal(t, "MIT", res.License)
+		require.Equal(t, "https://github.com/acme/weather-1.0.0", res.RepoURL)
 		require.Equal(t, "1.0.0", res.Version)
 		require.Equal(t, "installed", res.Status)
 		require.Equal(t, bricksindex.Index, res.Source)
@@ -1312,6 +1325,8 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 			Name:             "Audio",
 			Author:           "ACME Audio",
 			Description:      "Plays audio",
+			RepoURL:          "https://github.com/acme/audio",
+			License:          "MPL-2.0",
 			Status:           "not_installed",
 			Source:           bricksindex.Index,
 			Version:          "1.2.0",
