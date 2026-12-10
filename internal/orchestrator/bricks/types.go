@@ -31,9 +31,9 @@ type BrickListItem struct {
 	Versions []BrickVersion `json:"versions,omitempty"`
 }
 
-// IsInstalled reports whether the brick can be used: built-in, or with at least one version installed.
+// IsInstalled reports whether the brick can be used: builtin, local, or with at least one version installed.
 func (b BrickListItem) IsInstalled() bool {
-	return b.Source.IsBuiltIn() || slices.ContainsFunc(b.Versions, func(v BrickVersion) bool { return v.Installed })
+	return b.Source.IsBuiltIn() || b.Source.IsLocal() || slices.ContainsFunc(b.Versions, func(v BrickVersion) bool { return v.Installed })
 }
 
 // BrickVersion is a version of a brick of the remote index that supports the board: installed,
