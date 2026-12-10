@@ -100,7 +100,15 @@ func BuildRelease(
 	}
 
 	bricksIndex = bricksIndex.WithAppBricks(appToBuild.LocalBricks)
-	bricks, missing, err := pinReleaseBricks(ctx, cfg, appToBuild, bricksIndex, plat, cb)
+	// The bricks index is needed for every brick from it, installed or not: the release freezes
+	// the release of each one, for the board to install it from.
+	var remoteIndex *bricksindex.RemoteIndex
+	if slices.ContainsFunc(appToBuild.Descriptor.Bricks, func(b app.Brick) bool { return bricksIndex.IsFromIndex(b.ID) }) {
+		if remoteIndex, err = loadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(bricksUserAgent), cfg, cb); err != nil {
+			return BuildReleaseResult{}, nil, fmt.Errorf("cannot load the bricks index: %w", err)
+		}
+	}
+	bricks, missing, err := pinReleaseBricks(cfg, appToBuild, bricksIndex, remoteIndex, plat)
 	if err != nil {
 		return BuildReleaseResult{}, nil, err
 	}
@@ -111,8 +119,13 @@ func BuildRelease(
 	if err := checkReleaseBricksSupport(installed, bricksIndex, plat); err != nil {
 		return BuildReleaseResult{}, nil, err
 	}
+	frozenIndex, err := freezeBricksIndex(remoteIndex, bricks, bricksIndex, plat)
+	if err != nil {
+		return BuildReleaseResult{}, nil, err
+	}
 	if len(missing) > 0 {
-		if err := installBricks(ctx, nil, cfg, nil, plat, missing, false, cb); err != nil {
+		// From the frozen index, as the board will install them.
+		if err := installBricks(ctx, nil, cfg, nil, frozenIndex, plat, missing, false, cb); err != nil {
 			return BuildReleaseResult{}, nil, fmt.Errorf("failed to install the bricks of the app: %w", err)
 		}
 	}
@@ -229,6 +242,9 @@ func BuildRelease(
 
 	if err := stageReleaseIndexes(ctx, prebuildDir, releaseDir.Join(releaseCustomEIDir), appToBuild, bricksIndex, modelsIndex, cfg, appEnv); err != nil {
 		return BuildReleaseResult{}, nil, fmt.Errorf("failed to freeze the brick and model indexes: %w", err)
+	}
+	if err := bricksindex.WriteFrozenBricksIndex(prebuildDir, frozenIndex); err != nil {
+		return BuildReleaseResult{}, nil, fmt.Errorf("failed to freeze the bricks index: %w", err)
 	}
 
 	cb(StreamMessage{data: "building the python environment", progress: &Progress{Name: "python environment", Progress: 20.0}})
@@ -389,18 +405,10 @@ func releaseLibraries(ctx context.Context, arduinoApp app.ArduinoApp) []string {
 
 // pinReleaseBricks returns the bricks of the app with each brick from the bricks index pinned to
 // the version the release runs. Missing bricks are returned separately, to be installed later.
-func pinReleaseBricks(ctx context.Context, cfg config.Configuration, appToBuild app.ArduinoApp, target *bricksindex.BricksIndex, targetPlat platform.Platform, cb func(StreamMessage)) (bricks, missing []app.Brick, err error) {
+// remoteIndex is the bricks index, needed only if the app has bricks from it.
+func pinReleaseBricks(cfg config.Configuration, appToBuild app.ArduinoApp, target *bricksindex.BricksIndex, remoteIndex *bricksindex.RemoteIndex, targetPlat platform.Platform) (bricks, missing []app.Brick, err error) {
 	bricks = slices.Clone(appToBuild.Descriptor.Bricks)
 	fromIndex := func(b app.Brick) bool { return target.IsFromIndex(b.ID) }
-	if !slices.ContainsFunc(bricks, fromIndex) {
-		return bricks, nil, nil
-	}
-
-	// Loaded only if a version is not installed: a release is best effort, and the bricks index
-	// may no longer list a version when the target prepares it.
-	remoteIndex := sync.OnceValues(func() (*bricksindex.RemoteIndex, error) {
-		return loadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(bricksUserAgent), cfg, cb)
-	})
 	for i, brick := range bricks {
 		if !fromIndex(brick) {
 			continue
@@ -440,7 +448,7 @@ func checkReleaseBricksSupport(bricks []app.Brick, target *bricksindex.BricksInd
 // releaseBrickVersion is the version a release pins a brick from the bricks index to. A pinned
 // brick keeps its version. An unpinned one gets the latest installed version, if it supports the
 // target, and otherwise the latest version the bricks index has for the target.
-func releaseBrickVersion(cfg config.Configuration, target *bricksindex.BricksIndex, remoteIndex func() (*bricksindex.RemoteIndex, error), brick app.Brick, targetPlat platform.Platform) (*semver.Version, error) {
+func releaseBrickVersion(cfg config.Configuration, target *bricksindex.BricksIndex, remoteIndex *bricksindex.RemoteIndex, brick app.Brick, targetPlat platform.Platform) (*semver.Version, error) {
 	if brick.Version != "" {
 		version, err := semver.Parse(brick.Version)
 		if err != nil {
@@ -461,11 +469,7 @@ func releaseBrickVersion(cfg config.Configuration, target *bricksindex.BricksInd
 		}
 	}
 
-	index, err := remoteIndex()
-	if err != nil {
-		return nil, err
-	}
-	remoteBrick, err := index.FindBrick(brick.ID)
+	remoteBrick, err := remoteIndex.FindBrick(brick.ID)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}
@@ -474,6 +478,30 @@ func releaseBrickVersion(cfg config.Configuration, target *bricksindex.BricksInd
 		return nil, fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}
 	return release.Version, nil
+}
+
+// freezeBricksIndex returns the part of remoteIndex a release freezes: each brick from the bricks
+// index, with only the release it is pinned to. The board installs the bricks from it, so a version
+// the bricks index no longer lists, or that does not support targetPlat, cannot be released.
+func freezeBricksIndex(remoteIndex *bricksindex.RemoteIndex, bricks []app.Brick, target *bricksindex.BricksIndex, targetPlat platform.Platform) (*bricksindex.RemoteIndex, error) {
+	frozen := &bricksindex.RemoteIndex{Bricks: []bricksindex.RemoteBrick{}}
+	for _, brick := range bricks {
+		if !target.IsFromIndex(brick.ID) {
+			continue
+		}
+		version, err := semver.Parse(brick.Version)
+		if err != nil {
+			return nil, fmt.Errorf("invalid version %q for brick %q: %w", brick.Version, brick.ID, err)
+		}
+		remoteBrick, release, err := remoteIndex.FindBrickRelease(brick.ID, version, targetPlat)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w: the bricks index must list it, for the board to install it", ErrBadRequest, err)
+		}
+		pinned := *remoteBrick
+		pinned.Releases = []bricksindex.RemoteRelease{*release}
+		frozen.Bricks = append(frozen.Bricks, pinned)
+	}
+	return frozen, nil
 }
 
 // targetIndexes are the indexes of the board the release is built for: which bricks and

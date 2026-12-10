@@ -6,6 +6,7 @@
 package bricksindex
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -48,6 +49,33 @@ func WriteFrozenBricksConfig(dir *paths.Path, bricks []Brick) error {
 		return err
 	}
 	return dir.Join(frozenBricksConfigFileName).WriteFile(data)
+}
+
+// frozenBricksIndexFileName is the file where a release freezes the part of the bricks index it
+// installs its bricks from: each brick it is pinned to, with only the release it is pinned to.
+const frozenBricksIndexFileName = "frozen-bricks-index.json"
+
+// WriteFrozenBricksIndex writes the index into dir, as LoadFrozenBricksIndex reads it back.
+func WriteFrozenBricksIndex(dir *paths.Path, index *RemoteIndex) error {
+	frozen := RemoteIndex{Bricks: index.bricks()}
+	if frozen.Bricks == nil {
+		frozen.Bricks = []RemoteBrick{}
+	}
+	data, err := json.MarshalIndent(frozen, "", "  ")
+	if err != nil {
+		return err
+	}
+	return dir.Join(frozenBricksIndexFileName).WriteFile(data)
+}
+
+// LoadFrozenBricksIndex reads the index a release froze in dir. It is validated as a downloaded
+// index is, but its signature is not verified: it is trusted as the release that ships it is.
+func LoadFrozenBricksIndex(dir *paths.Path) (*RemoteIndex, error) {
+	data, err := dir.Join(frozenBricksIndexFileName).ReadFile()
+	if err != nil {
+		return nil, fmt.Errorf("reading the frozen bricks index: %w", err)
+	}
+	return parseRemoteIndex(data)
 }
 
 // LoadRelease reads the bricks a release froze in dir: the built-in ones of the bricks list,

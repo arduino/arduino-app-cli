@@ -44,14 +44,8 @@ func PrepareRelease(
 
 	// The bricks first: the release does not ship them. Their containers are named by the
 	// frozen compose file, and pulled with the others.
-	bricksIndex, err := arduinoApp.ReleaseBricks(cfg.BricksDir())
-	if err != nil {
-		return fmt.Errorf("cannot read the bricks the release ships: %w", err)
-	}
-	if missing := missingBricks(arduinoApp, bricksIndex.WithAppBricks(arduinoApp.LocalBricks)); len(missing) > 0 {
-		if err := installBricks(ctx, nil, cfg, nil, plat, missing, false, cb); err != nil {
-			return fmt.Errorf("failed to install the bricks of the release: %w", err)
-		}
+	if err := prepareReleaseBricks(ctx, arduinoApp, cfg, plat, cb); err != nil {
+		return err
 	}
 
 	// Then the containers: a failure here is not worth waiting for a model to find out.
@@ -100,6 +94,28 @@ func PrepareRelease(
 	}
 
 	cb(StreamMessage{progress: &Progress{Name: "", Progress: 100.0}})
+	return nil
+}
+
+// prepareReleaseBricks installs the bricks from the bricks index the release is pinned to that
+// are missing on the board. They are installed from the part of the bricks index the release
+// froze, never from the one of the board, which may no longer list them or list other archives.
+func prepareReleaseBricks(ctx context.Context, arduinoApp app.ArduinoApp, cfg config.Configuration, plat platform.Platform, cb func(StreamMessage)) error {
+	bricksIndex, err := arduinoApp.ReleaseBricks(cfg.BricksDir())
+	if err != nil {
+		return fmt.Errorf("cannot read the bricks the release ships: %w", err)
+	}
+	missing := missingBricks(arduinoApp, bricksIndex.WithAppBricks(arduinoApp.LocalBricks))
+	if len(missing) == 0 {
+		return nil
+	}
+	frozenIndex, err := bricksindex.LoadFrozenBricksIndex(arduinoApp.ProvisioningStateDir())
+	if err != nil {
+		return fmt.Errorf("cannot read the bricks index the release froze: %w", err)
+	}
+	if err := installBricks(ctx, nil, cfg, nil, frozenIndex, plat, missing, false, cb); err != nil {
+		return fmt.Errorf("failed to install the bricks of the release: %w", err)
+	}
 	return nil
 }
 

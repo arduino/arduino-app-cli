@@ -309,6 +309,8 @@ func TestPinReleaseBricks(t *testing.T) {
 		{"version": "1.2.0", "url": "https://example.com/1.2.0.zip", "hash": "` + strings.Repeat("0", 64) + `", "size": 1, "supported_boards": ["unoq"]}]}]}`
 	require.NoError(t, cfg.BricksIndexDir().MkdirAll())
 	require.NoError(t, cfg.BricksIndexDir().Join(bricksindex.RemoteIndexFileName).WriteFile([]byte(index)))
+	remote, err := bricksindex.LoadRemoteIndex(cfg.BricksIndexDir())
+	require.NoError(t, err)
 	// Both versions are installed, so that nothing is downloaded, with the boards the index lists.
 	installBrick := func(t *testing.T, id, version, boards string) {
 		namespace, name, _ := strings.Cut(id, ":")
@@ -333,7 +335,7 @@ func TestPinReleaseBricks(t *testing.T) {
 			LocalBricks: localBricks,
 		}
 		target, plat := targetIndex(t, platform.BoardUnoQ)
-		bricks, missing, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
+		bricks, missing, err := pinReleaseBricks(cfg, appToBuild, target, remote, plat)
 		require.NoError(t, err)
 		assert.Equal(t, []app.Brick{{ID: "arduino:web_ui"}, {ID: "my-brick"}, {ID: "acme:hello", Version: "1.2.0"}}, bricks)
 		assert.Empty(t, missing)
@@ -343,7 +345,7 @@ func TestPinReleaseBricks(t *testing.T) {
 	t.Run("an unpinned brick whose latest installed version does not support the target gets the latest for the target", func(t *testing.T) {
 		appToBuild := app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:hello"}}}}
 		target, plat := targetIndex(t, platform.BoardVentunoQ)
-		bricks, missing, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
+		bricks, missing, err := pinReleaseBricks(cfg, appToBuild, target, remote, plat)
 		require.NoError(t, err)
 		assert.Equal(t, []app.Brick{{ID: "acme:hello", Version: "1.0.0"}}, bricks)
 		assert.Empty(t, missing)
@@ -352,7 +354,7 @@ func TestPinReleaseBricks(t *testing.T) {
 	t.Run("a pinned version that is not installed is missing, and is not installed", func(t *testing.T) {
 		appToBuild := app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:hello", Version: "1.1.0"}}}}
 		target, plat := targetIndex(t, platform.BoardVentunoQ)
-		bricks, missing, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
+		bricks, missing, err := pinReleaseBricks(cfg, appToBuild, target, remote, plat)
 		require.NoError(t, err)
 		assert.Equal(t, []app.Brick{{ID: "acme:hello", Version: "1.1.0"}}, bricks)
 		assert.Equal(t, []app.Brick{{ID: "acme:hello", Version: "1.1.0"}}, missing)
@@ -362,35 +364,34 @@ func TestPinReleaseBricks(t *testing.T) {
 	t.Run("a pinned version must support the target", func(t *testing.T) {
 		appToBuild := app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:hello", Version: "1.2.0"}}}}
 		target, plat := targetIndex(t, platform.BoardVentunoQ)
-		bricks, _, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
+		bricks, _, err := pinReleaseBricks(cfg, appToBuild, target, remote, plat)
 		require.NoError(t, err)
 		err = checkReleaseBricksSupport(bricks, target, plat)
 		require.ErrorIs(t, err, ErrBadRequest)
 		assert.ErrorContains(t, err, "acme:hello@1.2.0 does not support ventunoq: pin a version that supports it")
 	})
 
-	t.Run("an installed brick the bricks index no longer lists is built without the index", func(t *testing.T) {
+	t.Run("an installed brick the bricks index no longer lists cannot be released", func(t *testing.T) {
 		installBrick(t, "acme:gone", "2.0.0", "[unoq, ventunoq]")
-		noIndex := cfg
-		noIndex.BricksIndex = nil
-		require.NoError(t, noIndex.BricksIndexDir().Join(bricksindex.RemoteIndexFileName).Remove())
-		t.Cleanup(func() {
-			require.NoError(t, cfg.BricksIndexDir().Join(bricksindex.RemoteIndexFileName).WriteFile([]byte(index)))
-		})
+		t.Cleanup(func() { require.NoError(t, cfg.BricksDir().Join("acme", "gone").RemoveAll()) })
 
 		appToBuild := app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:gone"}, {ID: "acme:hello", Version: "1.0.0"}}}}
 		target, plat := targetIndex(t, platform.BoardVentunoQ)
-		bricks, missing, err := pinReleaseBricks(context.Background(), noIndex, appToBuild, target, plat, func(StreamMessage) {})
+		// It is pinned to the installed version, but the board would have nothing to install it from.
+		bricks, missing, err := pinReleaseBricks(cfg, appToBuild, target, remote, plat)
 		require.NoError(t, err)
 		assert.Equal(t, []app.Brick{{ID: "acme:gone", Version: "2.0.0"}, {ID: "acme:hello", Version: "1.0.0"}}, bricks)
 		assert.Empty(t, missing)
-		assert.NoError(t, checkReleaseBricksSupport(bricks, target, plat))
+		_, err = freezeBricksIndex(remote, bricks, target, plat)
+		require.ErrorIs(t, err, ErrBadRequest)
+		require.ErrorIs(t, err, bricksindex.ErrBrickNotFound)
+		assert.ErrorContains(t, err, "acme:gone")
 	})
 
 	t.Run("a pinned version that supports the target is kept", func(t *testing.T) {
 		appToBuild := app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:hello", Version: "1.0.0"}}}}
 		target, plat := targetIndex(t, platform.BoardVentunoQ)
-		bricks, missing, err := pinReleaseBricks(context.Background(), cfg, appToBuild, target, plat, func(StreamMessage) {})
+		bricks, missing, err := pinReleaseBricks(cfg, appToBuild, target, remote, plat)
 		require.NoError(t, err)
 		assert.Equal(t, []app.Brick{{ID: "acme:hello", Version: "1.0.0"}}, bricks)
 		assert.Empty(t, missing)
@@ -399,18 +400,75 @@ func TestPinReleaseBricks(t *testing.T) {
 
 	t.Run("the latest version for the target need not be installed", func(t *testing.T) {
 		// Resolved alone: the install would download the archive.
-		remoteIndex := func() (*bricksindex.RemoteIndex, error) {
-			return &bricksindex.RemoteIndex{Bricks: []bricksindex.RemoteBrick{{ID: "acme:hello", Releases: []bricksindex.RemoteRelease{
-				{Version: semver.MustParse("1.0.0"), SupportedBoards: []string{"unoq", "ventunoq"}},
-				{Version: semver.MustParse("1.1.0"), SupportedBoards: []string{"ventunoq"}},
-				{Version: semver.MustParse("1.2.0"), SupportedBoards: []string{"unoq"}},
-			}}}}, nil
-		}
+		remoteIndex := &bricksindex.RemoteIndex{Bricks: []bricksindex.RemoteBrick{{ID: "acme:hello", Releases: []bricksindex.RemoteRelease{
+			{Version: semver.MustParse("1.0.0"), SupportedBoards: []string{"unoq", "ventunoq"}},
+			{Version: semver.MustParse("1.1.0"), SupportedBoards: []string{"ventunoq"}},
+			{Version: semver.MustParse("1.2.0"), SupportedBoards: []string{"unoq"}},
+		}}}}
 		target, plat := targetIndex(t, platform.BoardVentunoQ)
 		version, err := releaseBrickVersion(cfg, target, remoteIndex, app.Brick{ID: "acme:hello"}, plat)
 		require.NoError(t, err)
 		assert.Equal(t, "1.1.0", version.String())
 	})
+}
+
+func TestFreezeBricksIndex(t *testing.T) {
+	remoteRelease := func(version string, boards ...string) bricksindex.RemoteRelease {
+		return bricksindex.RemoteRelease{
+			Version: semver.MustParse(version), URL: "https://example.com/hello-" + version + ".zip",
+			Hash: strings.Repeat("0", 64), Size: 1, SupportedBoards: boards,
+		}
+	}
+	remote := &bricksindex.RemoteIndex{Bricks: []bricksindex.RemoteBrick{
+		{ID: "acme:hello", Namespace: "acme", Name: "Hello", Releases: []bricksindex.RemoteRelease{
+			remoteRelease("1.0.0", "unoq", "ventunoq"), remoteRelease("1.2.0", "unoq"),
+		}},
+		{ID: "acme:other", Namespace: "acme", Name: "Other", Releases: []bricksindex.RemoteRelease{remoteRelease("1.0.0")}},
+	}}
+	target := (&bricksindex.BricksIndex{BuiltInBricks: []bricksindex.Brick{{ID: "arduino:web_ui"}}}).
+		WithAppBricks([]bricksindex.Brick{{ID: "my-brick"}})
+	unoQ, ok := platform.ForBoard(platform.BoardUnoQ)
+	require.True(t, ok)
+
+	// Only the bricks from the bricks index, each with only the release it is pinned to.
+	bricks := []app.Brick{{ID: "arduino:web_ui"}, {ID: "my-brick"}, {ID: "acme:hello", Version: "1.0.0"}}
+	frozen, err := freezeBricksIndex(remote, bricks, target, unoQ)
+	require.NoError(t, err)
+	require.Len(t, frozen.Bricks, 1)
+	assert.Equal(t, "acme:hello", frozen.Bricks[0].ID)
+	assert.Equal(t, "Hello", frozen.Bricks[0].Name)
+	require.Len(t, frozen.Bricks[0].Releases, 1)
+	assert.Equal(t, "1.0.0", frozen.Bricks[0].Releases[0].Version.String())
+	assert.Len(t, remote.Bricks[0].Releases, 2, "the bricks index is not modified")
+
+	// The board reads back the release it installs the brick from.
+	dir := paths.New(t.TempDir())
+	require.NoError(t, bricksindex.WriteFrozenBricksIndex(dir, frozen))
+	loaded, err := bricksindex.LoadFrozenBricksIndex(dir)
+	require.NoError(t, err)
+	_, frozenRelease, err := loaded.FindBrickRelease("acme:hello", semver.MustParse("1.0.0"), unoQ)
+	require.NoError(t, err)
+	assert.Equal(t, "https://example.com/hello-1.0.0.zip", frozenRelease.URL)
+	_, err = loaded.FindBrick("acme:other")
+	require.ErrorIs(t, err, bricksindex.ErrBrickNotFound)
+
+	// A release without bricks from the bricks index freezes an empty index.
+	empty, err := freezeBricksIndex(nil, []app.Brick{{ID: "arduino:web_ui"}}, target, unoQ)
+	require.NoError(t, err)
+	require.NoError(t, bricksindex.WriteFrozenBricksIndex(dir, empty))
+	data, err := dir.Join("frozen-bricks-index.json").ReadFile()
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"bricks": []`)
+
+	// The board installs from the frozen release, so it must be listed and support the target.
+	ventunoQ, ok := platform.ForBoard(platform.BoardVentunoQ)
+	require.True(t, ok)
+	_, err = freezeBricksIndex(remote, []app.Brick{{ID: "acme:hello", Version: "1.2.0"}}, target, ventunoQ)
+	require.ErrorIs(t, err, ErrBadRequest)
+	require.ErrorIs(t, err, bricksindex.ErrUnsupportedBoard)
+	_, err = freezeBricksIndex(remote, []app.Brick{{ID: "acme:hello", Version: "1.1.0"}}, target, unoQ)
+	require.ErrorIs(t, err, ErrBadRequest)
+	require.ErrorIs(t, err, bricksindex.ErrReleaseNotFound)
 }
 
 func TestBuildSketch(t *testing.T) {
