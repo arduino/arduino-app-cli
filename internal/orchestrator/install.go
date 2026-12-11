@@ -89,7 +89,7 @@ func InstallRelease(
 	}
 	defer cleanup()
 
-	if _, err := extractRelease(archive, stagingDir, appLayout); err != nil {
+	if err := extractRelease(archive, releaseName, stagingDir, appLayout); err != nil {
 		return InstallReleaseResult{}, err
 	}
 
@@ -219,29 +219,45 @@ func installEIModels(shippedDir *paths.Path, eiModelsDir *paths.Path) error {
 	return shippedDir.RemoveAll()
 }
 
+func openReleaseArchive(archive *paths.Path) (*tar.Reader, func(), error) {
+	file, err := archive.Open()
+	if err != nil {
+		return nil, nil, fmt.Errorf("cannot open %s: %w", archive, err)
+	}
+	gzipReader, err := gzip.NewReader(file)
+	if err != nil {
+		file.Close()
+		return nil, nil, fmt.Errorf("%w: %s is not a release archive: %v", ErrBadRequest, archive.Base(), err)
+	}
+	closeArchive := func() {
+		gzipReader.Close()
+		file.Close()
+	}
+	return tar.NewReader(gzipReader), closeArchive, nil
+}
+
+func releaseEntryRoot(name string) (root string, entry string) {
+	root, entry, _ = strings.Cut(path.Clean(filepath.ToSlash(name)), "/")
+	return root, entry
+}
+
 // readReleaseName returns the folder the archive is rooted at, read off its first
 // entry alone. extractRelease checks that every other entry is under it.
 func readReleaseName(archive *paths.Path) (string, error) {
-	file, err := archive.Open()
+	tarReader, closeArchive, err := openReleaseArchive(archive)
 	if err != nil {
-		return "", fmt.Errorf("cannot open %s: %w", archive, err)
+		return "", err
 	}
-	defer file.Close()
+	defer closeArchive()
 
-	gzipReader, err := gzip.NewReader(file)
-	if err != nil {
-		return "", fmt.Errorf("%w: %s is not a release archive: %v", ErrBadRequest, archive.Base(), err)
-	}
-	defer gzipReader.Close()
-
-	header, err := tar.NewReader(gzipReader).Next()
+	header, err := tarReader.Next()
 	if errors.Is(err, io.EOF) {
 		return "", fmt.Errorf("%w: %s is empty", ErrBadRequest, archive.Base())
 	}
 	if err != nil {
 		return "", fmt.Errorf("%w: cannot read %s: %v", ErrBadRequest, archive.Base(), err)
 	}
-	root, _, _ := strings.Cut(path.Clean(filepath.ToSlash(header.Name)), "/")
+	root, _ := releaseEntryRoot(header.Name)
 	if root == "" || root == "." || root == ".." {
 		return "", fmt.Errorf("%w: %s is not rooted at a single release folder", ErrBadRequest, archive.Base())
 	}
@@ -249,46 +265,34 @@ func readReleaseName(archive *paths.Path) (string, error) {
 }
 
 // extractRelease unpacks the archive into destDir, each entry where layout puts it.
-// It returns the release name, the folder the archive is rooted at.
-func extractRelease(archive *paths.Path, destDir *paths.Path, layout func(entry string) string) (string, error) {
-	file, err := archive.Open()
+// Every entry must be under releaseName, the folder readReleaseName returned.
+func extractRelease(archive *paths.Path, releaseName string, destDir *paths.Path, layout func(entry string) string) error {
+	tarReader, closeArchive, err := openReleaseArchive(archive)
 	if err != nil {
-		return "", fmt.Errorf("cannot open %s: %w", archive, err)
+		return err
 	}
-	defer file.Close()
-
-	gzipReader, err := gzip.NewReader(file)
-	if err != nil {
-		return "", fmt.Errorf("%w: %s is not a release archive: %v", ErrBadRequest, archive.Base(), err)
-	}
-	defer gzipReader.Close()
+	defer closeArchive()
 
 	// The files are written through a root, so that neither a name nor a symlink of
 	// the archive can write outside of the folder being installed.
 	destRoot, err := os.OpenRoot(destDir.String())
 	if err != nil {
-		return "", fmt.Errorf("failed to open the staging dir: %w", err)
+		return fmt.Errorf("failed to open the staging dir: %w", err)
 	}
 	defer destRoot.Close()
 
-	var releaseName string
-	tarReader := tar.NewReader(gzipReader)
 	for {
 		header, err := tarReader.Next()
 		if errors.Is(err, io.EOF) {
-			break
+			return nil
 		}
 		if err != nil {
-			return "", fmt.Errorf("%w: cannot read %s: %v", ErrBadRequest, archive.Base(), err)
+			return fmt.Errorf("%w: cannot read %s: %v", ErrBadRequest, archive.Base(), err)
 		}
 
-		name := path.Clean(filepath.ToSlash(header.Name))
-		root, entry, _ := strings.Cut(name, "/")
-		if releaseName == "" {
-			releaseName = root
-		}
-		if root != releaseName || root == "" || root == "." || root == ".." {
-			return "", fmt.Errorf("%w: %s is not rooted at a single release folder", ErrBadRequest, archive.Base())
+		root, entry := releaseEntryRoot(header.Name)
+		if root != releaseName {
+			return fmt.Errorf("%w: %s is not rooted at a single release folder", ErrBadRequest, archive.Base())
 		}
 		if entry == "" {
 			continue
@@ -314,17 +318,12 @@ func extractRelease(archive *paths.Path, destDir *paths.Path, layout func(entry 
 				err = writeReleaseFile(destRoot, target, mode.Perm(), tarReader)
 			}
 		default:
-			slog.Warn("skipping the release entry", slog.String("name", name), slog.String("type", string(header.Typeflag)))
+			slog.Warn("skipping the release entry", slog.String("name", header.Name), slog.String("type", string(header.Typeflag)))
 		}
 		if err != nil {
-			return "", fmt.Errorf("failed to extract %s: %w", name, err)
+			return fmt.Errorf("failed to extract %s: %w", header.Name, err)
 		}
 	}
-
-	if releaseName == "" {
-		return "", fmt.Errorf("%w: %s is empty", ErrBadRequest, archive.Base())
-	}
-	return releaseName, nil
 }
 
 // readReleaseManifest reads the manifest of a release that is extracted but not yet
