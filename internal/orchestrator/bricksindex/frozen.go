@@ -39,7 +39,7 @@ type frozenBricksConfig struct {
 func WriteFrozenBricksConfig(dir *paths.Path, bricks []Brick) error {
 	config := frozenBricksConfig{Bricks: make([]frozenBrick, 0, len(bricks))}
 	for _, brick := range bricks {
-		if brick.Version() == "" {
+		if !brick.Source.IsIndex() {
 			return fmt.Errorf("brick %q is not installed from the bricks index", brick.ID)
 		}
 		config.Bricks = append(config.Bricks, frozenBrick{Brick: brick, Version: brick.Version()})

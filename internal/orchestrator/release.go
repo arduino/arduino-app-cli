@@ -244,7 +244,7 @@ func BuildRelease(
 	cb(StreamMessage{data: "building the python environment", progress: &Progress{Name: "python environment", Progress: 20.0}})
 	var installedBricks []bricksindex.Brick
 	for _, brick := range appToBuild.Descriptor.Bricks {
-		if definition, found := bricksIndex.FindBrick(brick.ID, brick.Version); found && definition.Version() != "" {
+		if definition, found := bricksIndex.FindBrick(brick.ID, brick.Version); found && definition.Source.IsIndex() {
 			installedBricks = append(installedBricks, *definition)
 		}
 	}
@@ -307,16 +307,16 @@ func stageReleaseIndexes(
 	builtIn := make([]bricksindex.Brick, 0, len(appToBuild.Descriptor.Bricks))
 	fromIndex := make([]bricksindex.Brick, 0, len(appToBuild.Descriptor.Bricks))
 	for _, brick := range appToBuild.Descriptor.Bricks {
-		if slices.ContainsFunc(appToBuild.LocalBricks, func(local bricksindex.Brick) bool { return local.ID == brick.ID }) {
-			continue
-		}
 		definition, found := bricksIndex.FindBrick(brick.ID, brick.Version)
 		if !found {
 			return fmt.Errorf("brick %q is not in the index", brick.ID)
 		}
-		if bricksIndex.IsBuiltIn(brick.ID) {
+		switch {
+		case definition.Source.IsLocal():
+			continue
+		case definition.Source.IsBuiltIn():
 			builtIn = append(builtIn, *definition)
-		} else {
+		default:
 			fromIndex = append(fromIndex, *definition)
 		}
 	}

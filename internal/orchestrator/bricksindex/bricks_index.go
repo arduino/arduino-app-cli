@@ -148,7 +148,7 @@ const (
 func (b *BricksIndex) FindAppBrick(id, version string) (*Brick, AppBrickStatus) {
 	if brick, found := b.FindBrick(id, version); found {
 		// The definition a release froze is found whether the board installed the brick or not.
-		if b.IsFromIndex(id) && !b.IsInstalled(id, version) {
+		if brick.Source.IsIndex() && !b.IsInstalled(id, version) {
 			return brick, AppBrickNotInstalled
 		}
 		return brick, AppBrickInstalled

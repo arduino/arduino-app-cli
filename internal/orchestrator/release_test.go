@@ -235,7 +235,7 @@ handlers:
 	modelsIndex, err := modelsindex.Load(unoQPlatform, cfg.AssetDir(), cfg.ModelsDir(), cfg.CustomModelsDir(), nil, cfg)
 	require.NoError(t, err)
 
-	localBrick := bricksindex.Brick{ID: "local:my_brick"}
+	localBrick := bricksindex.Brick{ID: "local:my_brick", Source: bricksindex.Local}
 	// A brick from the bricks index, installed in the version the app pins it to.
 	helloDir := cfg.BricksDir().Join("acme", "hello", "1.0.0", "src", "hello")
 	require.NoError(t, helloDir.MkdirAll())
@@ -243,11 +243,11 @@ handlers:
 		"id: acme:hello\nname: Hello\nvariables:\n  - name: GREETING\n    default_value: hi\n")))
 	bricksIndex := (&bricksindex.BricksIndex{
 		BuiltInBricks: []bricksindex.Brick{
-			{ID: "arduino:tts", RequireModel: true, ModelName: "piper-tts-en"},
-			{ID: "arduino:image_classification", RequireModel: true, ModelName: "ei:efficientnet-b4"},
+			{ID: "arduino:tts", Source: bricksindex.BuiltIn, RequireModel: true, ModelName: "piper-tts-en"},
+			{ID: "arduino:image_classification", Source: bricksindex.BuiltIn, RequireModel: true, ModelName: "ei:efficientnet-b4"},
 			// A brick whose default model the app does not override: a start resolves it
 			// from the brick, so the build has to freeze it the same way.
-			{ID: "arduino:asr", RequireModel: true, ModelName: "whisper-base"},
+			{ID: "arduino:asr", Source: bricksindex.BuiltIn, RequireModel: true, ModelName: "whisper-base"},
 		},
 		AppBricks: []bricksindex.Brick{localBrick},
 	}).WithInstalledBricks(cfg.BricksDir())

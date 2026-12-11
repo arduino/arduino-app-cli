@@ -485,7 +485,7 @@ func TestLoadRelease(t *testing.T) {
 	require.NoError(t, WriteBricksList(dir, []Brick{{ID: "arduino:web_ui", Name: "Web UI"}}))
 	installed := []BrickVersion{{Version: "1.2.0", Installed: true}}
 	require.NoError(t, WriteFrozenBricksConfig(dir, []Brick{{
-		ID: "acme:hello", Name: "Hello", Versions: installed,
+		ID: "acme:hello", Name: "Hello", Source: Index, Versions: installed,
 		Variables: []BrickVariable{{Name: "GREETING", DefaultValue: "hi"}, {Name: "TOKEN", Secret: true}},
 	}}))
 
@@ -524,7 +524,7 @@ func TestLoadRelease(t *testing.T) {
 }
 
 func TestWriteFrozenBricksConfigRejectsBricksNotFromTheIndex(t *testing.T) {
-	err := WriteFrozenBricksConfig(paths.New(t.TempDir()), []Brick{{ID: "arduino:web_ui"}})
+	err := WriteFrozenBricksConfig(paths.New(t.TempDir()), []Brick{{ID: "arduino:web_ui", Source: BuiltIn}})
 	require.ErrorContains(t, err, `brick "arduino:web_ui" is not installed from the bricks index`)
 }
 
@@ -545,7 +545,7 @@ func TestLoadReleaseInvalidFrozenConfig(t *testing.T) {
 func TestFrozenBrickWithInstalledFiles(t *testing.T) {
 	dir := paths.New(t.TempDir())
 	require.NoError(t, WriteFrozenBricksConfig(dir, []Brick{{
-		ID: "acme:hello", Name: "Frozen", Versions: []BrickVersion{{Version: "1.0.0", Installed: true}},
+		ID: "acme:hello", Name: "Frozen", Source: Index, Versions: []BrickVersion{{Version: "1.0.0", Installed: true}},
 		Variables: []BrickVariable{{Name: "GREETING", DefaultValue: "hi"}},
 	}}))
 	bricksDir := paths.New(t.TempDir())
@@ -1046,8 +1046,8 @@ func TestFindAppBrick(t *testing.T) {
 		BuiltInBricks: []Brick{{ID: "arduino:builtin", Name: "Built-in"}},
 		// The configs a release froze, as LoadRelease reads them.
 		frozenBricks: []Brick{
-			{ID: "acme:hello", Name: "Hello", Versions: []BrickVersion{{Version: "1.0.0"}}},
-			{ID: "acme:mic", Name: "Mic", Versions: []BrickVersion{{Version: "1.0.0"}}},
+			{ID: "acme:hello", Name: "Hello", Source: Index, Versions: []BrickVersion{{Version: "1.0.0"}}},
+			{ID: "acme:mic", Name: "Mic", Source: Index, Versions: []BrickVersion{{Version: "1.0.0"}}},
 		},
 	}).WithInstalledBricks(bricksDir)
 
