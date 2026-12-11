@@ -28,6 +28,7 @@ import (
 	"github.com/docker/cli/cli/command"
 	yaml "github.com/goccy/go-yaml"
 	"github.com/gosimple/slug"
+	dockerClient "github.com/moby/moby/client"
 	"go.bug.st/f"
 	semver "go.bug.st/relaxed-semver"
 
@@ -100,9 +101,9 @@ func BuildRelease(
 	}
 
 	bricksIndex = bricksIndex.WithAppBricks(appToBuild.LocalBricks)
-// bricksIndex holds only the third-party bricks installed on this board; the remote bricks
-// index lists them all. It is loaded for every third-party brick, installed or not: the
-// release freezes the release of each one, for the board to install it from.
+	// bricksIndex holds only the third-party bricks installed on this board; the remote bricks
+	// index lists them all. It is loaded for every third-party brick, installed or not: the
+	// release freezes the release of each one, for the board to install it from.
 	var remoteIndex *bricksindex.RemoteIndex
 	if slices.ContainsFunc(appToBuild.Descriptor.Bricks, func(b app.Brick) bool { return bricksIndex.IsFromIndex(b.ID) }) {
 		if remoteIndex, err = loadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(bricksUserAgent), cfg, cb); err != nil {
@@ -119,6 +120,7 @@ func BuildRelease(
 		return BuildReleaseResult{}, nil, err
 	}
 	if len(missing) > 0 {
+		defer removeBuildBricks(context.WithoutCancel(ctx), docker.Client(), cfg.BricksDir(), missing)
 		// From the frozen index, as the board will install them.
 		if err := installBricks(ctx, nil, cfg, nil, frozenIndex, plat, missing, false, cb); err != nil {
 			return BuildReleaseResult{}, nil, fmt.Errorf("failed to install the bricks of the app: %w", err)
@@ -419,6 +421,24 @@ func pinReleaseBricks(cfg config.Configuration, appToBuild app.ArduinoApp, targe
 		}
 	}
 	return bricks, missing, nil
+}
+
+// removeBuildBricks uninstalls the versions a build installed. A version an app started to use in the meantime is kept.
+func removeBuildBricks(ctx context.Context, docker dockerClient.APIClient, bricksDir *paths.Path, bricks []app.Brick) {
+	for _, brick := range bricks {
+		version, err := semver.Parse(brick.Version)
+		if err != nil {
+			slog.Warn("cannot remove a brick the build installed", "brick", brick.ID, "version", brick.Version, "error", err)
+			continue
+		}
+		if err := checkBrickNotInUse(ctx, docker, bricksDir, brick.ID, version); err != nil {
+			slog.Warn("keeping a brick the build installed", "brick", brick.ID, "version", brick.Version, "error", err)
+			continue
+		}
+		if _, err := bricksindex.Uninstall(bricksDir, brick.ID, version); err != nil {
+			slog.Warn("cannot remove a brick the build installed", "brick", brick.ID, "version", brick.Version, "error", err)
+		}
+	}
 }
 
 // releaseBrickVersion is the version a release pins a brick from the bricks index to. A pinned

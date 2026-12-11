@@ -19,6 +19,7 @@ import (
 	"github.com/arduino/go-paths-helper"
 	"github.com/compose-spec/compose-go/v2/types"
 	yaml "github.com/goccy/go-yaml"
+	"github.com/moby/moby/api/types/container"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	semver "go.bug.st/relaxed-semver"
@@ -542,4 +543,45 @@ func readArchiveHeaders(t *testing.T, archivePath *paths.Path) []*tar.Header {
 		require.False(t, strings.HasPrefix(header.Name, "/"))
 		headers = append(headers, header)
 	}
+}
+
+func TestRemoveBuildBricks(t *testing.T) {
+	bricksDir := paths.New(t.TempDir())
+	install := func(t *testing.T, id, version string) *paths.Path {
+		namespace, name, _ := strings.Cut(id, ":")
+		dir := bricksDir.Join(namespace, name, version)
+		require.NoError(t, dir.Join("src", name).MkdirAll())
+		return dir
+	}
+
+	t.Run("only the versions the build installed are removed", func(t *testing.T) {
+		kept := install(t, "acme:hello", "1.0.0")
+		built := install(t, "acme:hello", "1.2.0")
+		other := install(t, "acme:other", "2.0.0")
+		removeBuildBricks(t.Context(), &fakeContainerClient{}, bricksDir, []app.Brick{
+			{ID: "acme:hello", Version: "1.2.0"},
+			// A brick the install did not get to is skipped.
+			{ID: "acme:never", Version: "1.0.0"},
+		})
+		assert.True(t, kept.Exist())
+		assert.False(t, built.Exist())
+		assert.True(t, other.Exist())
+	})
+
+	t.Run("a version an app uses is kept", func(t *testing.T) {
+		used := install(t, "acme:camera", "1.0.0")
+		running := []container.Summary{{
+			Labels: map[string]string{DockerAppPathLabel: "/apps/demo"},
+			State:  container.StateRunning,
+			Mounts: []container.MountPoint{{Source: used.Join("src", "camera").String()}},
+		}}
+		removeBuildBricks(t.Context(), &fakeContainerClient{containers: running}, bricksDir, []app.Brick{{ID: "acme:camera", Version: "1.0.0"}})
+		assert.True(t, used.Exist())
+	})
+
+	t.Run("without docker nothing is removed", func(t *testing.T) {
+		dir := install(t, "acme:radio", "1.0.0")
+		removeBuildBricks(t.Context(), &fakeContainerClient{err: errors.New("docker unreachable")}, bricksDir, []app.Brick{{ID: "acme:radio", Version: "1.0.0"}})
+		assert.True(t, dir.Exist())
+	})
 }
