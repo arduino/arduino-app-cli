@@ -215,7 +215,7 @@ func notInstalledSource(status bricksindex.AppBrickStatus) bricksindex.Source {
 func (s *Service) remoteInfo(id string) bricksindex.RemoteBrick {
 	remoteBrick, err := s.remoteIndex.FindBrick(id)
 	if err != nil {
-		return bricksindex.RemoteBrick{ID: id, Name: id} // using the ID as name to avoid empty UI element
+		return bricksindex.RemoteBrick{ID: id, Name: id} 
 	}
 	return *remoteBrick
 }
