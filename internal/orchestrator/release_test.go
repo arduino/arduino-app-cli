@@ -399,6 +399,8 @@ func TestInstallReleaseRefusesBadArchives(t *testing.T) {
 		{name: "no manifest", entries: validApp, wantErr: ErrBadRequest, wantMsg: "no release manifest"},
 		{name: "other board", entries: append([]releaseEntry{manifest("ventunoq")}, validApp...), wantErr: ErrBadRequest, wantMsg: "built for ventunoq"},
 		{name: "already installed", entries: append([]releaseEntry{manifest("unoq")}, validApp...), installed: true, wantErr: ErrAppAlreadyExists},
+		// The archive holds no manifest: only a check before extracting can say it is installed.
+		{name: "already installed, refused before extracting", entries: validApp, installed: true, wantErr: ErrAppAlreadyExists},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

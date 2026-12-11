@@ -76,6 +76,10 @@ func InstallRelease(
 	if !app.IsValidFolderName(releaseName) {
 		return InstallReleaseResult{}, fmt.Errorf("%w: release name %q is not valid", ErrBadRequest, releaseName)
 	}
+	releasePath := cfg.ReleasesDir().Join(releaseName)
+	if releasePath.Exist() {
+		return InstallReleaseResult{}, fmt.Errorf("%w: %s is already installed", ErrAppAlreadyExists, releaseName)
+	}
 
 	// Staged beside what it installs, so that installing it is a rename on the same
 	// filesystem and nothing half extracted is ever started.
@@ -110,7 +114,7 @@ func InstallRelease(
 		return InstallReleaseResult{}, fmt.Errorf("%w: the release does not hold a valid app: %v", ErrBadRequest, err)
 	}
 
-	releasePath := cfg.ReleasesDir().Join(releaseName)
+	// Checked again: another install may have taken the name while this one extracted.
 	if releasePath.Exist() {
 		return InstallReleaseResult{}, fmt.Errorf("%w: %s is already installed", ErrAppAlreadyExists, releaseName)
 	}
