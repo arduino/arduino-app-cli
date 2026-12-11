@@ -399,6 +399,8 @@ func TestInstallReleaseRefusesBadArchives(t *testing.T) {
 		{name: "no manifest", entries: validApp, wantErr: ErrBadRequest, wantMsg: "no release manifest"},
 		{name: "other board", entries: append([]releaseEntry{manifest("ventunoq")}, validApp...), wantErr: ErrBadRequest, wantMsg: "built for ventunoq"},
 		{name: "already installed", entries: append([]releaseEntry{manifest("unoq")}, validApp...), installed: true, wantErr: ErrAppAlreadyExists},
+		// The archive holds no manifest: only a check before extracting can say it is installed.
+		{name: "already installed, refused before extracting", entries: validApp, installed: true, wantErr: ErrAppAlreadyExists},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -453,6 +455,29 @@ func TestReadReleaseName(t *testing.T) {
 		require.NoError(t, archive.WriteFile([]byte("not a gzip")))
 		_, err := readReleaseName(archive)
 		require.ErrorIs(t, err, ErrBadRequest)
+	})
+
+	t.Run("empty file", func(t *testing.T) {
+		archive := paths.New(t.TempDir()).Join("release.tar.gz")
+		require.NoError(t, archive.WriteFile(nil))
+		_, err := readReleaseName(archive)
+		require.ErrorIs(t, err, ErrBadRequest)
+	})
+
+	t.Run("truncated", func(t *testing.T) {
+		archive := writeTestReleaseArchive(t, releaseEntry{name: "my-release/app.yaml", content: strings.Repeat("x", 4096)})
+		content, err := archive.ReadFile()
+		require.NoError(t, err)
+		require.NoError(t, archive.WriteFile(content[:20]))
+		_, err = readReleaseName(archive)
+		require.ErrorIs(t, err, ErrBadRequest)
+	})
+
+	t.Run("a read failure is not a bad request", func(t *testing.T) {
+		// A folder opens, but cannot be read as a file.
+		_, err := readReleaseName(paths.New(t.TempDir()))
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, ErrBadRequest)
 	})
 }
 
