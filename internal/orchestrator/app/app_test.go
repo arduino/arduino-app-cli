@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.bug.st/f"
+
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 )
 
 func TestLoad(t *testing.T) {
@@ -91,7 +93,7 @@ func TestLoad(t *testing.T) {
 		assert.Equal(t, f.Must(filepath.Abs("testdata/AppWithLocalBricks/bricks/my-first-brick")), app.LocalBricks[0].FullPath.String())
 		assert.Equal(t, "my-first-brick", app.LocalBricks[0].ID)
 		assert.Equal(t, "My First Brick", app.LocalBricks[0].Name)
-		assert.Equal(t, "App", app.LocalBricks[0].Source)
+		assert.Equal(t, bricksindex.Local, app.LocalBricks[0].Source)
 		assert.NotNil(t, app.LocalBricks[0].ComposeFile)
 		assert.Equal(t, f.Must(filepath.Abs("testdata/AppWithLocalBricks/bricks/my-first-brick/brick_compose.yaml")), app.LocalBricks[0].ComposeFile.String())
 		assert.NotNil(t, app.LocalBricks[0].ReadmeFile)

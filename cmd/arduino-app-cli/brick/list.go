@@ -58,7 +58,7 @@ func (r brickListResult) String() string {
 
 // versionsColumns returns the installed versions of the brick, "built-in" or "-" if none, and the latest one.
 func versionsColumns(brick bricks.BrickListItem) (installed, latest string) {
-	if brick.BuiltIn {
+	if brick.Source.IsBuiltIn() {
 		return "built-in", ""
 	}
 	var versions []string

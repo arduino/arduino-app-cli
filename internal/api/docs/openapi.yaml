@@ -2133,6 +2133,8 @@ components:
           type: string
         require_model:
           type: boolean
+        source:
+          $ref: '#/components/schemas/BrickSource'
         status:
           type: string
         variables:
@@ -2174,6 +2176,8 @@ components:
           type: string
         require_model:
           type: boolean
+        source:
+          $ref: '#/components/schemas/BrickSource'
         status:
           type: string
         variables:
@@ -2203,6 +2207,8 @@ components:
           type: string
         require_model:
           type: boolean
+        source:
+          $ref: '#/components/schemas/BrickSource'
         status:
           type: string
         version:
@@ -2365,8 +2371,6 @@ components:
           type: string
         author:
           type: string
-        built_in:
-          type: boolean
         category:
           type: string
         code_examples:
@@ -2400,6 +2404,8 @@ components:
           type: string
         require_model:
           type: boolean
+        source:
+          $ref: '#/components/schemas/BrickSource'
         used_by_apps:
           items:
             $ref: '#/components/schemas/AppReference'
@@ -2432,8 +2438,6 @@ components:
       properties:
         author:
           type: string
-        built_in:
-          type: boolean
         category:
           type: string
         description:
@@ -2448,6 +2452,8 @@ components:
           type: boolean
         require_model:
           type: boolean
+        source:
+          $ref: '#/components/schemas/BrickSource'
         versions:
           items:
             $ref: '#/components/schemas/BrickVersion'
@@ -2461,6 +2467,15 @@ components:
           nullable: true
           type: array
       type: object
+    BrickSource:
+      description: 'Where the brick comes from: "builtin" ships with the cli, "local"
+        is a brick of the app, "index" is from the remote bricks index.'
+      enum:
+      - builtin
+      - local
+      - index
+      type: string
+      uniqueItems: true
     BrickUninstallErrorResponse:
       properties:
         details:

@@ -68,7 +68,7 @@ func TestBricksList(t *testing.T) {
 		require.Equal(t, bIdx.Name, *brick.Name)
 		require.Equal(t, bIdx.Description, *brick.Description)
 		require.Equal(t, bIdx.Author, deref(brick.Author))
-		require.True(t, *brick.BuiltIn)
+		require.Equal(t, bIdx.Source, bricksindex.Source(*brick.Source))
 		require.Equal(t, bIdx.RequireModel, *brick.RequireModel)
 	}
 }
@@ -123,7 +123,7 @@ func TestBricksDetails(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, http.StatusOK, response.StatusCode(), "status code should be 200 ok")
 		require.Equal(t, builtInAuthor(t, validBrickID), deref(response.JSON200.Author))
-		require.True(t, *response.JSON200.BuiltIn)
+		require.Equal(t, client.Builtin, deref(response.JSON200.Source))
 		require.Equal(t, "arduino:image_classification", *response.JSON200.Id)
 		require.Equal(t, "Image Classification", *response.JSON200.Name)
 		require.NotEmpty(t, *response.JSON200.Description, "description should not be empty")
