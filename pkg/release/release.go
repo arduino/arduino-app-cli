@@ -49,7 +49,6 @@ type ReleaseBrick struct {
 	ID       string `yaml:"id"`
 	Name     string `yaml:"name,omitempty"`
 	Category string `yaml:"category,omitempty"`
-	Version  string `yaml:"version,omitempty"`
 }
 
 type ReleaseModel struct {
