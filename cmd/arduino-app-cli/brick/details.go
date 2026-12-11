@@ -59,9 +59,8 @@ func (r brickDetailsResult) String() string {
 	b.WriteString("ID:          " + r.BrickDetailsResult.ID + "\n")
 	b.WriteString("Author:      " + r.BrickDetailsResult.Author + "\n")
 	b.WriteString("Category:    " + r.BrickDetailsResult.Category + "\n")
-	if r.BrickDetailsResult.BuiltIn {
-		b.WriteString("Versions:    built-in\n")
-	} else {
+	b.WriteString("Source:      " + string(r.BrickDetailsResult.Source) + "\n")
+	if !r.BrickDetailsResult.Source.IsBuiltIn() {
 		b.WriteString("Versions:    " + formatVersions(r.BrickDetailsResult.Versions) + "\n")
 		if r.BrickDetailsResult.Orphan {
 			b.WriteString("Orphan:      no longer in the bricks index\n")

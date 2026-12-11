@@ -131,7 +131,7 @@ func loadFrozenBricks(platform platform.Platform, dir *paths.Path) ([]Brick, err
 		if _, err := ParseBrickVersion(frozen.Version); err != nil {
 			return nil, fmt.Errorf("invalid %s: brick %q: %w", frozenBricksConfigFileName, brick.ID, err)
 		}
-		brick.Source = namespace
+		brick.Source = Index
 		brick.Namespace = namespace
 		brick.Versions = []BrickVersion{{Version: frozen.Version}}
 		brick.resolveModel(platform)

@@ -232,6 +232,9 @@ func stopAppWithCmd(ctx context.Context, docker command.Cli, platform platform.P
 		cb = func(StreamMessage) {}
 	}
 
+	// Ignore cancellation requests, so that stopping an app is not interrupted in the middle.
+	ctx = context.WithoutCancel(ctx)
+
 	switch cmd {
 	case "stop":
 		cb(StreamMessage{data: fmt.Sprintf("Stopping app %q", app.Name)})
@@ -637,12 +640,13 @@ type AppDetailedInfo struct {
 }
 
 type AppDetailedBrick struct {
-	ID           string `json:"id" required:"true"`
-	Name         string `json:"name" required:"true"`
-	Category     string `json:"category,omitempty"`
-	RequireModel bool   `json:"require_model"`
-	Status       string `json:"status" required:"true"`
-	Version      string `json:"version,omitempty"`
+	ID           string             `json:"id" required:"true"`
+	Name         string             `json:"name" required:"true"`
+	Category     string             `json:"category,omitempty"`
+	RequireModel bool               `json:"require_model"`
+	Status       string             `json:"status" required:"true"`
+	Source       bricksindex.Source `json:"source,omitempty"`
+	Version      string             `json:"version,omitempty"`
 }
 
 func AppDetails(
@@ -712,9 +716,13 @@ func AppDetails(
 				if status == bricksindex.AppBrickNotFound {
 					slog.Warn("brick not found in bricks index", slog.String("id", b.ID), slog.String("app", userApp.FullPath.String()))
 				}
+				if status == bricksindex.AppBrickNotInstalled {
+					res.Source = bricksindex.Index
+				}
 				return res
 			}
 			res.Name = bi.Name
+			res.Source = bi.Source
 			res.Category = bi.Category
 			res.RequireModel = bi.RequireModel
 			res.Version = bi.Version()

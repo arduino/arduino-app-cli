@@ -1064,6 +1064,7 @@ func TestAppDetails(t *testing.T) {
 				Name:         "Image Classification",
 				Category:     new("video"),
 				RequireModel: new(true),
+				Source:       new(client.Builtin),
 				Status:       "installed",
 			},
 			(*detailsResp.JSON200.Bricks)[0],
@@ -1105,6 +1106,7 @@ func TestAppDetailsThirdPartyBrick(t *testing.T) {
 		Id:           "acme:not_installed",
 		Name:         "acme:not_installed",
 		RequireModel: new(false),
+		Source:       new(client.Index),
 		Status:       "not_installed",
 		Version:      new("1.2.0"),
 	}}, *detailsResp.JSON200.Bricks)

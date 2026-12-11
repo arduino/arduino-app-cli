@@ -515,7 +515,7 @@ func load(brickPath *paths.Path) (b bricksindex.Brick, err error) {
 	if brickComposeFile.Exist() {
 		composeFile = brickComposeFile
 	}
-	brick.Source = "App"
+	brick.Source = bricksindex.Local
 	brick.FullPath = brickPath
 	brick.ComposeFile = composeFile
 	brick.ReadmeFile = brickPath.Join("README.md")

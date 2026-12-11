@@ -16,14 +16,14 @@ type BrickListResult struct {
 }
 
 type BrickListItem struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Author       string `json:"author,omitempty"`
-	Description  string `json:"description"`
-	Category     string `json:"category"`
-	RequireModel bool   `json:"require_model"`
-	BuiltIn      bool   `json:"built_in"`
-	Namespace    string `json:"namespace,omitempty"`
+	ID           string             `json:"id"`
+	Name         string             `json:"name"`
+	Author       string             `json:"author,omitempty"`
+	Description  string             `json:"description"`
+	Category     string             `json:"category"`
+	RequireModel bool               `json:"require_model"`
+	Source       bricksindex.Source `json:"source"`
+	Namespace    string             `json:"namespace,omitempty"`
 	// Orphan is true for an installed brick of the remote index that is no longer in the index.
 	// It is omitted when false, so it is never set for built-in bricks.
 	Orphan bool `json:"orphan,omitempty"`
@@ -31,9 +31,9 @@ type BrickListItem struct {
 	Versions []BrickVersion `json:"versions,omitempty"`
 }
 
-// IsInstalled reports whether the brick can be used: built-in, or with at least one version installed.
+// IsInstalled reports whether the brick can be used: builtin, local, or with at least one version installed.
 func (b BrickListItem) IsInstalled() bool {
-	return b.BuiltIn || slices.ContainsFunc(b.Versions, func(v BrickVersion) bool { return v.Installed })
+	return b.Source.IsBuiltIn() || b.Source.IsLocal() || slices.ContainsFunc(b.Versions, func(v BrickVersion) bool { return v.Installed })
 }
 
 // BrickVersion is a version of a brick of the remote index that supports the board: installed,
@@ -52,6 +52,7 @@ type AppBrickInstanceListItem struct {
 	Description      string                `json:"description"`
 	Category         string                `json:"category"`
 	Status           string                `json:"status"`
+	Source           bricksindex.Source    `json:"source,omitempty"`
 	Version          string                `json:"version,omitempty"`
 	Variables        map[string]string     `json:"variables,omitempty" description:"Deprecated: use config_variables instead. This field is kept for backward compatibility."`
 	ConfigVariables  []BrickConfigVariable `json:"config_variables,omitempty"`
@@ -70,6 +71,7 @@ type AppBrickInstanceDetails struct {
 	Description      string                `json:"description"`
 	Category         string                `json:"category"`
 	Status           string                `json:"status"`
+	Source           bricksindex.Source    `json:"source,omitempty"`
 	Version          string                `json:"version,omitempty"`
 	Variables        map[string]string     `json:"variables,omitempty" description:"Deprecated: use config_variables instead. This field is kept for backward compatibility."`
 	ConfigVariables  []BrickConfigVariable `json:"config_variables,omitempty"`
@@ -130,7 +132,7 @@ type BrickDetailsResult struct {
 	CompatibleModels          []AIModel                `json:"compatible_models"`
 	ConfigVariables           []BrickConfigVariable    `json:"config_variables"`
 	AIFrameworksCompatibility []string                 `json:"ai_frameworks_compatibility,omitempty"`
-	BuiltIn                   bool                     `json:"built_in"`
+	Source                    bricksindex.Source       `json:"source"`
 	Namespace                 string                   `json:"namespace,omitempty"`
 	Orphan                    bool                     `json:"orphan,omitempty"`
 	ReadmeURL                 string                   `json:"readme_url,omitempty"`

@@ -36,6 +36,27 @@ type BricksIndex struct {
 	platform     platform.Platform
 }
 
+type Source string
+
+const (
+	BuiltIn Source = "builtin"
+	Local   Source = "local"
+	Index   Source = "index"
+)
+
+// IsBuiltIn reports whether the brick ships with the cli.
+func (s Source) IsBuiltIn() bool { return s == BuiltIn }
+
+// IsLocal reports whether the brick is one of an app.
+func (s Source) IsLocal() bool { return s == Local }
+
+// IsIndex reports whether the brick comes from the remote bricks index.
+func (s Source) IsIndex() bool { return s == Index }
+
+func (s Source) AllowedSources() []Source {
+	return []Source{BuiltIn, Local, Index}
+}
+
 // WithAppBricks returns a copy of the index that includes the bricks of an app.
 func (b *BricksIndex) WithAppBricks(bricks []Brick) *BricksIndex {
 	c := *b
@@ -157,7 +178,7 @@ func (b *BricksIndex) ListBricks() []Brick {
 // Search returns the bricks of ListBricks that contain every word of query, ignoring case.
 func (b *BricksIndex) Search(query string) []Brick {
 	return slices.DeleteFunc(b.ListBricks(), func(brick Brick) bool {
-		return !MatchesQuery(query, brick.ID, brick.Name, brick.Namespace, brick.Source, brick.Author, brick.Description)
+		return !MatchesQuery(query, brick.ID, brick.Name, brick.Namespace, brick.Author, brick.Description)
 	})
 }
 
@@ -169,11 +190,6 @@ type BrickVersion struct {
 	Size int64 `json:"size,omitempty"`
 	// Orphan reports whether the version is installed but no longer released in the index.
 	Orphan bool `json:"orphan"`
-}
-
-// InstalledFromIndex reports whether the brick was installed from the remote bricks index.
-func (b Brick) InstalledFromIndex() bool {
-	return len(b.Versions) > 0
 }
 
 // Version returns the version the files of the brick are of, empty if it is not installed from
@@ -257,7 +273,7 @@ type Brick struct {
 	RequiresServices            RequiresServices          `yaml:"requires_services,omitempty"`
 	ModelConfigurationVariables []string                  `yaml:"model_configuration_variables,omitempty"`
 
-	Source    string `yaml:"-"`
+	Source    Source `yaml:"-"`
 	Namespace string `yaml:"-"`
 	// Versions are sorted from the newest; the files of the brick are of the first one.
 	Versions []BrickVersion `yaml:"-"`
@@ -440,7 +456,7 @@ func Load(platform platform.Platform, path *paths.Path) (*BricksIndex, error) {
 		if err != nil {
 			return nil, err
 		}
-		yamlIndex.Bricks[i].Source = "Arduino"
+		yamlIndex.Bricks[i].Source = BuiltIn
 		yamlIndex.Bricks[i].Namespace = namespace
 		yamlIndex.Bricks[i].FullPath = path
 		yamlIndex.Bricks[i].ReadmeFile = path.Join("docs", namespace, brickName, "README.md")
@@ -460,7 +476,7 @@ func Load(platform platform.Platform, path *paths.Path) (*BricksIndex, error) {
 }
 
 // LoadBrickDir loads the brick whose brick_config.yaml is in dir.
-func LoadBrickDir(platform platform.Platform, dir *paths.Path, source string) (Brick, error) {
+func LoadBrickDir(platform platform.Platform, dir *paths.Path) (Brick, error) {
 	data, err := dir.Join(brickConfigFileName).ReadFile()
 	if err != nil {
 		return Brick{}, err
@@ -469,7 +485,6 @@ func LoadBrickDir(platform platform.Platform, dir *paths.Path, source string) (B
 	if err := yaml.Unmarshal(data, &brick); err != nil {
 		return Brick{}, fmt.Errorf("invalid %s: %w", brickConfigFileName, err)
 	}
-	brick.Source = source
 	brick.FullPath = dir
 	brick.ReadmeFile = dir.Join("README.md")
 	brick.ExamplesPath = dir.Join("examples")

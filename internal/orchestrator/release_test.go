@@ -585,3 +585,107 @@ func TestRemoveBuildBricks(t *testing.T) {
 		assert.True(t, dir.Exist())
 	})
 }
+
+func TestInstallReleaseRefusesBadArchives(t *testing.T) {
+	manifest := func(target string) releaseEntry {
+		return releaseEntry{"my-release/" + app.ReleaseManifestFileName, "schema: 1\nname: my-app\ntarget: " + target + "\n"}
+	}
+	validApp := []releaseEntry{
+		{"my-release/src/app.yaml", "name: my-app\n"},
+		{"my-release/src/python/main.py", "print('hi')\n"},
+	}
+	tests := []struct {
+		name      string
+		entries   []releaseEntry
+		installed bool
+		wantErr   error
+		wantMsg   string
+	}{
+		{name: "empty archive", wantErr: ErrBadRequest, wantMsg: "is empty"},
+		{name: "rooted outside", entries: []releaseEntry{{"../my-release/app.yaml", "x"}}, wantErr: ErrBadRequest, wantMsg: "not rooted at a single release folder"},
+		{name: "two roots", entries: []releaseEntry{manifest("unoq"), {"other/app.yaml", "x"}}, wantErr: ErrBadRequest, wantMsg: "not rooted at a single release folder"},
+		{name: "invalid name", entries: []releaseEntry{{"-my-release/app.yaml", "x"}}, wantErr: ErrBadRequest, wantMsg: "is not valid"},
+		{name: "no manifest", entries: validApp, wantErr: ErrBadRequest, wantMsg: "no release manifest"},
+		{name: "other board", entries: append([]releaseEntry{manifest("ventunoq")}, validApp...), wantErr: ErrBadRequest, wantMsg: "built for ventunoq"},
+		{name: "already installed", entries: append([]releaseEntry{manifest("unoq")}, validApp...), installed: true, wantErr: ErrAppAlreadyExists},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := setTestOrchestratorConfig(t)
+			require.NoError(t, cfg.ReleasesDir().MkdirAll())
+			if tc.installed {
+				require.NoError(t, cfg.ReleasesDir().Join("my-release").Mkdir())
+			}
+			archive := writeTestReleaseArchive(t, tc.entries...)
+
+			_, err := InstallRelease(t.Context(), nil, nil, archive, nil, cfg, unoQPlatform, false, nil)
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.ErrorContains(t, err, tc.wantMsg)
+
+			left, err := cfg.ReleasesDir().ReadDir()
+			require.NoError(t, err)
+			for _, p := range left {
+				assert.False(t, app.IsTmpAppDir(p), "the staging dir %s should be removed", p.Base())
+			}
+		})
+	}
+}
+
+func TestReadReleaseName(t *testing.T) {
+	tests := []struct {
+		name    string
+		entries []releaseEntry
+		want    string
+		wantErr string
+	}{
+		{name: "root folder", entries: []releaseEntry{{name: "my-release/"}, {name: "my-release/src/"}}, want: "my-release"},
+		{name: "leading dot slash", entries: []releaseEntry{{name: "./my-release/src/"}}, want: "my-release"},
+		{name: "empty", wantErr: "is empty"},
+		{name: "dot", entries: []releaseEntry{{name: "./"}}, wantErr: "not rooted at a single release folder"},
+		{name: "parent", entries: []releaseEntry{{name: "../my-release/"}}, wantErr: "not rooted at a single release folder"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			name, err := readReleaseName(writeTestReleaseArchive(t, tc.entries...))
+			if tc.wantErr != "" {
+				require.ErrorIs(t, err, ErrBadRequest)
+				assert.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, name)
+		})
+	}
+
+	t.Run("not a gzip", func(t *testing.T) {
+		archive := paths.New(t.TempDir()).Join("release.tar.gz")
+		require.NoError(t, archive.WriteFile([]byte("not a gzip")))
+		_, err := readReleaseName(archive)
+		require.ErrorIs(t, err, ErrBadRequest)
+	})
+}
+
+type releaseEntry struct{ name, content string }
+
+// writeTestReleaseArchive writes a .tar.gz of the entries, a name ending in / being a folder.
+func writeTestReleaseArchive(t *testing.T, entries ...releaseEntry) *paths.Path {
+	t.Helper()
+	archive := paths.New(t.TempDir()).Join("release.tar.gz")
+	file, err := archive.Create()
+	require.NoError(t, err)
+	defer file.Close()
+	gzipWriter := gzip.NewWriter(file)
+	tarWriter := tar.NewWriter(gzipWriter)
+	for _, e := range entries {
+		header := &tar.Header{Name: e.name, Mode: 0644, Size: int64(len(e.content)), Typeflag: tar.TypeReg}
+		if strings.HasSuffix(e.name, "/") {
+			header = &tar.Header{Name: e.name, Mode: 0755, Typeflag: tar.TypeDir}
+		}
+		require.NoError(t, tarWriter.WriteHeader(header))
+		_, err := tarWriter.Write([]byte(e.content))
+		require.NoError(t, err)
+	}
+	require.NoError(t, tarWriter.Close())
+	require.NoError(t, gzipWriter.Close())
+	return archive
+}

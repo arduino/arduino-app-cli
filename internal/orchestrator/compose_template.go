@@ -79,7 +79,7 @@ func generateComposeTemplate(
 			continue
 		}
 
-		if idxBrick.InstalledFromIndex() {
+		if idxBrick.Source.IsIndex() {
 			mount, err := thirdPartyBrickMount(idxBrick, cfg.BricksDir())
 			if err != nil {
 				return err
