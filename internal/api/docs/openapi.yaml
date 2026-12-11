@@ -2123,6 +2123,8 @@ components:
           type: string
         id:
           type: string
+        license:
+          type: string
         model:
           type: string
         name:
@@ -2130,6 +2132,8 @@ components:
         namespace:
           type: string
         readme:
+          type: string
+        repo_url:
           type: string
         require_model:
           type: boolean
@@ -2168,11 +2172,15 @@ components:
           type: string
         id:
           type: string
+        license:
+          type: string
         model:
           type: string
         name:
           type: string
         namespace:
+          type: string
+        repo_url:
           type: string
         require_model:
           type: boolean
@@ -2392,6 +2400,8 @@ components:
           type: string
         id:
           type: string
+        license:
+          type: string
         name:
           type: string
         namespace:
@@ -2401,6 +2411,8 @@ components:
         readme:
           type: string
         readme_url:
+          type: string
+        repo_url:
           type: string
         require_model:
           type: boolean
@@ -2444,12 +2456,16 @@ components:
           type: string
         id:
           type: string
+        license:
+          type: string
         name:
           type: string
         namespace:
           type: string
         orphan:
           type: boolean
+        repo_url:
+          type: string
         require_model:
           type: boolean
         source:

@@ -244,6 +244,8 @@ type Brick struct {
 	Description                 string                    `yaml:"description"`
 	SupportedBoards             []string                  `yaml:"supported_boards,omitempty"`
 	Category                    string                    `yaml:"category,omitempty"`
+	RepoURL                     string                    `yaml:"brick_repo,omitempty"`
+	License                     string                    `yaml:"license,omitempty"`
 	RequiresDisplay             string                    `yaml:"requires_display,omitempty"`
 	Variables                   []BrickVariable           `yaml:"variables,omitempty"`
 	Ports                       []string                  `yaml:"ports,omitempty"`

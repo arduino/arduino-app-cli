@@ -60,6 +60,12 @@ func (r brickDetailsResult) String() string {
 	b.WriteString("Author:      " + r.BrickDetailsResult.Author + "\n")
 	b.WriteString("Category:    " + r.BrickDetailsResult.Category + "\n")
 	b.WriteString("Source:      " + string(r.BrickDetailsResult.Source) + "\n")
+	if r.BrickDetailsResult.License != "" {
+		b.WriteString("License:     " + r.BrickDetailsResult.License + "\n")
+	}
+	if r.BrickDetailsResult.RepoURL != "" {
+		b.WriteString("Repository:  " + r.BrickDetailsResult.RepoURL + "\n")
+	}
 	if !r.BrickDetailsResult.Source.IsBuiltIn() {
 		b.WriteString("Versions:    " + formatVersions(r.BrickDetailsResult.Versions) + "\n")
 		if r.BrickDetailsResult.Orphan {

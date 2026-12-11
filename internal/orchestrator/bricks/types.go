@@ -26,7 +26,9 @@ type BrickListItem struct {
 	Namespace    string             `json:"namespace,omitempty"`
 	// Orphan is true for an installed brick of the remote index that is no longer in the index.
 	// It is omitted when false, so it is never set for built-in bricks.
-	Orphan bool `json:"orphan,omitempty"`
+	Orphan  bool   `json:"orphan,omitempty"`
+	RepoURL string `json:"repo_url,omitempty"`
+	License string `json:"license,omitempty"`
 	// Versions are set only for the bricks of the remote index.
 	Versions []BrickVersion `json:"versions,omitempty"`
 }
@@ -51,6 +53,8 @@ type AppBrickInstanceListItem struct {
 	Namespace        string                `json:"namespace,omitempty"`
 	Description      string                `json:"description"`
 	Category         string                `json:"category"`
+	RepoURL          string                `json:"repo_url,omitempty"`
+	License          string                `json:"license,omitempty"`
 	Status           string                `json:"status"`
 	Source           bricksindex.Source    `json:"source,omitempty"`
 	Version          string                `json:"version,omitempty"`
@@ -70,6 +74,8 @@ type AppBrickInstanceDetails struct {
 	Namespace        string                `json:"namespace,omitempty"`
 	Description      string                `json:"description"`
 	Category         string                `json:"category"`
+	RepoURL          string                `json:"repo_url,omitempty"`
+	License          string                `json:"license,omitempty"`
 	Status           string                `json:"status"`
 	Source           bricksindex.Source    `json:"source,omitempty"`
 	Version          string                `json:"version,omitempty"`
@@ -136,5 +142,7 @@ type BrickDetailsResult struct {
 	Namespace                 string                   `json:"namespace,omitempty"`
 	Orphan                    bool                     `json:"orphan,omitempty"`
 	ReadmeURL                 string                   `json:"readme_url,omitempty"`
+	RepoURL                   string                   `json:"repo_url,omitempty"`
+	License                   string                   `json:"license,omitempty"`
 	Versions                  []BrickVersion           `json:"versions,omitempty"`
 }
