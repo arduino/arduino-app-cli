@@ -28,7 +28,7 @@ func newUpdateIndexCmd(cfg config.Configuration, version string) *cobra.Command 
 }
 
 func updateIndexHandler(ctx context.Context, cfg config.Configuration, version string) {
-	_, err := bricksindex.UpdateRemoteIndex(ctx, bricksindex.DownloadConfig(userAgent(version)), cfg.BricksIndex, cfg.BricksIndexDir())
+	_, err := bricksindex.UpdateRemoteIndex(ctx, bricksindex.DownloadConfig(bricksindex.UserAgent(version)), cfg.BricksIndex, cfg.BricksIndexDir())
 	if err != nil {
 		feedback.Fatal(err.Error(), feedback.ErrGeneric)
 	}
@@ -38,17 +38,13 @@ func updateIndexHandler(ctx context.Context, cfg config.Configuration, version s
 // loadRemoteIndex returns the bricks index, as bricksindex.LoadOrUpdateRemoteIndex does.
 func loadRemoteIndex(ctx context.Context, cfg config.Configuration, version string) *bricksindex.RemoteIndex {
 	out, _, _ := feedback.OutputStreams()
-	index, err := bricksindex.LoadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(userAgent(version)), cfg.BricksIndex, cfg.BricksIndexDir(), func() {
+	index, err := bricksindex.LoadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(bricksindex.UserAgent(version)), cfg.BricksIndex, cfg.BricksIndexDir(), func() {
 		fmt.Fprintln(out, "Updating the bricks index...")
 	}, func(msg string) { feedback.Warnf("%s", msg) })
 	if err != nil {
 		feedback.Fatal(err.Error(), feedback.ErrGeneric)
 	}
 	return index
-}
-
-func userAgent(version string) string {
-	return "arduino-app-cli/" + version
 }
 
 type updateIndexResult struct{}

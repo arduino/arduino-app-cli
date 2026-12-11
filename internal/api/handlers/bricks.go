@@ -13,6 +13,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"go.bug.st/downloader/v3"
+
 	"github.com/arduino/arduino-app-cli/internal/api/models"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
@@ -23,8 +25,15 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/render"
 )
 
-func HandleBrickList(brickService *bricks.Service, platform platform.Platform) http.HandlerFunc {
+func HandleBrickList(brickService *bricks.Service, platform platform.Platform, cfg config.Configuration, downloadConfig downloader.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Downloads the index if missing or stale. On failure the saved index, or only the installed bricks, are listed.
+		if cfg.BricksIndex != nil {
+			if _, err := bricksindex.LoadOrUpdateRemoteIndex(r.Context(), downloadConfig, cfg.BricksIndex, cfg.BricksIndexDir(), nil,
+				func(msg string) { slog.Warn("bricks index not updated", slog.String("reason", msg)) }); err != nil {
+				slog.Error("bricks index not available", slog.String("error", err.Error()))
+			}
+		}
 		if query := r.URL.Query().Get("query"); query != "" {
 			render.EncodeResponse(w, http.StatusOK, brickService.Search(query, platform))
 			return

@@ -19,6 +19,11 @@ import (
 // downloadInactivityTimeout aborts a download when no data is received for this long.
 const downloadInactivityTimeout = 30 * time.Second
 
+// UserAgent returns the User-Agent of the downloads of the bricks index and the bricks.
+func UserAgent(version string) string {
+	return "arduino-app-cli/" + version
+}
+
 // DownloadConfig returns the configuration to download the bricks index and the bricks.
 func DownloadConfig(userAgent string) downloader.Config {
 	return downloader.Config{

@@ -60,7 +60,7 @@ func NewDaemonCmd(cfg config.Configuration, version string) *cobra.Command {
 				if cfg.BricksIndex == nil {
 					return
 				}
-				_, err := bricksindex.LoadOrUpdateRemoteIndex(cmd.Context(), bricksindex.DownloadConfig("arduino-app-cli/"+version),
+				_, err := bricksindex.LoadOrUpdateRemoteIndex(cmd.Context(), bricksindex.DownloadConfig(bricksindex.UserAgent(version)),
 					cfg.BricksIndex, cfg.BricksIndexDir(), nil,
 					func(msg string) { slog.Warn("bricks index not updated", slog.String("reason", msg)) })
 				if err != nil {
