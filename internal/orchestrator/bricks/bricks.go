@@ -164,6 +164,7 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 				Author:      author,
 				Description: description,
 				Status:      string(status),
+				Source:      notInstalledSource(status),
 				Version:     brickInstance.Version,
 			}
 			continue
@@ -179,6 +180,7 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 			Description:     brick.Description,
 			Category:        brick.Category,
 			Status:          string(status),
+			Source:          brick.Source,
 			Version:         brick.Version(),
 			RequireModel:    brick.RequireModel,
 			ModelID:         apimodels.EncodeModelID(cmp.Or(brickInstance.Model, brick.ModelName)),
@@ -190,6 +192,14 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 
 	}
 	return res
+}
+
+// notInstalledSource returns the source of a brick of an app that is not on the board.
+func notInstalledSource(status bricksindex.AppBrickStatus) bricksindex.Source {
+	if status == bricksindex.AppBrickNotInstalled {
+		return bricksindex.Index
+	}
+	return ""
 }
 
 // remoteInfo returns the name, the author and the description of a brick that is not on the
@@ -242,6 +252,7 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 			Author:           author,
 			Description:      description,
 			Status:           string(status),
+			Source:           bricksindex.Index,
 			Version:          brickInstance.Version,
 			CompatibleModels: []AIModel{},
 		}, nil
@@ -264,6 +275,7 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 		Description:      brick.Description,
 		Category:         brick.Category,
 		Status:           string(status),
+		Source:           brick.Source,
 		Version:          brick.Version(),
 		RequireModel:     brick.RequireModel,
 		Variables:        variables,

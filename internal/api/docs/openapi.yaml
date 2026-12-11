@@ -2133,6 +2133,8 @@ components:
           type: string
         require_model:
           type: boolean
+        source:
+          $ref: '#/components/schemas/BrickSource'
         status:
           type: string
         variables:
@@ -2174,6 +2176,8 @@ components:
           type: string
         require_model:
           type: boolean
+        source:
+          $ref: '#/components/schemas/BrickSource'
         status:
           type: string
         variables:
@@ -2203,6 +2207,8 @@ components:
           type: string
         require_model:
           type: boolean
+        source:
+          $ref: '#/components/schemas/BrickSource'
         status:
           type: string
         version:

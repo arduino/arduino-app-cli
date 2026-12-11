@@ -1015,6 +1015,7 @@ func TestAppBrickInstancesList(t *testing.T) {
 					ID:     "arduino:non_existent_brick",
 					Name:   "arduino:non_existent_brick",
 					Status: "not_installed",
+					Source: bricksindex.Index,
 				}}, res.BrickInstances)
 			},
 		},
@@ -1263,6 +1264,16 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		}, got)
 	})
 
+	t.Run("list sources", func(t *testing.T) {
+		got := f.Map(svc.AppBrickInstancesList(a).BrickInstances, func(b AppBrickInstanceListItem) bricksindex.Source { return b.Source })
+		require.Equal(t, []bricksindex.Source{
+			bricksindex.Index, // installed from the index
+			bricksindex.Index, // not installed
+			bricksindex.Index, // not installed and not in the remote index
+			"",                // not found
+		}, got)
+	})
+
 	t.Run("list authors", func(t *testing.T) {
 		got := f.Map(svc.AppBrickInstancesList(a).BrickInstances, func(b AppBrickInstanceListItem) string { return b.Author })
 		require.Equal(t, []string{
@@ -1289,6 +1300,7 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		require.Equal(t, "Weather 1.0.0 forecast", res.Description)
 		require.Equal(t, "1.0.0", res.Version)
 		require.Equal(t, "installed", res.Status)
+		require.Equal(t, bricksindex.Index, res.Source)
 		require.Equal(t, []BrickConfigVariable{{Name: "CITY", Value: "x"}}, res.ConfigVariables)
 	})
 
@@ -1301,6 +1313,7 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 			Author:           "ACME Audio",
 			Description:      "Plays audio",
 			Status:           "not_installed",
+			Source:           bricksindex.Index,
 			Version:          "1.2.0",
 			CompatibleModels: []AIModel{},
 		}, res)
@@ -1424,4 +1437,19 @@ func mustEdit(t *testing.T, appPath *paths.Path) app.Editable {
 	editable, err := a.GetAsEditable()
 	require.NoError(t, err)
 	return editable
+}
+
+func TestAppBrickInstancesLocalSource(t *testing.T) {
+	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
+	require.NoError(t, err)
+	svc := NewService(&modelsindex.ModelsIndex{}, bricksIndex, &bricksindex.RemoteIndex{})
+	a, err := app.Load(paths.New("testdata/dummy-app-with-local-brick"))
+	require.NoError(t, err)
+
+	got := f.Map(svc.AppBrickInstancesList(&a).BrickInstances, func(b AppBrickInstanceListItem) bricksindex.Source { return b.Source })
+	require.Equal(t, []bricksindex.Source{bricksindex.Local, bricksindex.Local, bricksindex.Local}, got)
+
+	res, err := svc.AppBrickInstanceDetails(t.Context(), &a, "my-local-brick")
+	require.NoError(t, err)
+	require.Equal(t, bricksindex.Local, res.Source)
 }

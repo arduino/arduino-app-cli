@@ -203,7 +203,10 @@ type AppBrickInstanceDetails struct {
 	Namespace        *string                `json:"namespace,omitempty"`
 	Readme           *string                `json:"readme,omitempty"`
 	RequireModel     *bool                  `json:"require_model,omitempty"`
-	Status           *string                `json:"status,omitempty"`
+
+	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
+	Source *BrickSource `json:"source,omitempty"`
+	Status *string      `json:"status,omitempty"`
 
 	// Variables Deprecated: use config_variables instead. This field is kept for backward compatibility.
 	Variables *map[string]string `json:"variables,omitempty"`
@@ -225,7 +228,10 @@ type AppBrickInstanceListItem struct {
 	Name             *string                `json:"name,omitempty"`
 	Namespace        *string                `json:"namespace,omitempty"`
 	RequireModel     *bool                  `json:"require_model,omitempty"`
-	Status           *string                `json:"status,omitempty"`
+
+	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
+	Source *BrickSource `json:"source,omitempty"`
+	Status *string      `json:"status,omitempty"`
 
 	// Variables Deprecated: use config_variables instead. This field is kept for backward compatibility.
 	Variables *map[string]string `json:"variables,omitempty"`
@@ -243,8 +249,11 @@ type AppDetailedBrick struct {
 	Id           string  `json:"id"`
 	Name         string  `json:"name"`
 	RequireModel *bool   `json:"require_model,omitempty"`
-	Status       string  `json:"status"`
-	Version      *string `json:"version,omitempty"`
+
+	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
+	Source  *BrickSource `json:"source,omitempty"`
+	Status  string       `json:"status"`
+	Version *string      `json:"version,omitempty"`
 }
 
 // AppDetailedInfo defines model for AppDetailedInfo.

@@ -52,6 +52,7 @@ type AppBrickInstanceListItem struct {
 	Description      string                `json:"description"`
 	Category         string                `json:"category"`
 	Status           string                `json:"status"`
+	Source           bricksindex.Source    `json:"source,omitempty"`
 	Version          string                `json:"version,omitempty"`
 	Variables        map[string]string     `json:"variables,omitempty" description:"Deprecated: use config_variables instead. This field is kept for backward compatibility."`
 	ConfigVariables  []BrickConfigVariable `json:"config_variables,omitempty"`
@@ -70,6 +71,7 @@ type AppBrickInstanceDetails struct {
 	Description      string                `json:"description"`
 	Category         string                `json:"category"`
 	Status           string                `json:"status"`
+	Source           bricksindex.Source    `json:"source,omitempty"`
 	Version          string                `json:"version,omitempty"`
 	Variables        map[string]string     `json:"variables,omitempty" description:"Deprecated: use config_variables instead. This field is kept for backward compatibility."`
 	ConfigVariables  []BrickConfigVariable `json:"config_variables,omitempty"`
