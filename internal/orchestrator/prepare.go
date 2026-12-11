@@ -24,8 +24,8 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
-// PrepareRelease downloads what an installed release needs to run: the containers its
-// frozen compose file names and the models it is wired with.
+// PrepareRelease downloads what an installed release needs to run: the bricks from the bricks
+// index it is pinned to, the containers its frozen compose file names and the models it is wired with.
 func PrepareRelease(
 	ctx context.Context,
 	docker command.Cli,
@@ -42,7 +42,13 @@ func PrepareRelease(
 		return fmt.Errorf("%w: %q is not installed from a release", ErrBadRequest, arduinoApp.Name)
 	}
 
-	// The containers first: a failure here is not worth waiting for a model to find out.
+	// The bricks first: the release does not ship them. Their containers are named by the
+	// frozen compose file, and pulled with the others.
+	if err := prepareReleaseBricks(ctx, arduinoApp, cfg, plat, cb); err != nil {
+		return err
+	}
+
+	// Then the containers: a failure here is not worth waiting for a model to find out.
 	cb(StreamMessage{data: "downloading the containers"})
 	cb(StreamMessage{progress: &Progress{Name: "containers", Progress: 0.0}})
 	if err := dockerhelper.PullImages(ctx, docker.Client(), dockerhelper.ComposeImages(prj),
@@ -88,6 +94,28 @@ func PrepareRelease(
 	}
 
 	cb(StreamMessage{progress: &Progress{Name: "", Progress: 100.0}})
+	return nil
+}
+
+// prepareReleaseBricks installs the bricks from the bricks index the release is pinned to that
+// are missing on the board. They are installed from the part of the bricks index the release
+// froze, never from the one of the board, which may no longer list them or list other archives.
+func prepareReleaseBricks(ctx context.Context, arduinoApp app.ArduinoApp, cfg config.Configuration, plat platform.Platform, cb func(StreamMessage)) error {
+	bricksIndex, err := arduinoApp.ReleaseBricks(cfg.BricksDir())
+	if err != nil {
+		return fmt.Errorf("cannot read the bricks the release ships: %w", err)
+	}
+	missing := missingBricks(arduinoApp, bricksIndex.WithAppBricks(arduinoApp.LocalBricks))
+	if len(missing) == 0 {
+		return nil
+	}
+	frozenIndex, err := bricksindex.LoadFrozenBricksIndex(arduinoApp.ProvisioningStateDir())
+	if err != nil {
+		return fmt.Errorf("cannot read the bricks index the release froze: %w", err)
+	}
+	if err := installBricks(ctx, nil, cfg, nil, frozenIndex, plat, missing, false, cb); err != nil {
+		return fmt.Errorf("failed to install the bricks of the release: %w", err)
+	}
 	return nil
 }
 
@@ -199,7 +227,7 @@ func renderRelease(
 	cfg config.Configuration,
 	plat platform.Platform,
 ) (*types.Project, error) {
-	bricksIndex, err := arduinoApp.ReleaseBricks()
+	bricksIndex, err := arduinoApp.ReleaseBricks(cfg.BricksDir())
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the bricks the release ships: %w", err)
 	}

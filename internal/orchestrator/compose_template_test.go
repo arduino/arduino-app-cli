@@ -24,7 +24,7 @@ import (
 
 func TestComposeTemplateMountsThirdPartyBricks(t *testing.T) {
 	cfg := setTestOrchestratorConfig(t)
-	bricksDir := paths.New(t.TempDir())
+	bricksDir := cfg.BricksDir()
 	brickDir := bricksDir.Join("acme", "camera", "1.0.0", "src", "camera")
 	require.NoError(t, brickDir.MkdirAll())
 	require.NoError(t, brickDir.Join("brick_config.yaml").WriteFile([]byte("id: acme:camera\nname: Camera\n")))
@@ -57,12 +57,27 @@ func TestComposeTemplateMountsThirdPartyBricks(t *testing.T) {
 		}
 	}
 	// Only the third-party brick is mounted, read/write, at a folder named after a hash of acme/camera.
+	// The source is answered on the board the app runs on, as a release does not ship the brick.
 	require.Equal(t, []any{map[string]any{
 		"type":   "bind",
-		"source": brickDir.String(),
+		"source": "${THIRD_PARTY_BRICKS_PATH}/acme/camera/1.0.0/src/camera",
 		"target": "/opt/third-party-bricks/bfdeb4ac/camera",
 		"bind":   map[string]any{"create_host_path": false},
 	}}, brickMounts)
+
+	// The render answers the source with the folder the bricks are installed in on this board.
+	env := hostEnvironment(t.Context(), testApp.FullPath, cfg)
+	prj, err := renderComposeFile(t.Context(), &testApp, env, types.Mapping{}, "test-app")
+	require.NoError(t, err)
+	main, err := prj.GetService("main")
+	require.NoError(t, err)
+	var sources []string
+	for _, v := range main.Volumes {
+		if strings.HasPrefix(v.Target, thirdPartyBricksDir) {
+			sources = append(sources, v.Source)
+		}
+	}
+	require.Equal(t, []string{brickDir.String()}, sources)
 }
 
 func TestFrozenLookup(t *testing.T) {

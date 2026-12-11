@@ -444,3 +444,47 @@ func TestIsValidFolderName(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseBricksFromTheBoard(t *testing.T) {
+	appDir := paths.New(t.TempDir())
+	require.NoError(t, appDir.Join(".cache").MkdirAll())
+	require.NoError(t, appDir.Join(".cache", "bricks-list.yaml").WriteFile([]byte("bricks:\n  - id: arduino:web_ui\n    name: Web UI\n")))
+	frozen := `
+bricks:
+  - id: acme:hello
+    name: Hello
+    version: 1.0.0
+    variables:
+      - name: HELLO_TOKEN
+        secret: true
+`
+	require.NoError(t, appDir.Join(".cache", "frozen-bricks-config.yaml").WriteFile([]byte(frozen)))
+	releaseApp := ArduinoApp{
+		FullPath:   appDir,
+		Descriptor: AppDescriptor{Bricks: []Brick{{ID: "arduino:web_ui"}, {ID: "acme:hello", Version: "1.0.0"}}},
+		release:    &Release{},
+	}
+	bricksDir := paths.New(t.TempDir())
+	board := (&bricksindex.BricksIndex{}).WithInstalledBricks(bricksDir)
+
+	// The release knows the brick it is pinned to, as it knows a built-in one, before the
+	// board installs it: its variables are there to be set.
+	bricks := releaseApp.Bricks(board)
+	_, found := bricks.FindBrickByID("arduino:web_ui")
+	assert.True(t, found)
+	hello, found := bricks.FindBrick("acme:hello", "1.0.0")
+	require.True(t, found)
+	variable, found := hello.GetVariable("HELLO_TOKEN")
+	require.True(t, found)
+	assert.True(t, variable.Secret)
+	assert.Contains(t, releaseApp.Secrets(board), "HELLO_TOKEN")
+	assert.False(t, bricks.IsBuiltIn("acme:hello"))
+	assert.False(t, bricks.IsInstalled("acme:hello", "1.0.0"), "the board has not installed the brick yet")
+	_, found = board.FindBrick("acme:hello", "1.0.0")
+	assert.False(t, found, "the index of the board is not modified")
+
+	brickDir := bricksDir.Join("acme", "hello", "1.0.0", "src", "hello")
+	require.NoError(t, brickDir.MkdirAll())
+	require.NoError(t, brickDir.Join("brick_config.yaml").WriteFile([]byte("id: acme:hello\nname: Hello\n")))
+	assert.True(t, releaseApp.Bricks(board).IsInstalled("acme:hello", "1.0.0"))
+}

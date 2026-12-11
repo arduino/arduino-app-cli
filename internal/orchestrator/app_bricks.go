@@ -31,10 +31,10 @@ const bricksUserAgent = "arduino-app-cli"
 func missingBricks(a app.ArduinoApp, index *bricksindex.BricksIndex) []app.Brick {
 	var missing []app.Brick
 	for _, brick := range a.Descriptor.Bricks {
-		if index.IsLocal(brick.ID) || index.IsBuiltIn(brick.ID) {
+		if !index.IsFromIndex(brick.ID) {
 			continue
 		}
-		if _, found := index.FindBrick(brick.ID, brick.Version); !found {
+		if !index.IsInstalled(brick.ID, brick.Version) {
 			missing = append(missing, brick)
 		}
 	}
@@ -71,31 +71,39 @@ func ensureBricks(
 	if !install {
 		return fmt.Errorf("%w: the brick %q is not installed", ErrNotPrepared, missing[0].Reference())
 	}
-	if err := installBricks(ctx, docker, cfg, servicesIndex, platform, missing, cb); err != nil {
+	remoteIndex, err := loadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(bricksUserAgent), cfg, cb)
+	if err != nil {
+		return fmt.Errorf("failed to install the bricks of the app: %w", err)
+	}
+	if err := installBricks(ctx, docker, cfg, servicesIndex, remoteIndex, platform, missing, true, cb); err != nil {
+		if errors.Is(err, bricksindex.ErrBrickNotFound) || errors.Is(err, bricksindex.ErrReleaseNotFound) {
+			err = fmt.Errorf("%w: if it was published recently, run 'arduino-app-cli brick update-index'", err)
+		}
 		return fmt.Errorf("failed to install the bricks of the app: %w", err)
 	}
 	return nil
 }
 
-// installBricks installs the given bricks from the bricks index, in the version
-// they are pinned to or, if they are not pinned, in the latest version that supports the board.
+// installBricks installs the given bricks from index, in the version they are pinned to or, if
+// they are not pinned, in the latest version that supports the board.
+// With pullImages, the images of each brick are pulled before it is installed; without it,
+// docker and servicesIndex are not used and may be nil.
 func installBricks(
 	ctx context.Context,
 	docker command.Cli,
 	cfg config.Configuration,
 	servicesIndex *servicesindex.ServicesIndex,
+	index *bricksindex.RemoteIndex,
 	platform platform.Platform,
 	bricks []app.Brick,
+	pullImages bool,
 	cb func(StreamMessage),
 ) error {
 	downloadConfig := bricksindex.DownloadConfig(bricksUserAgent)
-	index, err := loadOrUpdateRemoteIndex(ctx, downloadConfig, cfg, cb)
-	if err != nil {
-		return err
-	}
 	for _, brick := range bricks {
 		var version *semver.Version
 		if brick.Version != "" {
+			var err error
 			if version, err = semver.Parse(brick.Version); err != nil {
 				return fmt.Errorf("invalid version %q for brick %q: %w", brick.Version, brick.ID, err)
 			}
@@ -105,16 +113,18 @@ func installBricks(
 		if err == nil {
 			release, err = remoteBrick.FindRelease(version, platform)
 		}
-		if errors.Is(err, bricksindex.ErrBrickNotFound) || errors.Is(err, bricksindex.ErrReleaseNotFound) {
-			return fmt.Errorf("%w: if it was published recently, run 'arduino-app-cli brick update-index'", err)
-		}
 		if err != nil {
 			return err
 		}
 
 		cb(StreamMessage{data: fmt.Sprintf("installing the brick %s@%s", brick.ID, release.Version)})
-		if _, err := InstallBrick(ctx, docker, downloadConfig, cfg.BricksDir(), servicesIndex, remoteBrick, release, platform,
-			nil, func(line string) { cb(StreamMessage{data: line}) }, nil); err != nil {
+		if pullImages {
+			_, err = InstallBrick(ctx, docker, downloadConfig, cfg.BricksDir(), servicesIndex, remoteBrick, release, platform,
+				nil, func(line string) { cb(StreamMessage{data: line}) }, nil)
+		} else {
+			_, err = bricksindex.Install(ctx, downloadConfig, cfg.BricksDir(), remoteBrick, release, platform, nil, nil)
+		}
+		if err != nil {
 			return err
 		}
 	}

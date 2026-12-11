@@ -120,22 +120,49 @@ func (b *BricksIndex) findInstalledBrick(id string) (Brick, bool) {
 }
 
 // FindBrick returns the brick with the given id in the given version. Without a version, it is
-// FindBrickByID; with a version, the brick is looked up only among the installed ones, and it is
-// found only if that version is installed and supports the board. The bricks of the app and the
-// built-in ones come first and have a single version: an installed copy never takes their place.
+// FindBrickByID; with a version, the brick is looked up among the frozen configs, and then among
+// the installed bricks, and an installed one is found only if that version is installed and
+// supports the board. A frozen config is found whether the brick is installed or not, with the
+// files of the installed copy if it is. The bricks of the app and the built-in ones come first
+// and have a single version: an installed copy never takes their place.
 func (b *BricksIndex) FindBrick(id, version string) (*Brick, bool) {
 	if version == "" {
 		return b.FindBrickByID(id)
 	}
-	if b.IsLocal(id) || b.IsBuiltIn(id) {
-		return nil, false
-	}
-	namespace, name, err := splitBrickID(id)
-	if b.installedDir == nil || err != nil {
+	if !b.IsFromIndex(id) {
 		return nil, false
 	}
 	v, err := semver.Parse(version)
 	if err != nil {
+		return nil, false
+	}
+	if frozen, found := b.findFrozenBrick(id, v); found {
+		brick := b.withInstalledFiles(frozen)
+		return &brick, true
+	}
+	return b.findInstalledVersion(id, v)
+}
+
+// IsInstalled reports whether the brick is installed from the bricks index in the given
+// version that supports the board or, without a version, in any version that supports it.
+// Unlike FindBrick, the frozen configs do not count: they come without files.
+func (b *BricksIndex) IsInstalled(id, version string) bool {
+	if version == "" {
+		_, found := b.findInstalledBrick(id)
+		return found
+	}
+	v, err := semver.Parse(version)
+	if err != nil {
+		return false
+	}
+	_, found := b.findInstalledVersion(id, v)
+	return found
+}
+
+// findInstalledVersion returns the installed brick in the given version, if it supports the board.
+func (b *BricksIndex) findInstalledVersion(id string, v *semver.Version) (*Brick, bool) {
+	namespace, name, err := splitBrickID(id)
+	if b.installedDir == nil || err != nil {
 		return nil, false
 	}
 	versions, err := ListInstalledVersions(b.installedDir, id, v)
