@@ -7,6 +7,8 @@ package completion
 
 import (
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/arduino/arduino-app-cli/cmd/arduino-app-cli/internal/servicelocator"
 	"github.com/arduino/arduino-app-cli/cmd/feedback"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricks"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/modelsindex"
@@ -116,6 +119,61 @@ func ModelIDsWithFilterFunc(filter func(model modelsindex.AIModel) bool) cobra.C
 // BrickIDs completes the ids of the installed bricks.
 func BrickIDs() cobra.CompletionFunc {
 	return BrickIDsWithFilterFunc(func(b bricks.BrickListItem) bool { return b.IsInstalled() })
+}
+
+// AppBrickIDs are the bricks the app can be given and does not list yet: its local ones,
+// the built-in ones and the ones of the bricks index, with or without a version.
+func AppBrickIDs(appRef, toComplete string) ([]string, cobra.ShellCompDirective) {
+	arduinoApp, ok := loadApp(appRef)
+	if !ok {
+		return nil, cobra.ShellCompDirectiveError
+	}
+
+	listed := func(id string) bool {
+		return slices.ContainsFunc(arduinoApp.Descriptor.Bricks, func(b app.Brick) bool { return b.ID == id })
+	}
+	var refs []string
+	for _, brick := range arduinoApp.Bricks(servicelocator.GetBricksIndex()).AppBricks {
+		if !listed(brick.ID) {
+			refs = append(refs, brick.ID)
+		}
+	}
+	for _, brick := range servicelocator.GetBrickService().List(servicelocator.GetPlatform()).Bricks {
+		if listed(brick.ID) || slices.Contains(refs, brick.ID) {
+			continue
+		}
+		refs = append(refs, brick.ID)
+		// The versions only once the id is typed, so the list stays short.
+		if strings.HasPrefix(toComplete, brick.ID) {
+			for _, v := range brick.Versions {
+				refs = append(refs, brick.ID+"@"+v.Version)
+			}
+		}
+	}
+	return refs, cobra.ShellCompDirectiveNoFileComp
+}
+
+// AppListedBrickIDs are the bricks the app already lists in its descriptor.
+func AppListedBrickIDs(appRef string) ([]string, cobra.ShellCompDirective) {
+	arduinoApp, ok := loadApp(appRef)
+	if !ok {
+		return nil, cobra.ShellCompDirectiveError
+	}
+
+	var ids []string
+	for _, brick := range arduinoApp.Descriptor.Bricks {
+		ids = append(ids, brick.ID)
+	}
+	return ids, cobra.ShellCompDirectiveNoFileComp
+}
+
+func loadApp(appRef string) (app.ArduinoApp, bool) {
+	id, err := servicelocator.GetAppIDProvider().ParseID(appRef)
+	if err != nil {
+		return app.ArduinoApp{}, false
+	}
+	arduinoApp, err := app.Load(id.ToPath())
+	return arduinoApp, err == nil
 }
 
 func BrickIDsWithFilterFunc(filter func(apps bricks.BrickListItem) bool) cobra.CompletionFunc {
