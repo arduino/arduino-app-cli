@@ -113,13 +113,7 @@ func BuildRelease(
 	if err != nil {
 		return BuildReleaseResult{}, nil, err
 	}
-	// A build that fails because of one of an already installed brick downloads nothing.
-	installed := slices.DeleteFunc(slices.Clone(bricks), func(b app.Brick) bool {
-		return slices.ContainsFunc(missing, func(m app.Brick) bool { return m.ID == b.ID })
-	})
-	if err := checkReleaseBricksSupport(installed, bricksIndex, plat); err != nil {
-		return BuildReleaseResult{}, nil, err
-	}
+	// Fails before any download if a pinned version does not support the target.
 	frozenIndex, err := freezeBricksIndex(remoteIndex, bricks, bricksIndex, plat)
 	if err != nil {
 		return BuildReleaseResult{}, nil, err
@@ -129,9 +123,6 @@ func BuildRelease(
 		if err := installBricks(ctx, nil, cfg, nil, frozenIndex, plat, missing, false, cb); err != nil {
 			return BuildReleaseResult{}, nil, fmt.Errorf("failed to install the bricks of the app: %w", err)
 		}
-	}
-	if err := checkReleaseBricksSupport(missing, bricksIndex, plat); err != nil {
-		return BuildReleaseResult{}, nil, err
 	}
 	appToBuild.Descriptor.Bricks = bricks
 	if err := checkBricks(ctx, appToBuild.Descriptor.Bricks, bricksIndex, modelsIndex, false); err != nil {
@@ -428,22 +419,6 @@ func pinReleaseBricks(cfg config.Configuration, appToBuild app.ArduinoApp, targe
 		}
 	}
 	return bricks, missing, nil
-}
-
-// checkReleaseBricksSupport checks that every brick from the bricks index is installed in the
-// version it is pinned to, and that the version supports targetPlat, the board the release is
-// built for. target is its index.
-func checkReleaseBricksSupport(bricks []app.Brick, target *bricksindex.BricksIndex, targetPlat platform.Platform) error {
-	for _, brick := range bricks {
-		if !target.IsFromIndex(brick.ID) {
-			continue
-		}
-		if _, supported := target.FindBrick(brick.ID, brick.Version); !supported {
-			return fmt.Errorf("%w: %s@%s does not support %s: pin a version that supports it",
-				ErrBadRequest, brick.ID, brick.Version, targetPlat.BoardName)
-		}
-	}
-	return nil
 }
 
 // releaseBrickVersion is the version a release pins a brick from the bricks index to. A pinned

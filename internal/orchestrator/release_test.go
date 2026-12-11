@@ -366,9 +366,10 @@ func TestPinReleaseBricks(t *testing.T) {
 		target, plat := targetIndex(t, platform.BoardVentunoQ)
 		bricks, _, err := pinReleaseBricks(cfg, appToBuild, target, remote, plat)
 		require.NoError(t, err)
-		err = checkReleaseBricksSupport(bricks, target, plat)
+		_, err = freezeBricksIndex(remote, bricks, target, plat)
 		require.ErrorIs(t, err, ErrBadRequest)
-		assert.ErrorContains(t, err, "acme:hello@1.2.0 does not support ventunoq: pin a version that supports it")
+		require.ErrorIs(t, err, bricksindex.ErrUnsupportedBoard)
+		assert.ErrorContains(t, err, "acme:hello@1.2.0 does not support ventunoq")
 	})
 
 	t.Run("an installed brick the bricks index no longer lists cannot be released", func(t *testing.T) {
@@ -395,7 +396,6 @@ func TestPinReleaseBricks(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []app.Brick{{ID: "acme:hello", Version: "1.0.0"}}, bricks)
 		assert.Empty(t, missing)
-		assert.NoError(t, checkReleaseBricksSupport(bricks, target, plat))
 	})
 
 	t.Run("the latest version for the target need not be installed", func(t *testing.T) {
