@@ -456,6 +456,29 @@ func TestReadReleaseName(t *testing.T) {
 		_, err := readReleaseName(archive)
 		require.ErrorIs(t, err, ErrBadRequest)
 	})
+
+	t.Run("empty file", func(t *testing.T) {
+		archive := paths.New(t.TempDir()).Join("release.tar.gz")
+		require.NoError(t, archive.WriteFile(nil))
+		_, err := readReleaseName(archive)
+		require.ErrorIs(t, err, ErrBadRequest)
+	})
+
+	t.Run("truncated", func(t *testing.T) {
+		archive := writeTestReleaseArchive(t, releaseEntry{name: "my-release/app.yaml", content: strings.Repeat("x", 4096)})
+		content, err := archive.ReadFile()
+		require.NoError(t, err)
+		require.NoError(t, archive.WriteFile(content[:20]))
+		_, err = readReleaseName(archive)
+		require.ErrorIs(t, err, ErrBadRequest)
+	})
+
+	t.Run("a read failure is not a bad request", func(t *testing.T) {
+		// A folder opens, but cannot be read as a file.
+		_, err := readReleaseName(paths.New(t.TempDir()))
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, ErrBadRequest)
+	})
 }
 
 type releaseEntry struct{ name, content string }

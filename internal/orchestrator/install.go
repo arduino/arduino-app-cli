@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path"
@@ -227,13 +228,22 @@ func openReleaseArchive(archive *paths.Path) (*tar.Reader, func(), error) {
 	gzipReader, err := gzip.NewReader(file)
 	if err != nil {
 		file.Close()
-		return nil, nil, fmt.Errorf("%w: %s is not a release archive: %v", ErrBadRequest, archive.Base(), err)
+		return nil, nil, archiveReadError(archive, err)
 	}
 	closeArchive := func() {
 		gzipReader.Close()
 		file.Close()
 	}
 	return tar.NewReader(gzipReader), closeArchive, nil
+}
+
+// archiveReadError is a bad request unless the file itself cannot be read.
+func archiveReadError(archive *paths.Path, err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return fmt.Errorf("cannot read %s: %w", archive.Base(), err)
+	}
+	return fmt.Errorf("%w: %s is not a valid release archive: %v", ErrBadRequest, archive.Base(), err)
 }
 
 func releaseEntryRoot(name string) (root string, entry string) {
@@ -255,7 +265,7 @@ func readReleaseName(archive *paths.Path) (string, error) {
 		return "", fmt.Errorf("%w: %s is empty", ErrBadRequest, archive.Base())
 	}
 	if err != nil {
-		return "", fmt.Errorf("%w: cannot read %s: %v", ErrBadRequest, archive.Base(), err)
+		return "", archiveReadError(archive, err)
 	}
 	root, _ := releaseEntryRoot(header.Name)
 	if root == "" || root == "." || root == ".." {
@@ -287,7 +297,7 @@ func extractRelease(archive *paths.Path, releaseName string, destDir *paths.Path
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("%w: cannot read %s: %v", ErrBadRequest, archive.Base(), err)
+			return archiveReadError(archive, err)
 		}
 
 		root, entry := releaseEntryRoot(header.Name)
