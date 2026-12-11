@@ -7,6 +7,8 @@ package completion
 
 import (
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -119,18 +121,36 @@ func BrickIDs() cobra.CompletionFunc {
 	return BrickIDsWithFilterFunc(func(b bricks.BrickListItem) bool { return b.IsInstalled() })
 }
 
-// AppBrickIDs are the bricks the app can be given, its local ones included.
-func AppBrickIDs(appRef string) ([]string, cobra.ShellCompDirective) {
+// AppBrickIDs are the bricks the app can be given and does not list yet: its local ones,
+// the built-in ones and the ones of the bricks index, with or without a version.
+func AppBrickIDs(appRef, toComplete string) ([]string, cobra.ShellCompDirective) {
 	arduinoApp, ok := loadApp(appRef)
 	if !ok {
 		return nil, cobra.ShellCompDirectiveError
 	}
 
-	var ids []string
-	for _, brick := range arduinoApp.Bricks(servicelocator.GetBricksIndex()).ListBricks() {
-		ids = append(ids, brick.ID)
+	listed := func(id string) bool {
+		return slices.ContainsFunc(arduinoApp.Descriptor.Bricks, func(b app.Brick) bool { return b.ID == id })
 	}
-	return ids, cobra.ShellCompDirectiveNoFileComp
+	var refs []string
+	for _, brick := range arduinoApp.Bricks(servicelocator.GetBricksIndex()).AppBricks {
+		if !listed(brick.ID) {
+			refs = append(refs, brick.ID)
+		}
+	}
+	for _, brick := range servicelocator.GetBrickService().List(servicelocator.GetPlatform()).Bricks {
+		if listed(brick.ID) || slices.Contains(refs, brick.ID) {
+			continue
+		}
+		refs = append(refs, brick.ID)
+		// The versions only once the id is typed, so the list stays short.
+		if strings.HasPrefix(toComplete, brick.ID) {
+			for _, v := range brick.Versions {
+				refs = append(refs, brick.ID+"@"+v.Version)
+			}
+		}
+	}
+	return refs, cobra.ShellCompDirectiveNoFileComp
 }
 
 // AppListedBrickIDs are the bricks the app already lists in its descriptor.
