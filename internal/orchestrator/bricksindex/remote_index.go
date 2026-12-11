@@ -88,6 +88,8 @@ type RemoteBrick struct {
 	Author      string          `json:"author"`
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
+	RepoURL     string          `json:"brick_repo,omitempty"`
+	License     string          `json:"license,omitempty"`
 	Releases    []RemoteRelease `json:"releases"`
 }
 

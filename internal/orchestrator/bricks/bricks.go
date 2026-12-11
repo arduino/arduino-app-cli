@@ -93,6 +93,8 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 			RequireModel: brick.RequireModel,
 			Namespace:    brick.Namespace,
 			Source:       brick.Source,
+			RepoURL:      brick.RepoURL,
+			License:      brick.License,
 		}
 		if brick.Source.IsIndex() {
 			item.Orphan = s.remoteIndex.IsOrphan(brick)
@@ -114,6 +116,8 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 			Description: brick.Description,
 			Namespace:   brick.Namespace,
 			Source:      bricksindex.Index,
+			RepoURL:     brick.RepoURL,
+			License:     brick.License,
 			Versions:    versions,
 		})
 	}
@@ -157,12 +161,14 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 	for i, brickInstance := range a.Descriptor.Bricks {
 		brick, status := bricksIndex.FindAppBrick(brickInstance.ID, brickInstance.Version)
 		if brick == nil {
-			name, author, description := s.remoteInfo(brickInstance.ID)
+			remote := s.remoteInfo(brickInstance.ID)
 			res.BrickInstances[i] = AppBrickInstanceListItem{
 				ID:          brickInstance.ID,
-				Name:        name,
-				Author:      author,
-				Description: description,
+				Name:        remote.Name,
+				Author:      remote.Author,
+				Description: remote.Description,
+				RepoURL:     remote.RepoURL,
+				License:     remote.License,
 				Status:      string(status),
 				Source:      notInstalledSource(status),
 				Version:     brickInstance.Version,
@@ -179,6 +185,8 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 			Namespace:       brick.Namespace,
 			Description:     brick.Description,
 			Category:        brick.Category,
+			RepoURL:         brick.RepoURL,
+			License:         brick.License,
 			Status:          string(status),
 			Source:          brick.Source,
 			Version:         brick.Version(),
@@ -202,14 +210,14 @@ func notInstalledSource(status bricksindex.AppBrickStatus) bricksindex.Source {
 	return ""
 }
 
-// remoteInfo returns the name, the author and the description of a brick that is not on the
-// board, from the remote index.
-func (s *Service) remoteInfo(id string) (name, author, description string) {
+// remoteInfo returns the entry in the remote index of a brick that is not on the board.
+// A brick that is not in the index either has only its ID, also as name.
+func (s *Service) remoteInfo(id string) bricksindex.RemoteBrick {
 	remoteBrick, err := s.remoteIndex.FindBrick(id)
 	if err != nil {
-		return id, "", "" // using the ID as name to avoid empty UI element
+		return bricksindex.RemoteBrick{ID: id, Name: id}
 	}
-	return remoteBrick.Name, remoteBrick.Author, remoteBrick.Description
+	return *remoteBrick
 }
 
 // compatibleModels lists the models the brick can use, with the ids encoded.
@@ -245,12 +253,14 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 	case bricksindex.AppBrickNotFound:
 		return AppBrickInstanceDetails{}, ErrBrickNotFound
 	case bricksindex.AppBrickNotInstalled:
-		name, author, description := s.remoteInfo(brickID)
+		remote := s.remoteInfo(brickID)
 		return AppBrickInstanceDetails{
 			ID:               brickID,
-			Name:             name,
-			Author:           author,
-			Description:      description,
+			Name:             remote.Name,
+			Author:           remote.Author,
+			Description:      remote.Description,
+			RepoURL:          remote.RepoURL,
+			License:          remote.License,
 			Status:           string(status),
 			Source:           bricksindex.Index,
 			Version:          brickInstance.Version,
@@ -274,6 +284,8 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 		Namespace:        brick.Namespace,
 		Description:      brick.Description,
 		Category:         brick.Category,
+		RepoURL:          brick.RepoURL,
+		License:          brick.License,
 		Status:           string(status),
 		Source:           brick.Source,
 		Version:          brick.Version(),
@@ -339,6 +351,8 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 			Namespace:        remoteBrick.Namespace,
 			ReadmeURL:        latest.ReadmeURL,
 			Source:           bricksindex.Index,
+			RepoURL:          remoteBrick.RepoURL,
+			License:          remoteBrick.License,
 			CodeExamples:     []CodeExample{},
 			UsedByApps:       []AppReference{},
 			CompatibleModels: []AIModel{},
@@ -403,6 +417,8 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 		Source:                    brick.Source,
 		Namespace:                 brick.Namespace,
 		Orphan:                    orphan,
+		RepoURL:                   brick.RepoURL,
+		License:                   brick.License,
 		Versions:                  versions,
 	}, nil
 }
