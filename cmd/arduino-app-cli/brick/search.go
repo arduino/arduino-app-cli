@@ -41,6 +41,8 @@ func searchHandler(ctx context.Context, keywords []string, cfg config.Configurat
 			Author:      brick.Author,
 			Name:        brick.Name,
 			Description: brick.Description,
+			RepoURL:     brick.RepoURL,
+			License:     brick.License,
 			Latest:      brick.Latest(platform).Version.String(),
 		}
 		for _, release := range brick.SupportedReleases(platform) {
@@ -58,6 +60,8 @@ type searchItem struct {
 	Author      string   `json:"author"`
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
+	RepoURL     string   `json:"repo_url,omitempty"`
+	License     string   `json:"license,omitempty"`
 	Latest      string   `json:"latest"`
 	Versions    []string `json:"versions"`
 }
@@ -76,6 +80,12 @@ func (r searchResult) String() string {
 		fmt.Fprintf(&out, "ID: %s\n", b.ID)
 		fmt.Fprintf(&out, "  Name: %s\n", b.Name)
 		fmt.Fprintf(&out, "  Author: %s\n", b.Author)
+		if b.License != "" {
+			fmt.Fprintf(&out, "  License: %s\n", b.License)
+		}
+		if b.RepoURL != "" {
+			fmt.Fprintf(&out, "  Repository: %s\n", b.RepoURL)
+		}
 		fmt.Fprintf(&out, "  Latest: %s\n", b.Latest)
 		fmt.Fprintf(&out, "  Description: %s\n", b.Description)
 		fmt.Fprintf(&out, "  Versions: %s\n", strings.Join(b.Versions, ", "))

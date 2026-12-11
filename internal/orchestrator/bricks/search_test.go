@@ -12,14 +12,18 @@ import (
 	"github.com/stretchr/testify/require"
 	semver "go.bug.st/relaxed-semver"
 
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/modelsindex"
 )
 
 func TestSearch(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
 	dir := bricksDir.Join("acme", "weather", "1.0.0", "src", "weather")
 	require.NoError(t, dir.MkdirAll())
-	require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte("id: acme:weather\nname: Weather\ndescription: nearby forecast\n")))
+	require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte("id: acme:weather\nname: Weather\ndescription: nearby forecast\n"+
+		"brick_repo: https://github.com/acme/weather-old\nlicense: Apache-2.0\n")))
 
 	bricksIndex, err := bricksindex.Load(unoQPlatform, paths.New("testdata"))
 	require.NoError(t, err)
@@ -27,10 +31,10 @@ func TestSearch(t *testing.T) {
 		return bricksindex.RemoteRelease{Version: semver.MustParse(v), Size: 10}
 	}
 	remoteIndex := &bricksindex.RemoteIndex{Bricks: []bricksindex.RemoteBrick{
-		{ID: "acme:weather", Namespace: "acme", Name: "Weather", Description: "forecast with pwm", Releases: []bricksindex.RemoteRelease{release("1.0.0"), release("1.2.0")}},
-		{ID: "acme:radio", Namespace: "acme", Name: "Radio", Description: "radio receiver", Releases: []bricksindex.RemoteRelease{release("0.1.0")}},
+		{ID: "acme:weather", Namespace: "acme", Name: "Weather", Description: "forecast with pwm", RepoURL: "https://github.com/acme/weather", License: "MIT", Releases: []bricksindex.RemoteRelease{release("1.0.0"), release("1.2.0")}},
+		{ID: "acme:radio", Namespace: "acme", Name: "Radio", Description: "radio receiver", RepoURL: "https://github.com/acme/radio", License: "MPL-2.0", Releases: []bricksindex.RemoteRelease{release("0.1.0")}},
 	}}
-	svc := NewService(nil, bricksIndex.WithInstalledBricks(bricksDir), remoteIndex)
+	svc := NewService(&modelsindex.ModelsIndex{}, bricksIndex.WithInstalledBricks(bricksDir), remoteIndex)
 
 	find := func(res BrickListResult, id string) *BrickListItem {
 		for i := range res.Bricks {
@@ -56,7 +60,13 @@ func TestSearch(t *testing.T) {
 			{Version: "1.2.0", Size: 10},
 			{Version: "1.0.0", Installed: true, Size: 10},
 		}, weather.Versions)
-		require.NotNil(t, find(res, "acme:radio"))
+		// installed: from its brick_config.yaml, not the remote index
+		require.Equal(t, "https://github.com/acme/weather-old", weather.RepoURL)
+		require.Equal(t, "Apache-2.0", weather.License)
+		radio := find(res, "acme:radio")
+		require.NotNil(t, radio)
+		require.Equal(t, "https://github.com/acme/radio", radio.RepoURL)
+		require.Equal(t, "MPL-2.0", radio.License)
 	})
 
 	t.Run("an installed brick matches on its remote fields", func(t *testing.T) {
@@ -86,5 +96,25 @@ func TestSearch(t *testing.T) {
 		res := svc.Search("sql", unoQPlatform)
 		require.Len(t, res.Bricks, 1)
 		require.Equal(t, bricksindex.BuiltIn, res.Bricks[0].Source)
+		require.Empty(t, res.Bricks[0].RepoURL)
+		require.Empty(t, res.Bricks[0].License)
+	})
+
+	t.Run("details carry the repository and the license of the installed brick, or of the remote index", func(t *testing.T) {
+		t.Setenv("ARDUINO_APP_CLI__APPS_DIR", t.TempDir())
+		t.Setenv("ARDUINO_APP_CLI__DATA_DIR", t.TempDir())
+		cfg, err := config.NewFromEnv()
+		require.NoError(t, err)
+		idProvider := appid.NewAppProvider(cfg, unoQPlatform)
+
+		installed, err := svc.BricksDetails(t.Context(), "acme:weather", idProvider, cfg, unoQPlatform)
+		require.NoError(t, err)
+		require.Equal(t, "https://github.com/acme/weather-old", installed.RepoURL)
+		require.Equal(t, "Apache-2.0", installed.License)
+
+		notInstalled, err := svc.BricksDetails(t.Context(), "acme:radio", idProvider, cfg, unoQPlatform)
+		require.NoError(t, err)
+		require.Equal(t, "https://github.com/acme/radio", notInstalled.RepoURL)
+		require.Equal(t, "MPL-2.0", notInstalled.License)
 	})
 }
