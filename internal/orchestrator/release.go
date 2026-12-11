@@ -100,8 +100,9 @@ func BuildRelease(
 	}
 
 	bricksIndex = bricksIndex.WithAppBricks(appToBuild.LocalBricks)
-	// The bricks index is needed for every brick from it, installed or not: the release freezes
-	// the release of each one, for the board to install it from.
+// bricksIndex holds only the third-party bricks installed on this board; the remote bricks
+// index lists them all. It is loaded for every third-party brick, installed or not: the
+// release freezes the release of each one, for the board to install it from.
 	var remoteIndex *bricksindex.RemoteIndex
 	if slices.ContainsFunc(appToBuild.Descriptor.Bricks, func(b app.Brick) bool { return bricksIndex.IsFromIndex(b.ID) }) {
 		if remoteIndex, err = loadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(bricksUserAgent), cfg, cb); err != nil {
