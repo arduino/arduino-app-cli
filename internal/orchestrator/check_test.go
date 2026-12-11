@@ -278,7 +278,11 @@ bricks:
 			appDescriptor, err := app.ParseDescriptorFile(appYaml)
 			require.NoError(t, err)
 
-			err = checkBricks(t.Context(), appDescriptor.Bricks, bricksIndex, modelIndex, true)
+			err = checkBricks(t.Context(), appDescriptor.Bricks, bricksIndex, modelIndex)
+			if err == nil {
+				// What a start asks next
+				err = checkModelsInstalled(t.Context(), appDescriptor.Bricks, bricksIndex, modelIndex.NewLookup())
+			}
 			if tc.expectedError == nil {
 				assert.NoError(t, err, "Expected no validation errors")
 			} else {
@@ -300,7 +304,6 @@ func TestCheckBricksReturnsMissingRequiredVariableError(t *testing.T) {
 			}},
 		}}},
 		&modelsindex.ModelsIndex{},
-		true,
 	)
 
 	var missing *MissingRequiredVariableError
@@ -324,7 +327,6 @@ func TestCheckBricksRejectsPinnedLocalAndBuiltInBricks(t *testing.T) {
 		},
 		index,
 		&modelsindex.ModelsIndex{},
-		true,
 	)
 	require.EqualError(t, err, `brick "arduino:cloud" is built-in and cannot be pinned to a version`+"\n"+
 		`brick "my-brick" is local to the app and cannot be pinned to a version`+"\n"+
