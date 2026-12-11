@@ -38,6 +38,12 @@ The python runner assets are no longer tracked in the repo; they're downloaded o
 
 `build-deb` and `test:internal` download the runner assets on their own (via `download-runner-assets`) and cache them by version.
 
+## Updating the examples version
+
+1. Bump `EXAMPLE_VERSION` in `Taskfile.yml` and commit it.
+
+`build-deb` downloads the examples at that version on its own (via `download-examples`, which runs `scripts/download-examples.go`). To download them elsewhere, run `go tool task download-examples DEST=<dir>`: they land in `<dir>/examples`.
+
 ## Running Checks
 
 > [!NOTE]
