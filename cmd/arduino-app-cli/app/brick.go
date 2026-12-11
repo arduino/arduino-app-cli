@@ -12,13 +12,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/spf13/cobra"
-
 	"github.com/arduino/go-paths-helper"
+	"github.com/spf13/cobra"
 
 	"github.com/arduino/arduino-app-cli/cmd/arduino-app-cli/completion"
 	"github.com/arduino/arduino-app-cli/cmd/arduino-app-cli/internal/servicelocator"
 	"github.com/arduino/arduino-app-cli/cmd/feedback"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app/generator"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricks"
@@ -33,7 +33,7 @@ func newBrickCmd(cfg config.Configuration) *cobra.Command {
 
 	brickCmd.AddCommand(newBrickNewCmd(cfg))
 	brickCmd.AddCommand(newBrickAddCmd(cfg))
-	brickCmd.AddCommand(newBrickDeleteCmd(cfg))
+	brickCmd.AddCommand(newBrickRemoveCmd(cfg))
 	brickCmd.AddCommand(newBrickConfigCmd(cfg))
 
 	return brickCmd
@@ -54,7 +54,7 @@ The brick is generated in the bricks folder of the app. Add it to the app with
 		},
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			if len(args) == 0 {
-				return completion.ApplicationNames(cfg)(cmd, args, toComplete)
+				return completion.ApplicationNamesWithFilterFunc(cfg, func(a orchestrator.AppInfo) bool { return !a.Example && !a.Release })(cmd, args, toComplete)
 			}
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		},
@@ -108,32 +108,33 @@ func (r brickNewResult) Data() any {
 }
 
 func newBrickAddCmd(cfg config.Configuration) *cobra.Command {
-	var model string
-	cmd := &cobra.Command{
-		Use:   "add app_path brick_id",
+	return &cobra.Command{
+		Use:   "add app_path brick_id[@version]",
 		Short: "Add a brick to an Arduino App",
-		Args:  cobra.ExactArgs(2),
+		Long: `Add a brick to an Arduino App.
+
+The brick is a local brick of the app, a built-in brick or a brick of the bricks
+index. A brick of the bricks index can be pinned to a version.`,
+		Example: "  arduino-app-cli app brick add my-app arduino:web_ui\n" +
+			"  arduino-app-cli app brick add my-app acme:camera@1.0.0",
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			brickAddHandler(cmd.Context(), args[0], args[1], model)
+			brickAddHandler(cmd.Context(), args[0], args[1])
 			return nil
 		},
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			switch len(args) {
 			case 0:
-				return completion.ApplicationNames(cfg)(cmd, args, toComplete)
+				return completion.ApplicationNamesWithFilterFunc(cfg, func(a orchestrator.AppInfo) bool { return !a.Example && !a.Release })(cmd, args, toComplete)
 			case 1:
-				return completion.AppBrickIDs(args[0])
+				return completion.AppBrickIDs(args[0], toComplete)
 			}
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		},
 	}
-
-	cmd.Flags().StringVar(&model, "model", "", "The AI model the brick runs, by id")
-
-	return cmd
 }
 
-func brickAddHandler(ctx context.Context, appRef, brickID, model string) {
+func brickAddHandler(ctx context.Context, appRef, brickRef string) {
 	arduinoApp, err := Load(appRef)
 	if err != nil {
 		feedback.Fatal(err.Error(), feedback.ErrBadArgument)
@@ -143,47 +144,59 @@ func brickAddHandler(ctx context.Context, appRef, brickID, model string) {
 		feedback.Fatal(err.Error(), feedback.ErrBadArgument)
 	}
 
+	// A local brick id has no namespace, so the reference is not parsed as an index one.
+	brickID, version, _ := strings.Cut(brickRef, "@")
+	if slices.ContainsFunc(arduinoApp.Descriptor.Bricks, func(b app.Brick) bool { return b.ID == brickID }) {
+		feedback.Fatal(fmt.Sprintf("The app already lists the brick %q\n"+
+			"  Configure it: arduino-app-cli app brick config %s %s\n"+
+			"  Remove it:    arduino-app-cli app brick remove %s %s",
+			brickID, appRef, brickID, appRef, brickID), feedback.ErrBadArgument)
+	}
+
 	req := bricks.BrickCreateUpdateRequest{ID: brickID}
-	if model != "" {
-		req.Model = &model
+	if version != "" {
+		req.Version = &version
 	}
 	if err := servicelocator.GetBrickService().BrickCreate(ctx, req, editable); err != nil {
 		feedback.Fatal(fmt.Sprintf("Cannot add the brick: %s", err), feedback.ErrBadArgument)
 	}
 
-	feedback.PrintResult(brickAddResult{Brick: brickID, Model: model})
+	feedback.PrintResult(brickAddResult{Brick: brickID, Version: version})
 }
 
 type brickAddResult struct {
-	Brick string `json:"brick"`
-	Model string `json:"model,omitempty"`
+	Brick   string `json:"brick"`
+	Version string `json:"version,omitempty"`
 }
 
 func (r brickAddResult) String() string {
-	if r.Model != "" {
-		return fmt.Sprintf("✓ Added brick %s with model %s", r.Brick, r.Model)
+	if r.Version != "" {
+		return fmt.Sprintf("✓ Added brick %s@%s", r.Brick, r.Version)
 	}
-	return fmt.Sprintf("✓ Added brick %s", r.Brick)
+	return "✓ Added brick " + r.Brick
 }
 
-func newBrickDeleteCmd(cfg config.Configuration) *cobra.Command {
+func (r brickAddResult) Data() any {
+	return r
+}
+
+func newBrickRemoveCmd(cfg config.Configuration) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "delete app_path brick_id",
-		Aliases: []string{"del"},
-		Short:   "Remove a brick from an Arduino App",
+		Use:   "remove app_path brick_id",
+		Short: "Remove a brick from an Arduino App",
 		Long: `Remove a brick from an Arduino App.
 
 The brick is removed from the app descriptor. The folder of a local brick stays
 where it is, so the app can take it back.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			brickDeleteHandler(args[0], args[1])
+			brickRemoveHandler(args[0], args[1])
 			return nil
 		},
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			switch len(args) {
 			case 0:
-				return completion.ApplicationNames(cfg)(cmd, args, toComplete)
+				return completion.ApplicationNamesWithFilterFunc(cfg, func(a orchestrator.AppInfo) bool { return !a.Example && !a.Release })(cmd, args, toComplete)
 			case 1:
 				return completion.AppListedBrickIDs(args[0])
 			}
@@ -194,7 +207,7 @@ where it is, so the app can take it back.`,
 	return cmd
 }
 
-func brickDeleteHandler(appRef, brickID string) {
+func brickRemoveHandler(appRef, brickID string) {
 	arduinoApp, err := Load(appRef)
 	if err != nil {
 		feedback.Fatal(err.Error(), feedback.ErrBadArgument)
@@ -208,22 +221,18 @@ func brickDeleteHandler(appRef, brickID string) {
 		feedback.Fatal(fmt.Sprintf("Cannot remove the brick: %s", err), feedback.ErrBadArgument)
 	}
 
-	feedback.PrintResult(brickDeleteResult{Brick: brickID})
+	feedback.PrintResult(brickRemoveResult{Brick: brickID})
 }
 
-type brickDeleteResult struct {
+type brickRemoveResult struct {
 	Brick string `json:"brick"`
 }
 
-func (r brickDeleteResult) String() string {
+func (r brickRemoveResult) String() string {
 	return fmt.Sprintf("✓ Removed brick %s", r.Brick)
 }
 
-func (r brickDeleteResult) Data() any {
-	return r
-}
-
-func (r brickAddResult) Data() any {
+func (r brickRemoveResult) Data() any {
 	return r
 }
 
@@ -247,7 +256,7 @@ On an App Release, only secret variables can be changed.`,
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			switch len(args) {
 			case 0:
-				return completion.ApplicationNames(cfg)(cmd, args, toComplete)
+				return completion.ApplicationNamesWithFilterFunc(cfg, func(a orchestrator.AppInfo) bool { return !a.Example })(cmd, args, toComplete)
 			case 1:
 				// Only a brick the app lists can be configured.
 				return completion.AppListedBrickIDs(args[0])
