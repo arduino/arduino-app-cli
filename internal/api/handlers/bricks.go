@@ -13,6 +13,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"go.bug.st/downloader/v3"
+
 	"github.com/arduino/arduino-app-cli/internal/api/models"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
@@ -21,7 +23,6 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/platform"
 	"github.com/arduino/arduino-app-cli/internal/render"
-	"go.bug.st/downloader/v3"
 )
 
 func HandleBrickList(brickService *bricks.Service, platform platform.Platform, cfg config.Configuration, downloadConfig downloader.Config) http.HandlerFunc {
