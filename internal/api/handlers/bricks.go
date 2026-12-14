@@ -30,7 +30,7 @@ func HandleBrickList(brickService *bricks.Service, platform platform.Platform, c
 			func(msg string) {
 				slog.Warn("bricks index not updated", slog.String("reason", msg))
 			}); err != nil {
-			slog.Error("bricks index not available", slog.String("error", err.Error()))
+			slog.Warn("bricks index not available", slog.String("error", err.Error()))
 		}
 
 		if query := r.URL.Query().Get("query"); query != "" {
