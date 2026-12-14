@@ -92,13 +92,13 @@ func TestNewAppDetailsResultThirdPartyBricks(t *testing.T) {
 	result := newAppDetailsResult(orchestrator.AppDetailedInfo{Name: "Weather", Status: orchestrator.StatusStopped}, arduinoApp, bricksIndex)
 
 	require.Equal(t, []appDetailsBrick{
-		{ID: "acme:weather", Status: "not_installed", Version: "1.2.0"},
+		{ID: "acme:weather", Status: "not_found", Version: "1.2.0"},  // the remote index is not checked
 		{ID: "arduino:cloud", Status: "not_found", Version: "1.0.0"}, // a built-in brick cannot be pinned
 	}, result.Bricks)
 	_, bricksOutput, _ := strings.Cut(result.String(), "\nBricks:\n")
 	require.Equal(t, `  acme:weather
     Version: 1.2.0
-    Status: not installed, it is installed when the app starts
+    Status: not found
     Variables: none
   arduino:cloud
     Version: 1.0.0

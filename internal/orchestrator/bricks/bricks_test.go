@@ -1002,7 +1002,7 @@ func TestAppBrickInstancesList(t *testing.T) {
 			},
 		},
 		{
-			name: "Third-party brick not installed",
+			name: "Third-party brick not in the remote index",
 			app: &app.ArduinoApp{
 				Descriptor: app.AppDescriptor{
 					Bricks: []app.Brick{
@@ -1014,8 +1014,7 @@ func TestAppBrickInstancesList(t *testing.T) {
 				require.Equal(t, []AppBrickInstanceListItem{{
 					ID:     "arduino:non_existent_brick",
 					Name:   "arduino:non_existent_brick",
-					Status: "not_installed",
-					Source: bricksindex.Index,
+					Status: "not_found",
 				}}, res.BrickInstances)
 			},
 		},
@@ -1289,7 +1288,7 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		require.Equal(t, []string{
 			"acme:weather@1.0.0 Weather 1.0.0 installed",
 			"acme:audio@1.2.0 Audio not_installed",                                  // the name in the remote index
-			"acme:radio@ acme:radio not_installed",                                  // not in the remote index: named after its id
+			"acme:radio@ acme:radio not_found",                                      // not in the remote index: named after its id
 			"arduino:dbstorage_sqlstore@1.0.0 arduino:dbstorage_sqlstore not_found", // a built-in brick cannot be pinned
 		}, got)
 		require.Equal(t, []BrickConfigVariable{{Name: "CITY", Value: "x"}}, svc.AppBrickInstancesList(a).BrickInstances[0].ConfigVariables)
@@ -1300,7 +1299,7 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		require.Equal(t, []string{
 			"Weather 1.0.0 forecast", // of the pinned version
 			"Plays audio",            // not installed: from the remote index
-			"",                       // not installed and not in the remote index
+			"",                       // not in the remote index
 			"",                       // not found
 		}, got)
 	})
@@ -1310,7 +1309,7 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		require.Equal(t, []bricksindex.Source{
 			bricksindex.Index, // installed from the index
 			bricksindex.Index, // not installed
-			bricksindex.Index, // not installed and not in the remote index
+			"",                // not in the remote index
 			"",                // not found
 		}, got)
 	})
@@ -1320,7 +1319,7 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		require.Equal(t, []string{
 			"ACME Weather", // installed: from its brick_config.yaml, not the namespace
 			"ACME Audio",   // not installed: from the remote index
-			"",             // not installed and not in the remote index
+			"",             // not in the remote index
 			"",             // not found
 		}, got)
 	})
@@ -1330,7 +1329,7 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		require.Equal(t, []string{
 			"MIT https://github.com/acme/weather-1.0.0", // of the pinned version
 			"MPL-2.0 https://github.com/acme/audio",     // not installed: from the remote index
-			" ",                                         // not installed and not in the remote index
+			" ",                                         // not in the remote index
 			" ",                                         // not found
 		}, got)
 	})
@@ -1374,9 +1373,16 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		}, res)
 	})
 
+	t.Run("details of a brick that is not in the remote index", func(t *testing.T) {
+		res, err := svc.AppBrickInstanceDetails(t.Context(), a, "acme:radio")
+		require.NoError(t, err)
+		require.Equal(t, AppBrickInstanceDetails{ID: "acme:radio", Name: "acme:radio", Status: "not_found"}, res)
+	})
+
 	t.Run("details of a pinned built-in brick", func(t *testing.T) {
-		_, err := svc.AppBrickInstanceDetails(t.Context(), a, "arduino:dbstorage_sqlstore")
-		require.ErrorIs(t, err, ErrBrickNotFound)
+		res, err := svc.AppBrickInstanceDetails(t.Context(), a, "arduino:dbstorage_sqlstore")
+		require.NoError(t, err)
+		require.Equal(t, AppBrickInstanceDetails{ID: "arduino:dbstorage_sqlstore", Name: "arduino:dbstorage_sqlstore", Status: "not_found", Version: "1.0.0"}, res)
 	})
 
 	t.Run("update checks the variables against the pinned version", func(t *testing.T) {
