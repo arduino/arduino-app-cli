@@ -64,7 +64,6 @@ func versionsColumns(brick bricksindex.Brick) string {
 			versions = append(versions, v.Version)
 		}
 	}
-	// An orphan brick is no longer in the index: it has no latest version.
 	return strings.Join(versions, ", ")
 }
 
