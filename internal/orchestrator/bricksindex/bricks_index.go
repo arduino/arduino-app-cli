@@ -143,20 +143,18 @@ const (
 )
 
 // FindAppBrick returns the definition of a brick of an app, in the version the app pins it to,
-// and its status. The definition is nil if nothing is known of the brick: a brick from the bricks
-// index that is not installed has a definition only in a release, which froze it.
+// and its status. The definition is nil if the status is AppBrickNotFound: a brick from the
+// bricks index that is not installed has a definition only in a release, which froze it.
 func (b *BricksIndex) FindAppBrick(id, version string) (*Brick, AppBrickStatus) {
-	if brick, found := b.FindBrick(id, version); found {
-		// The definition a release froze is found whether the board installed the brick or not.
-		if brick.Source.IsIndex() && !b.IsInstalled(id, version) {
-			return brick, AppBrickNotInstalled
-		}
-		return brick, AppBrickInstalled
+	brick, err := b.CheckAppBrick(id, version)
+	if err != nil || brick == nil {
+		return nil, AppBrickNotFound
 	}
-	if _, err := b.CheckAppBrick(id, version); err == nil {
-		return nil, AppBrickNotInstalled
+	// The definition a release froze is found whether the board installed the brick or not.
+	if brick.Source.IsIndex() && !b.IsInstalled(id, version) {
+		return brick, AppBrickNotInstalled
 	}
-	return nil, AppBrickNotFound
+	return brick, AppBrickInstalled
 }
 
 // ListBricks returns the bricks of the app, the built-in ones and the installed ones, sorted by name.

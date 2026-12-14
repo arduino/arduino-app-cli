@@ -160,18 +160,27 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 	bricksIndex := a.Bricks(s.bricksIndex)
 	for i, brickInstance := range a.Descriptor.Bricks {
 		brick, status := bricksIndex.FindAppBrick(brickInstance.ID, brickInstance.Version)
-		if brick == nil {
-			remote := s.remoteInfo(brickInstance.ID)
-			res.BrickInstances[i] = AppBrickInstanceListItem{
-				ID:          brickInstance.ID,
-				Name:        remote.Name,
-				Author:      remote.Author,
-				Description: remote.Description,
-				RepoURL:     remote.RepoURL,
-				License:     remote.License,
-				Status:      string(status),
-				Source:      notInstalledSource(status),
-				Version:     brickInstance.Version,
+		if status == bricksindex.AppBrickNotFound {
+			remote, err := s.remoteIndex.FindBrick(brickInstance.ID)
+			if err != nil {
+				res.BrickInstances[i] = AppBrickInstanceListItem{
+					ID:      brickInstance.ID,
+					Name:    brickInstance.ID,
+					Status:  string(status),
+					Version: brickInstance.Version,
+				}
+			} else {
+				res.BrickInstances[i] = AppBrickInstanceListItem{
+					ID:          brickInstance.ID,
+					Name:        remote.Name,
+					Author:      remote.Author,
+					Description: remote.Description,
+					RepoURL:     remote.RepoURL,
+					License:     remote.License,
+					Status:      string(bricksindex.AppBrickNotInstalled),
+					Source:      bricksindex.Index,
+					Version:     brickInstance.Version,
+				}
 			}
 			continue
 		}
@@ -200,24 +209,6 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 
 	}
 	return res
-}
-
-// notInstalledSource returns the source of a brick of an app that is not on the board.
-func notInstalledSource(status bricksindex.AppBrickStatus) bricksindex.Source {
-	if status == bricksindex.AppBrickNotInstalled {
-		return bricksindex.Index
-	}
-	return ""
-}
-
-// remoteInfo returns the entry in the remote index of a brick that is not on the board.
-// A brick that is not in the index either has only its ID, also as name.
-func (s *Service) remoteInfo(id string) bricksindex.RemoteBrick {
-	remoteBrick, err := s.remoteIndex.FindBrick(id)
-	if err != nil {
-		return bricksindex.RemoteBrick{ID: id, Name: id}
-	}
-	return *remoteBrick
 }
 
 // compatibleModels lists the models the brick can use, with the ids encoded.
@@ -250,11 +241,16 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 
 	brick, status := bricksIndex.FindAppBrick(brickInstance.ID, brickInstance.Version)
 	if status == bricksindex.AppBrickNotFound {
-		return AppBrickInstanceDetails{}, ErrBrickNotFound
-	}
-	if brick == nil {
-		// Nothing more is known of the brick until it is installed, unless a release froze it.
-		remote := s.remoteInfo(brickID)
+		// check in the remote brick index
+		remote, err := s.remoteIndex.FindBrick(brickInstance.ID)
+		if err != nil {
+			return AppBrickInstanceDetails{
+				ID:      brickInstance.ID,
+				Name:    brickInstance.ID,
+				Status:  string(status),
+				Version: brickInstance.Version,
+			}, nil
+		}
 		return AppBrickInstanceDetails{
 			ID:               brickID,
 			Name:             remote.Name,
@@ -262,7 +258,7 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 			Description:      remote.Description,
 			RepoURL:          remote.RepoURL,
 			License:          remote.License,
-			Status:           string(status),
+			Status:           string(bricksindex.AppBrickNotInstalled),
 			Source:           bricksindex.Index,
 			Version:          brickInstance.Version,
 			CompatibleModels: []AIModel{},

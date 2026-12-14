@@ -709,6 +709,7 @@ func AppDetails(
 		CreatedAt:    release.CreatedAt,
 		Notes:        release.Notes,
 		Bricks: f.Map(userApp.Descriptor.Bricks, func(b app.Brick) AppDetailedBrick {
+			// FIXME: we should check if a brick is present in the remote index and return status:not_found
 			bi, status := bricksIndex.FindAppBrick(b.ID, b.Version)
 			// The id is the name of a brick that is not installed, so that the name is never empty.
 			res := AppDetailedBrick{ID: b.ID, Name: b.ID, Status: string(status), Version: b.Version}
