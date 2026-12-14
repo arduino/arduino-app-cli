@@ -13,7 +13,7 @@ import (
 
 	"github.com/arduino/arduino-app-cli/cmd/arduino-app-cli/internal/servicelocator"
 	"github.com/arduino/arduino-app-cli/cmd/feedback"
-	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricks"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/tablestyle"
 )
 
@@ -29,37 +29,34 @@ func newBricksListCmd() *cobra.Command {
 }
 
 func bricksListHandler() {
-	plat := servicelocator.GetPlatform()
-	res := servicelocator.GetBrickService().List(plat)
-	feedback.PrintResult(brickListResult{BrickListResult: res})
+	res := servicelocator.GetBricksIndex().ListBricks()
+	feedback.PrintResult(brickListResult{Bricks: res})
 }
 
 type brickListResult struct {
-	bricks.BrickListResult
+	Bricks []bricksindex.Brick
 }
 
 func (r brickListResult) String() string {
 	t := table.NewWriter()
 	t.SetStyle(tablestyle.CustomCleanStyle)
-	t.AppendHeader(table.Row{"ID", "NAME", "AUTHOR", "INSTALLED", "LATEST"})
+	t.AppendHeader(table.Row{"ID", "NAME", "AUTHOR", "VERSIONS"})
 
 	for _, brick := range r.Bricks {
-		installed, latest := versionsColumns(brick)
 		t.AppendRow(table.Row{
 			brick.ID,
 			brick.Name,
 			brick.Author,
-			installed,
-			latest,
+			versionsColumns(brick),
 		})
 	}
 	return t.Render()
 }
 
 // versionsColumns returns the installed versions of the brick, "built-in" or "-" if none, and the latest one.
-func versionsColumns(brick bricks.BrickListItem) (installed, latest string) {
+func versionsColumns(brick bricksindex.Brick) string {
 	if brick.Source.IsBuiltIn() {
-		return "built-in", ""
+		return "builtin"
 	}
 	var versions []string
 	for _, v := range brick.Versions {
@@ -68,17 +65,7 @@ func versionsColumns(brick bricks.BrickListItem) (installed, latest string) {
 		}
 	}
 	// An orphan brick is no longer in the index: it has no latest version.
-	if len(brick.Versions) > 0 && !brick.Orphan {
-		latest = brick.Versions[0].Version
-	}
-	if len(versions) == 0 {
-		return "-", latest
-	}
-	installed = strings.Join(versions, ", ")
-	if brick.Orphan {
-		installed += " (orphan)"
-	}
-	return installed, latest
+	return strings.Join(versions, ", ")
 }
 
 func (r brickListResult) Data() any {
