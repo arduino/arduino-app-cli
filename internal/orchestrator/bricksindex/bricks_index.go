@@ -29,6 +29,8 @@ type BricksIndex struct {
 	BuiltInBricks []Brick
 	AppBricks     []Brick
 
+	// frozenBricks are configs of bricks from the bricks index, each in a single version
+	frozenBricks []Brick
 	// installedDir is the folder of the bricks installed from the bricks index, nil if they are not included.
 	installedDir *paths.Path
 	platform     platform.Platform
@@ -62,6 +64,11 @@ func (b *BricksIndex) WithAppBricks(bricks []Brick) *BricksIndex {
 	return &c
 }
 
+// InstalledDir is the folder of the bricks installed from the bricks index, nil if they are not included.
+func (b *BricksIndex) InstalledDir() *paths.Path {
+	return b.installedDir
+}
+
 // WithInstalledBricks includes the bricks installed in dir from the bricks index. They are read
 // on every query, so a brick installed after the index is loaded is found too.
 func (b *BricksIndex) WithInstalledBricks(dir *paths.Path) *BricksIndex {
@@ -93,6 +100,12 @@ func (b *BricksIndex) IsLocal(id string) bool {
 // IsBuiltIn reports whether the brick ships with the cli.
 func (b *BricksIndex) IsBuiltIn(id string) bool {
 	return slices.ContainsFunc(b.BuiltInBricks, func(brick Brick) bool { return brick.ID == id })
+}
+
+// IsFromIndex reports whether the brick is from the bricks index, that is neither one of the
+// app nor built-in.
+func (b *BricksIndex) IsFromIndex(id string) bool {
+	return !b.IsLocal(id) && !b.IsBuiltIn(id)
 }
 
 var ErrInvalidAppBrick = errors.New("invalid brick")
@@ -130,9 +143,14 @@ const (
 )
 
 // FindAppBrick returns the definition of a brick of an app, in the version the app pins it to,
-// and its status. The definition is nil if the status is not AppBrickInstalled.
+// and its status. The definition is nil if nothing is known of the brick: a brick from the bricks
+// index that is not installed has a definition only in a release, which froze it.
 func (b *BricksIndex) FindAppBrick(id, version string) (*Brick, AppBrickStatus) {
 	if brick, found := b.FindBrick(id, version); found {
+		// The definition a release froze is found whether the board installed the brick or not.
+		if brick.Source.IsIndex() && !b.IsInstalled(id, version) {
+			return brick, AppBrickNotInstalled
+		}
 		return brick, AppBrickInstalled
 	}
 	if _, err := b.CheckAppBrick(id, version); err == nil {
@@ -485,7 +503,7 @@ func (b Brick) SupportsBoard(platform platform.Platform) bool {
 // applyPlatform sets the fields of the brick that depend on the platform. composeDir is
 // the folder holding its compose files.
 func (b *Brick) applyPlatform(platform platform.Platform, composeDir *paths.Path) {
-	b.RequireModel = b.IsAIBrick(platform)
+	b.resolveModel(platform)
 
 	// Load main compose file and, if present, platform-specific compose files
 	var (
@@ -506,6 +524,11 @@ func (b *Brick) applyPlatform(platform platform.Platform, composeDir *paths.Path
 			slog.Warn("cannot extract ports from compose file, skipping", "brick_id", b.ID, "error", err)
 		}
 	}
+}
+
+// resolveModel sets the fields of the brick about its model that depend on the platform.
+func (b *Brick) resolveModel(platform platform.Platform) {
+	b.RequireModel = b.IsAIBrick(platform)
 
 	// Resolve the board-specific model name, if any.
 	if platform.BoardName != "" {

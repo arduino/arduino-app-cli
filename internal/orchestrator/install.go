@@ -119,6 +119,13 @@ func InstallRelease(
 	if err := installEIModels(stagingDir.Join(releaseCustomEIDir), cfg.EIModelsDir()); err != nil {
 		return InstallReleaseResult{}, err
 	}
+	info, err := os.Stat(stagingDir.String())
+	if err != nil {
+		return InstallReleaseResult{}, fmt.Errorf("failed to stat the release dir: %w", err)
+	}
+	if err := os.Chmod(stagingDir.String(), info.Mode()&^os.ModePerm|0o770); err != nil {
+		return InstallReleaseResult{}, fmt.Errorf("failed to set release dir permissions: %w", err)
+	}
 	fatomic.Sync()
 	if err := stagingDir.Rename(releasePath); err != nil {
 		return InstallReleaseResult{}, fmt.Errorf("failed to install the release: %w", err)
