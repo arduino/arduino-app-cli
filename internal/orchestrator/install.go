@@ -76,6 +76,10 @@ func InstallRelease(
 	if !app.IsValidFolderName(releaseName) {
 		return InstallReleaseResult{}, fmt.Errorf("%w: release name %q is not valid", ErrBadRequest, releaseName)
 	}
+	releasePath := cfg.ReleasesDir().Join(releaseName)
+	if releasePath.Exist() {
+		return InstallReleaseResult{}, fmt.Errorf("%w: %s is already installed", ErrAppAlreadyExists, releaseName)
+	}
 
 	// Staged beside what it installs, so that installing it is a rename on the same
 	// filesystem and nothing half extracted is ever started.
@@ -111,19 +115,16 @@ func InstallRelease(
 		return InstallReleaseResult{}, fmt.Errorf("%w: the release does not hold a valid app: %v", ErrBadRequest, err)
 	}
 
-	releasePath := cfg.ReleasesDir().Join(releaseName)
-	if releasePath.Exist() {
-		return InstallReleaseResult{}, fmt.Errorf("%w: %s is already installed", ErrAppAlreadyExists, releaseName)
-	}
 	// The release is not in place yet: its id is the one of where it is moved to.
 	appID, err := idProvider.IDFromPathAllowMissing(releasePath)
 	if err != nil {
 		return InstallReleaseResult{}, err
 	}
 
-	// Before the render, which looks up the models of the bricks on the board, and before
-	// the rename: the staged copy of them must not stay in the app folder the release
-	// installs as.
+	// A release ships only the Edge Impulse models; the others are pre-loaded on the
+	// board or downloaded by the prepare. They are installed before the render, which
+	// looks up the models of the bricks on the board, and before the rename: the staged
+	// copy of them must not stay in the app folder the release installs as.
 	if err := installEIModels(stagingDir.Join(releaseCustomEIDir), cfg.EIModelsDir()); err != nil {
 		return InstallReleaseResult{}, err
 	}
