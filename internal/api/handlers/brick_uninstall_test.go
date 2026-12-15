@@ -124,7 +124,7 @@ func TestHandleUninstallBrick(t *testing.T) {
 		docker := &fakeContainerClient{containers: []container.Summary{{
 			Labels: map[string]string{orchestrator.DockerAppPathLabel: "/apps/demo"},
 			State:  container.StateRunning,
-			Mounts: []container.MountPoint{{Source: cfg.BricksDir().Join("acme", "camera", "1.0.0", "src", "camera").String()}},
+			Mounts: []container.MountPoint{{Source: cfg.BricksDir().Join("acme", "camera", "1.0.0", "src", "acme", "camera").String()}},
 		}}}
 		rec := uninstallBrick(t, cfg, docker, "/v1/bricks/acme:camera")
 		assert.Equal(t, http.StatusConflict, rec.Code)

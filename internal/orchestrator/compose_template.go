@@ -8,8 +8,6 @@ package orchestrator
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -551,9 +549,9 @@ const thirdPartyBricksVar = "THIRD_PARTY_BRICKS_PATH"
 const thirdPartyBricksRef = "${" + thirdPartyBricksVar + "}"
 
 // thirdPartyBrickMount binds the Python package of an installed third-party brick into the app
-// container, in a folder of its own. The brick is imported by its name. The source is relative to
-// the folder the bricks are installed in, which the render answers on the board the app runs on:
-// a release does not ship the brick.
+// container, in the folder of its namespace. The brick is imported as <namespace>.<name>. The source
+// is relative to the folder the bricks are installed in, which the render answers on the board the
+// app runs on: a release does not ship the brick.
 func thirdPartyBrickMount(brick *bricksindex.Brick, bricksDir *paths.Path) (volume, error) {
 	source, err := thirdPartyBrickRef(brick.FullPath, bricksDir)
 	if err != nil {
@@ -573,14 +571,13 @@ func thirdPartyBrickMount(brick *bricksindex.Brick, bricksDir *paths.Path) (volu
 }
 
 // thirdPartyBrickTarget is where the Python package of an installed brick is mounted in the app
-// container: a folder of its own, named after a hash of the brick id.
+// container: <namespace>/<name> in the folder the app imports the third-party bricks from.
 func thirdPartyBrickTarget(id string) (string, error) {
 	namespace, name, err := bricksindex.ParseBrickID(id)
 	if err != nil {
 		return "", fmt.Errorf("brick %s: %w", id, err)
 	}
-	hash := sha256.Sum256([]byte(namespace + "/" + name))
-	return thirdPartyBricksDir + "/" + hex.EncodeToString(hash[:4]) + "/" + name, nil
+	return thirdPartyBricksDir + "/" + namespace + "/" + name, nil
 }
 
 // thirdPartyBrickRef is a path inside the folder the third-party bricks are installed in, as a

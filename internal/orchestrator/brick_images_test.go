@@ -52,7 +52,7 @@ func TestCheckBrickNotInUse(t *testing.T) {
 			Mounts: []container.MountPoint{{Source: "/dev"}, {Source: source.String()}},
 		}
 	}
-	camera := bricksDir.Join("acme", "camera", "1.0.0", "src", "camera")
+	camera := bricksDir.Join("acme", "camera", "1.0.0", "src", "acme", "camera")
 	check := func(containers []container.Summary, id string, version *semver.Version) error {
 		return checkBrickNotInUse(t.Context(), &fakeContainerClient{containers: containers}, bricksDir, id, version)
 	}
@@ -78,7 +78,7 @@ func TestCheckBrickNotInUse(t *testing.T) {
 func TestInstalledBrickVersionsImages(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
 	for version, image := range map[string]string{"1.0.0": "ghcr.io/acme/camera:1.0.0", "1.2.0": "ghcr.io/acme/camera:1.2.0"} {
-		srcDir := bricksDir.Join("acme", "camera", version, "src", "camera")
+		srcDir := bricksDir.Join("acme", "camera", version, "src", "acme", "camera")
 		require.NoError(t, srcDir.MkdirAll())
 		require.NoError(t, srcDir.Join("brick_config.yaml").WriteFile([]byte("id: acme:camera\n")))
 		require.NoError(t, srcDir.Join("brick_compose.yaml").WriteFile([]byte("services:\n  camera:\n    image: "+image+"\n")))
