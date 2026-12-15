@@ -50,6 +50,8 @@ type ReleaseResult struct {
 // as: src is the app folder, prebuild the .cache, and prepare downloads what it needs.
 //
 // TODO: the unpacking needs a rewrite of its own.
+//
+//nolint:unparam // the result is used by the cli and the API handler, outside this package.
 func InstallRelease(
 	ctx context.Context,
 	docker command.Cli,
