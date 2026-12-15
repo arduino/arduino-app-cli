@@ -142,12 +142,13 @@ const (
 )
 
 type ModelsIndex struct {
-	InternalModels  []AIModel
-	modelsDir       *paths.Path
-	customModelsDir *paths.Path
-	Handlers        *HandlersIndex
-	cli             client.APIClient
-	plat            platform.Platform
+	InternalModels   []AIModel
+	modelsDir        *paths.Path
+	customModelsDir  *paths.Path
+	Handlers         *HandlersIndex
+	cli              client.APIClient
+	plat             platform.Platform
+	ggufDeclarations []ggufDeclaration
 }
 
 // Lookup answers several model queries against at most one listing run. Not safe for
@@ -217,18 +218,45 @@ func (l *Lookup) All(ctx context.Context) ([]AIModel, error) {
 	return l.models, err
 }
 
-func (l *Lookup) ByBrick(ctx context.Context, brickID string) ([]AIModelLite, error) {
-	err := l.listing(ctx)
-	return modelsForBrick(l.models, brickID), err
+// ModelsForBrick returns the models a brick can use. Declared models carry the
+// compatible brick IDs themselves; only bricks that also accept ad-hoc models need
+// to look at the GGUF files on disk.
+func (m *ModelsIndex) ModelsForBrick(brickID string) []AIModelLite {
+	models := m.loadDryModels()
+	if acceptsUserDownloadedModels(brickID) {
+		known := make(map[string]bool, len(models))
+		for _, model := range models {
+			known[model.ID] = true
+		}
+		for _, model := range m.discoveredAdHocModels() {
+			if !known[model.ID] {
+				models = append(models, model)
+			}
+		}
+	}
+	return modelsForBrick(models, brickID)
 }
 
-// ModelsForBrick returns the models a brick can use. Models that declare the brick
-// need no listing; only bricks that also accept ad-hoc models do.
-func (m *ModelsIndex) ModelsForBrick(ctx context.Context, brickID string) ([]AIModelLite, error) {
-	if acceptsUserDownloadedModels(brickID) {
-		return m.NewLookup().ByBrick(ctx, brickID)
+// discoveredAdHocModels returns user-downloaded models as the model they are, so the
+// same compatibility filter serves declared and ad-hoc models.
+func (m *ModelsIndex) discoveredAdHocModels() []AIModel {
+	discovered := m.discoverAdHocModels()
+	models := make([]AIModel, 0, len(discovered))
+	for _, model := range discovered {
+		if !m.usableAdHocModel(model) {
+			continue
+		}
+		mmproj := ""
+		if model.HasProjector {
+			mmproj = "projector"
+		}
+		models = append(models, AIModel{
+			ID:     model.ID,
+			Name:   model.Name,
+			Bricks: bricksForMultimodal(mmproj),
+		})
 	}
-	return modelsForBrick(m.loadDryModels(), brickID), nil
+	return models
 }
 
 func modelsForBrick(models []AIModel, brickID string) []AIModelLite {
@@ -301,6 +329,7 @@ func Load(plat platform.Platform, dir *paths.Path, modelsDir *paths.Path, custom
 	if err != nil {
 		return nil, err
 	}
+	ggufDeclarations := declaredGGUFModels(models)
 
 	models = slices.DeleteFunc(models, func(model AIModel) bool {
 		return plat.BoardName != "" &&
@@ -309,12 +338,13 @@ func Load(plat platform.Platform, dir *paths.Path, modelsDir *paths.Path, custom
 	})
 
 	return &ModelsIndex{
-		InternalModels:  models,
-		customModelsDir: customModelsDir,
-		modelsDir:       modelsDir,
-		Handlers:        handlers,
-		cli:             cli,
-		plat:            plat,
+		InternalModels:   models,
+		customModelsDir:  customModelsDir,
+		modelsDir:        modelsDir,
+		Handlers:         handlers,
+		cli:              cli,
+		plat:             plat,
+		ggufDeclarations: ggufDeclarations,
 	}, nil
 }
 

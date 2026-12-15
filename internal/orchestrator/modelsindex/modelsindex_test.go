@@ -29,14 +29,12 @@ func TestModelsForBrickUsesDeclarationsWithoutListing(t *testing.T) {
 	idx, err := Load(platform.Platform{}, paths.New("testdata/with-handlers"), paths.New(t.TempDir()), nil, cli, config.Configuration{})
 	require.NoError(t, err)
 
-	models, err := idx.ModelsForBrick(t.Context(), "arduino:tts")
-	require.NoError(t, err)
+	models := idx.ModelsForBrick("arduino:tts")
 	require.Equal(t, []AIModelLite{
 		{ID: "piper-tts-en", Name: "Piper TTS (English)", Description: "Piper is a high-quality multi-lingual text-to-speech library - English version."},
 	}, models)
 
-	models, err = idx.ModelsForBrick(t.Context(), "arduino:weather_forecast")
-	require.NoError(t, err)
+	models = idx.ModelsForBrick("arduino:weather_forecast")
 	require.Empty(t, models)
 	require.Zero(t, listingCalls.Load(), "declared and model-less bricks must not run the listing")
 }
@@ -280,14 +278,12 @@ func TestModelsIndex(t *testing.T) {
 		modelsIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata"), paths.New("path-not-existing"), paths.New("testdata/custom-models"), nil, config.Configuration{})
 		require.NoError(t, err)
 
-		model, err := modelsIndex.NewLookup().ByBrick(t.Context(), "not-existing-brick")
-		require.NoError(t, err)
-		assert.Empty(t, model)
+		models := modelsIndex.ModelsForBrick("not-existing-brick")
+		assert.Empty(t, models)
 
-		model, err = modelsIndex.NewLookup().ByBrick(t.Context(), "arduino:object_detection")
-		require.NoError(t, err)
-		assert.Len(t, model, 1)
-		assert.Equal(t, "face-detection", model[0].ID)
+		models = modelsIndex.ModelsForBrick("arduino:object_detection")
+		assert.Len(t, models, 1)
+		assert.Equal(t, "face-detection", models[0].ID)
 	})
 }
 
