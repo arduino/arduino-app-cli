@@ -70,14 +70,11 @@ func declaredGGUFModels(models []AIModel) []ggufDeclaration {
 	return declarations
 }
 
-// modelSubdir is get_model_subdir from common/models_list.py.
 func modelSubdir(repository string) string {
-	// Absolute or nested paths are split on "/models/"; relative paths start
-	// with "models/"; bare repository names are returned unchanged.
-	if _, after, found := strings.CutLast(repository, "/models/"); found {
+	if _, after, found := strings.CutLast(repository, "models/"); found {
 		return after
 	}
-	return strings.TrimPrefix(repository, "models/")
+	return repository
 }
 
 // urlBasename returns the last path segment of a URL or compact Hugging Face
