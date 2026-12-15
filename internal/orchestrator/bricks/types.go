@@ -53,8 +53,6 @@ type AppBrickInstanceListItem struct {
 	Namespace        string                `json:"namespace,omitempty"`
 	Description      string                `json:"description"`
 	Category         string                `json:"category"`
-	RepoURL          string                `json:"repo_url,omitempty"`
-	License          string                `json:"license,omitempty"`
 	Status           string                `json:"status"`
 	Source           bricksindex.Source    `json:"source,omitempty"`
 	Version          string                `json:"version,omitempty"`
@@ -74,8 +72,6 @@ type AppBrickInstanceDetails struct {
 	Namespace        string                `json:"namespace,omitempty"`
 	Description      string                `json:"description"`
 	Category         string                `json:"category"`
-	RepoURL          string                `json:"repo_url,omitempty"`
-	License          string                `json:"license,omitempty"`
 	Status           string                `json:"status"`
 	Source           bricksindex.Source    `json:"source,omitempty"`
 	Version          string                `json:"version,omitempty"`

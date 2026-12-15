@@ -198,12 +198,10 @@ type AppBrickInstanceDetails struct {
 	ConfigVariables  *[]BrickConfigVariable `json:"config_variables,omitempty"`
 	Description      *string                `json:"description,omitempty"`
 	Id               *string                `json:"id,omitempty"`
-	License          *string                `json:"license,omitempty"`
 	Model            *string                `json:"model,omitempty"`
 	Name             *string                `json:"name,omitempty"`
 	Namespace        *string                `json:"namespace,omitempty"`
 	Readme           *string                `json:"readme,omitempty"`
-	RepoUrl          *string                `json:"repo_url,omitempty"`
 	RequireModel     *bool                  `json:"require_model,omitempty"`
 
 	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
@@ -226,11 +224,9 @@ type AppBrickInstanceListItem struct {
 	ConfigVariables  *[]BrickConfigVariable `json:"config_variables,omitempty"`
 	Description      *string                `json:"description,omitempty"`
 	Id               *string                `json:"id,omitempty"`
-	License          *string                `json:"license,omitempty"`
 	Model            *string                `json:"model,omitempty"`
 	Name             *string                `json:"name,omitempty"`
 	Namespace        *string                `json:"namespace,omitempty"`
-	RepoUrl          *string                `json:"repo_url,omitempty"`
 	RequireModel     *bool                  `json:"require_model,omitempty"`
 
 	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
