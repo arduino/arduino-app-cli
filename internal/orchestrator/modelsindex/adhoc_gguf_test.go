@@ -109,6 +109,25 @@ func TestModelsForBrickDiscoversAdHocGGUFModels(t *testing.T) {
 		}, modelIDAndName(idx.ModelsForBrick(llmBrickID)))
 	})
 
+	t.Run("a malformed record does not hide valid records in the same file", func(t *testing.T) {
+		idx := newModelsIndexWithFiles(t, "models: []\n", map[string]string{
+			"llamacpp/org/repo/model.gguf": "gguf",
+			"llamacpp/org/repo/.arduino_metadata.yaml": `models:
+  - not-a-record
+  - model_id: llamacpp:org/repo/model
+    model_origin: user
+    handler: hf-handler
+    inputs: {model_url: https://example.test/model.gguf}
+    files: [model.gguf]
+  - 42
+`,
+		})
+
+		require.Equal(t, [][2]string{
+			{"llamacpp:org/repo/model", "org/repo/model"},
+		}, modelIDAndName(idx.ModelsForBrick(llmBrickID)))
+	})
+
 	t.Run("a file at a declared location is not listed again", func(t *testing.T) {
 		idx := newModelsIndexWithFiles(t, `models:
   - curated-model:

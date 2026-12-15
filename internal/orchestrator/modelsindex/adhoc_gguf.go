@@ -7,9 +7,7 @@ package modelsindex
 
 // The discovery rules here mirror the ad-hoc GGUF part of list_models.py and its
 // gguf_naming.py, download_marker.py and model_metadata.py helpers in
-// arduino/app-bricks-py at bricks/0.14.0. Keep them in sync: the model IDs and names
-// this produces are the ones the runners and the models API refer to.
-
+// arduino/app-bricks-py at bricks/0.14.0.
 import (
 	"encoding/json/v2"
 	"log/slog"
@@ -143,11 +141,21 @@ func readMetadata(directory string) *metadataDocument {
 	if err != nil {
 		return nil
 	}
-	var document metadataDocument
-	if err := yaml.Unmarshal(content, &document); err != nil {
+	var raw struct {
+		Models []yaml.RawMessage `yaml:"models"`
+	}
+	if err := yaml.Unmarshal(content, &raw); err != nil {
 		return nil
 	}
-	return &document
+	document := &metadataDocument{Models: make([]downloadRecord, 0, len(raw.Models))}
+	for _, rawRecord := range raw.Models {
+		var record downloadRecord
+		if err := yaml.Unmarshal(rawRecord, &record); err != nil {
+			continue
+		}
+		document.Models = append(document.Models, record)
+	}
+	return document
 }
 
 func recordNamesFile(record downloadRecord, relPath string) bool {
