@@ -219,8 +219,21 @@ func (l *Lookup) All(ctx context.Context) ([]AIModel, error) {
 
 func (l *Lookup) ByBrick(ctx context.Context, brickID string) ([]AIModelLite, error) {
 	err := l.listing(ctx)
-	matches := make([]AIModelLite, 0, len(l.models))
-	for _, model := range l.models {
+	return modelsForBrick(l.models, brickID), err
+}
+
+// ModelsForBrick returns the models a brick can use. Models that declare the brick
+// need no listing; only bricks that also accept ad-hoc models do.
+func (m *ModelsIndex) ModelsForBrick(ctx context.Context, brickID string) ([]AIModelLite, error) {
+	if acceptsUserDownloadedModels(brickID) {
+		return m.NewLookup().ByBrick(ctx, brickID)
+	}
+	return modelsForBrick(m.loadDryModels(), brickID), nil
+}
+
+func modelsForBrick(models []AIModel, brickID string) []AIModelLite {
+	matches := make([]AIModelLite, 0, len(models))
+	for _, model := range models {
 		if slices.ContainsFunc(model.Bricks, func(b BrickConfig) bool { return b.ID == brickID }) {
 			matches = append(matches, AIModelLite{
 				ID:          model.ID,
@@ -229,7 +242,7 @@ func (l *Lookup) ByBrick(ctx context.Context, brickID string) ([]AIModelLite, er
 			})
 		}
 	}
-	return matches, err
+	return matches
 }
 
 // ModelForBrick resolves a model the brick can use, by its plain id. Nil when no such

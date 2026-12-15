@@ -212,8 +212,8 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 }
 
 // compatibleModels lists the models the brick can use, with the ids encoded.
-func compatibleModels(ctx context.Context, models *modelsindex.Lookup, brickID string) []AIModel {
-	matches, err := models.ByBrick(ctx, brickID)
+func compatibleModels(ctx context.Context, models *modelsindex.ModelsIndex, brickID string) []AIModel {
+	matches, err := models.ModelsForBrick(ctx, brickID)
 	if err != nil {
 		slog.Warn("cannot get models info, brick compatibility list may be incomplete", "brick", brickID, "err", err)
 	}
@@ -290,7 +290,7 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 		Variables:        variables,
 		ConfigVariables:  configVariables,
 		ModelID:          apimodels.EncodeModelID(cmp.Or(brickInstance.Model, brick.ModelName)),
-		CompatibleModels: compatibleModels(ctx, s.modelsIndex.NewLookup(), brick.ID),
+		CompatibleModels: compatibleModels(ctx, s.modelsIndex, brick.ID),
 		Readme:           readme,
 	}, nil
 }
@@ -408,7 +408,7 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 		ApiDocsPath:               apiDocsPath,
 		CodeExamples:              codeExamples,
 		UsedByApps:                usedByApps,
-		CompatibleModels:          compatibleModels(ctx, s.modelsIndex.NewLookup(), brick.ID),
+		CompatibleModels:          compatibleModels(ctx, s.modelsIndex, brick.ID),
 		ConfigVariables:           configVariables,
 		AIFrameworksCompatibility: brick.AIFrameworksCompatibility,
 		Source:                    brick.Source,

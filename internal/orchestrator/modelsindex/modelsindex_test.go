@@ -8,6 +8,7 @@ package modelsindex
 import (
 	"math"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/arduino/go-paths-helper"
@@ -18,6 +19,27 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
+
+func TestModelsForBrickUsesDeclarationsWithoutListing(t *testing.T) {
+	var listingCalls atomic.Int32
+	cli := newFakeDockerClient(func(string, []string) (string, int) {
+		listingCalls.Add(1)
+		return "", 1
+	})
+	idx, err := Load(platform.Platform{}, paths.New("testdata/with-handlers"), paths.New(t.TempDir()), nil, cli, config.Configuration{})
+	require.NoError(t, err)
+
+	models, err := idx.ModelsForBrick(t.Context(), "arduino:tts")
+	require.NoError(t, err)
+	require.Equal(t, []AIModelLite{
+		{ID: "piper-tts-en", Name: "Piper TTS (English)", Description: "Piper is a high-quality multi-lingual text-to-speech library - English version."},
+	}, models)
+
+	models, err = idx.ModelsForBrick(t.Context(), "arduino:weather_forecast")
+	require.NoError(t, err)
+	require.Empty(t, models)
+	require.Zero(t, listingCalls.Load(), "declared and model-less bricks must not run the listing")
+}
 
 func TestModelsIndex(t *testing.T) {
 	t.Run("it parses a valid model-list.yaml and custom models", func(t *testing.T) {
