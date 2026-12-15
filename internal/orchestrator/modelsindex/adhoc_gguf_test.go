@@ -18,7 +18,7 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
-func newModelsIndexWithFiles(t *testing.T, modelsList string, files map[string]string) *ModelsIndex {
+func newModelsIndexWithFiles(t testing.TB, modelsList string, files map[string]string) *ModelsIndex {
 	t.Helper()
 	assetsDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, "models-list.yaml"), []byte(modelsList), 0o600))
@@ -192,6 +192,65 @@ func TestModelsForBrickDiscoversAdHocGGUFModels(t *testing.T) {
 			{"llamacpp:org/repo/live-Q4", "org/repo/live-Q4"},
 		}, modelIDAndName(idx.ModelsForBrick(llmBrickID)))
 	})
+}
+
+func TestGGUFNamingHelpers(t *testing.T) {
+	t.Run("modelSubdir mirrors get_model_subdir", func(t *testing.T) {
+		for _, tc := range []struct {
+			repository string
+			want       string
+		}{
+			{"/var/lib/arduino-app-cli/models/llamacpp", "llamacpp"},
+			{"/var/lib/arduino-app-cli/models/audio-analytics/tts", "audio-analytics/tts"},
+			{"models/genai", "genai"},
+			{"models/audio-analytics/asr", "audio-analytics/asr"},
+			{"edge-impulse", "edge-impulse"},
+			{"", ""},
+		} {
+			require.Equal(t, tc.want, modelSubdir(tc.repository), tc.repository)
+		}
+	})
+
+	t.Run("ggufBasename mirrors gguf_basename", func(t *testing.T) {
+		for _, tc := range []struct {
+			modelURL string
+			want     string
+		}{
+			{"https://huggingface.co/org/repo/resolve/main/model-Q4.gguf?download=true", "model-Q4.gguf"},
+			{"https://huggingface.co/org/repo/resolve/main/model-Q4.gguf/", "model-Q4.gguf"},
+			{"org/repo:model-Q4_0.gguf", "model-Q4_0.gguf"},
+			{"org/repo:Q4_0", ""},
+			{"https://example.test/model%2FQ4.gguf", "model%2FQ4.gguf"},
+			{"", ""},
+		} {
+			require.Equal(t, tc.want, ggufBasename(tc.modelURL), tc.modelURL)
+		}
+	})
+}
+
+func BenchmarkModelsForBrickAdHoc(b *testing.B) {
+	idx := newModelsIndexWithFiles(b, "models: []\n", map[string]string{
+		"llamacpp/org/repo/model-Q4.gguf":   "gguf",
+		"llamacpp/org/repo/model-Q8.gguf":   "gguf",
+		"llamacpp/org/repo/mmproj-F16.gguf": "projector",
+		"llamacpp/org/repo/.arduino_metadata.yaml": `models:
+  - model_id: llamacpp:org/repo/model-Q4
+    model_origin: user
+    handler: hf-handler
+    inputs: {model_url: https://example.test/model-Q4.gguf}
+    files: [model-Q4.gguf]
+  - model_id: llamacpp:org/repo/model-Q8
+    model_origin: user
+    handler: hf-handler
+    inputs: {model_url: https://example.test/model-Q8.gguf}
+    files: [model-Q8.gguf]
+`,
+	})
+
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = idx.ModelsForBrick(llmBrickID)
+	}
 }
 
 func slicesOfIDs(models []AIModelLite) []string {

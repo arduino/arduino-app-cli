@@ -72,34 +72,38 @@ func declaredGGUFModels(models []AIModel) []ggufDeclaration {
 
 // modelSubdir is get_model_subdir from common/models_list.py.
 func modelSubdir(repository string) string {
+	// Absolute or nested paths are split on "/models/"; relative paths start
+	// with "models/"; bare repository names are returned unchanged.
 	if _, after, found := strings.CutLast(repository, "/models/"); found {
 		return after
 	}
-	if after, ok := strings.CutPrefix(repository, "models/"); ok {
-		return after
-	}
-	return repository
+	return strings.TrimPrefix(repository, "models/")
 }
 
-func ggufBasename(modelURL string) string {
-	if modelURL == "" {
-		return ""
-	}
-	base := modelURL
+// urlBasename returns the last path segment of a URL or compact Hugging Face
+// key without its query string. It mirrors the Python string operations and
+// deliberately does not percent-decode the result.
+func urlBasename(raw string) string {
+	base := raw
 	if before, _, found := strings.Cut(base, "?"); found {
 		base = before
 	}
 	base = strings.TrimRight(base, "/")
 	if _, after, found := strings.CutLast(base, "/"); found {
-		base = after
+		return after
 	}
+	return base
+}
+
+func ggufBasename(modelURL string) string {
+	base := urlBasename(modelURL)
 	if _, after, found := strings.CutLast(base, ":"); found {
 		base = after
 	}
-	if strings.HasSuffix(base, ggufFileSuffix) {
-		return base
+	if !strings.HasSuffix(base, ggufFileSuffix) {
+		return ""
 	}
-	return ""
+	return base
 }
 
 func declarationCovers(declaration ggufDeclaration, relDir, filename string, multimodal bool) bool {
@@ -364,14 +368,7 @@ func markerIsMultimodal(marker downloadMarker) bool {
 func markerModelName(marker downloadMarker, root string) string {
 	modelURL := markerString(marker, "model_url")
 	if modelURL != "" {
-		tail := modelURL
-		if before, _, found := strings.Cut(tail, "?"); found {
-			tail = before
-		}
-		tail = strings.TrimRight(tail, "/")
-		if _, after, found := strings.CutLast(tail, "/"); found {
-			tail = after
-		}
+		tail := urlBasename(modelURL)
 		if stem, ok := strings.CutSuffix(tail, ggufFileSuffix); ok {
 			return stem
 		}
