@@ -14,6 +14,35 @@ to `viktoruj/ping_pong:latest`. If that image is already local, it satisfies the
 app's readiness check and is not downloaded again during preparation.
 Use an explicit version tag or digest when you need a specific image version.
 
+## Bricks that build their container
+
+A brick compose service with `build:` is built at every app start, and a relative
+`context` is the brick folder. The build uses the legacy builder of the Docker engine,
+not BuildKit: BuildKit-only Dockerfile syntax, such as `RUN --mount` or heredocs, fails.
+A release build refuses an app with such a brick. A start with `--no-prepare` does not
+build: it uses the image of the last build, and fails if there is none.
+
+## Third-party Bricks in Apps
+
+An App can use third-party Bricks from the bricks index, listed in its `app.yaml` as described in the [App specification](app-specification.md#third-party-bricks).
+
+- `app new --bricks` accepts third-party Bricks as `ID`, or as `ID@VERSION` to pin a version, e.g. `app new my-app -b acme:weather@1.2.0`. The Bricks are not installed and not looked up in the bricks index: `app start` installs them, and fails if a Brick or its version does not exist.
+
+- `app start` downloads the bricks index when it is missing from the board or older than one hour, and installs the Bricks that are not installed yet. If an old index cannot be updated, the saved one is used, so the App still starts offline.
+- `app start --no-prepare` never accesses the network: it fails if a Brick is not installed.
+- The Python code of the App imports a third-party Brick by its name, e.g. `import weather`: `app start` mounts the Python package of each Brick in the App container.
+- Releases do not ship third-party Bricks: building a release pins each unpinned one, in the `app.yaml` of the release, to the latest installed version if it supports the target board, and otherwise to the latest version in the bricks index that supports it, which the build installs. A pinned version must support the target board, otherwise the build fails. Preparing the release on the board (`app install`, `app start`, or the prepare endpoint of the API) installs the pinned versions that are missing, and fails if the bricks index no longer lists one of them; `app start --no-prepare` fails if one is not installed.
+
+### Bricks index
+
+The bricks index is published as a compressed tar archive (`.tar.bz2`) that contains
+`brick-index.json` and its detached GPG signature `brick-index.json.sig` at its root; other
+files in the archive are ignored. The index must be signed by Arduino: an index without a
+valid signature is rejected, keeping the saved one.
+
+Set `ARDUINO_APP_CLI__BRICKS_INDEX_SKIP_SIGNATURE_VERIFICATION=true` to use an unsigned
+index, e.g. during development.
+
 ## Environment Variables
 
 The following environment variables are used to configure Arduino App CLI:
@@ -60,6 +89,12 @@ Examples of the `assets` and the builtin `examples` stored under the `ARDUINO_AP
 │       ├── models-list.yaml  # Available models
 │       └── ...
 ├── bootloader_burned.flag
+├── brick-index.json          # Bricks index, from `brick update-index`
+├── brick-index.json.sig      # Signature of the bricks index
+├── bricks
+│   └── <namespace>
+│       └── <name>
+│           └── <version>     # Brick installed with `brick install`, removed with `brick uninstall`
 ├── default.app               # Default App
 ├── pipewire_linger.timestamp # PipeWire linger record
 ├── properties.msgpack        # Variable values

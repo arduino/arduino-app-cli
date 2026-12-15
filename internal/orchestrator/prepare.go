@@ -9,10 +9,13 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/arduino/go-paths-helper"
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/cli/cli/command"
+	"github.com/docker/compose/v5/pkg/api"
+	"github.com/moby/moby/api/types/container"
 
 	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
@@ -22,8 +25,8 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
-// PrepareRelease downloads what an installed release needs to run: the containers its
-// frozen compose file names and the models it is wired with.
+// PrepareRelease downloads what an installed release needs to run: the bricks from the bricks
+// index it is pinned to, the containers its frozen compose file names and the models it is wired with.
 func PrepareRelease(
 	ctx context.Context,
 	docker command.Cli,
@@ -40,7 +43,13 @@ func PrepareRelease(
 		return fmt.Errorf("%w: %q is not installed from a release", ErrBadRequest, arduinoApp.Name)
 	}
 
-	// The containers first: a failure here is not worth waiting for a model to find out.
+	// The bricks first: the release does not ship them. Their containers are named by the
+	// frozen compose file, and pulled with the others.
+	if err := prepareReleaseBricks(ctx, arduinoApp, cfg, plat, cb); err != nil {
+		return err
+	}
+
+	// Then the containers: a failure here is not worth waiting for a model to find out.
 	cb(StreamMessage{data: "downloading the containers"})
 	cb(StreamMessage{progress: &Progress{Name: "containers", Progress: 0.0}})
 	if err := dockerhelper.PullImages(ctx, docker.Client(), dockerhelper.ComposeImages(prj),
@@ -62,12 +71,23 @@ func PrepareRelease(
 		if model.NeedsNoDownload() {
 			continue
 		}
-		done := 50.0 + 50.0*float32(i)/float32(len(models.InternalModels))
+		// Each model gets an equal slice of the second half.
+		span := 50.0 / float32(len(models.InternalModels))
+		done := 50.0 + span*float32(i)
 		cb(StreamMessage{data: "downloading the model " + model.ID})
 		cb(StreamMessage{progress: &Progress{Name: "models", Progress: done}})
 		if _, err := models.Install(ctx, docker, model.ID, plat, func(message modelsindex.StreamMessage) {
 			if message.IsData() {
 				cb(StreamMessage{data: message.GetData()})
+			}
+			if message.IsProgress() {
+				p := message.GetProgress()
+				cb(StreamMessage{progress: &Progress{
+					Name:     model.ID,
+					Progress: done + span*p.Progress/100,
+					Current:  p.Current,
+					Total:    p.Total,
+				}})
 			}
 		}); err != nil {
 			return fmt.Errorf("failed to download the model %q: %w", model.ID, err)
@@ -75,6 +95,28 @@ func PrepareRelease(
 	}
 
 	cb(StreamMessage{progress: &Progress{Name: "", Progress: 100.0}})
+	return nil
+}
+
+// prepareReleaseBricks installs the bricks from the bricks index the release is pinned to that
+// are missing on the board. They are installed from the part of the bricks index the release
+// froze, never from the one of the board, which may no longer list them or list other archives.
+func prepareReleaseBricks(ctx context.Context, arduinoApp app.ArduinoApp, cfg config.Configuration, plat platform.Platform, cb func(StreamMessage)) error {
+	bricksIndex, err := arduinoApp.ReleaseBricks(cfg.BricksDir())
+	if err != nil {
+		return fmt.Errorf("cannot read the bricks the release ships: %w", err)
+	}
+	missing := missingBricks(arduinoApp, bricksIndex.WithAppBricks(arduinoApp.LocalBricks))
+	if len(missing) == 0 {
+		return nil
+	}
+	frozenIndex, err := bricksindex.LoadFrozenBricksIndex(arduinoApp.ProvisioningStateDir())
+	if err != nil {
+		return fmt.Errorf("cannot read the bricks index the release froze: %w", err)
+	}
+	if err := installBricks(ctx, nil, cfg, nil, frozenIndex, plat, missing, false, cb); err != nil {
+		return fmt.Errorf("failed to install the bricks of the release: %w", err)
+	}
 	return nil
 }
 
@@ -101,13 +143,32 @@ func PrepareInstalledRelease(
 	return PrepareRelease(ctx, docker, arduinoApp, prj, cfg, plat, cb)
 }
 
+// Given a list of docker images to check that they exist on the board, this function returns a reduced
+// list, exluding all the images that are know to be present (because referenced by any of the containers
+// on the board). This is a performance optimization.
+func imagesToCheck(images []string, containers []container.Summary) []string {
+	known := make(map[string]bool, len(containers))
+	for _, c := range containers {
+		known[c.Image] = true
+	}
+	return slices.DeleteFunc(slices.Clone(images), func(image string) bool { return known[image] })
+}
+
 // checkImages verifies the container images an app needs are on the board
 func checkImages(
 	ctx context.Context,
 	docker command.Cli,
 	prj *types.Project,
+	containers []container.Summary,
 ) error {
-	for _, image := range dockerhelper.ComposeImages(prj) {
+	images := dockerhelper.ComposeImages(prj)
+	for _, service := range prj.Services {
+		// A built image is on the board once a start with a prepare built it.
+		if service.Build != nil {
+			images = append(images, api.GetImageNameOrDefault(service, prj.Name))
+		}
+	}
+	for _, image := range imagesToCheck(images, containers) {
 		present, err := dockerhelper.HasImage(ctx, docker.Client(), image)
 		if err != nil {
 			return err
@@ -134,7 +195,7 @@ func prepareModels(
 ) error {
 	models := modelIndex.NewLookup()
 	for _, appBrick := range bricks {
-		indexBrick, found := index.FindBrickByID(appBrick.ID)
+		indexBrick, found := index.FindBrick(appBrick.ID, appBrick.Version)
 		if !found || !indexBrick.RequireModel {
 			continue
 		}
@@ -169,7 +230,7 @@ func renderRelease(
 	cfg config.Configuration,
 	plat platform.Platform,
 ) (*types.Project, error) {
-	bricksIndex, err := arduinoApp.ReleaseBricks()
+	bricksIndex, err := arduinoApp.ReleaseBricks(cfg.BricksDir())
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the bricks the release ships: %w", err)
 	}

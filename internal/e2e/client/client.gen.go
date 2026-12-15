@@ -17,6 +17,27 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for BrickSource.
+const (
+	Builtin BrickSource = "builtin"
+	Index   BrickSource = "index"
+	Local   BrickSource = "local"
+)
+
+// Valid indicates whether the value is a known member of the BrickSource enum.
+func (e BrickSource) Valid() bool {
+	switch e {
+	case Builtin:
+		return true
+	case Index:
+		return true
+	case Local:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ModelOrigin.
 const (
 	Curated                ModelOrigin = "curated"
@@ -175,15 +196,23 @@ type AppBrickInstanceDetails struct {
 	Category         *string                `json:"category,omitempty"`
 	CompatibleModels *[]AIModel             `json:"compatible_models,omitempty"`
 	ConfigVariables  *[]BrickConfigVariable `json:"config_variables,omitempty"`
+	Description      *string                `json:"description,omitempty"`
 	Id               *string                `json:"id,omitempty"`
+	License          *string                `json:"license,omitempty"`
 	Model            *string                `json:"model,omitempty"`
 	Name             *string                `json:"name,omitempty"`
+	Namespace        *string                `json:"namespace,omitempty"`
 	Readme           *string                `json:"readme,omitempty"`
+	RepoUrl          *string                `json:"repo_url,omitempty"`
 	RequireModel     *bool                  `json:"require_model,omitempty"`
-	Status           *string                `json:"status,omitempty"`
+
+	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
+	Source *BrickSource `json:"source,omitempty"`
+	Status *string      `json:"status,omitempty"`
 
 	// Variables Deprecated: use config_variables instead. This field is kept for backward compatibility.
 	Variables *map[string]string `json:"variables,omitempty"`
+	Version   *string            `json:"version,omitempty"`
 }
 
 // AppBrickInstanceListItem defines model for AppBrickInstanceListItem.
@@ -195,14 +224,22 @@ type AppBrickInstanceListItem struct {
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	CompatibleModels *[]AIModel             `json:"compatible_models,omitempty"`
 	ConfigVariables  *[]BrickConfigVariable `json:"config_variables,omitempty"`
+	Description      *string                `json:"description,omitempty"`
 	Id               *string                `json:"id,omitempty"`
+	License          *string                `json:"license,omitempty"`
 	Model            *string                `json:"model,omitempty"`
 	Name             *string                `json:"name,omitempty"`
+	Namespace        *string                `json:"namespace,omitempty"`
+	RepoUrl          *string                `json:"repo_url,omitempty"`
 	RequireModel     *bool                  `json:"require_model,omitempty"`
-	Status           *string                `json:"status,omitempty"`
+
+	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
+	Source *BrickSource `json:"source,omitempty"`
+	Status *string      `json:"status,omitempty"`
 
 	// Variables Deprecated: use config_variables instead. This field is kept for backward compatibility.
 	Variables *map[string]string `json:"variables,omitempty"`
+	Version   *string            `json:"version,omitempty"`
 }
 
 // AppBrickInstancesResult defines model for AppBrickInstancesResult.
@@ -216,6 +253,11 @@ type AppDetailedBrick struct {
 	Id           string  `json:"id"`
 	Name         string  `json:"name"`
 	RequireModel *bool   `json:"require_model,omitempty"`
+
+	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
+	Source  *BrickSource `json:"source,omitempty"`
+	Status  string       `json:"status"`
+	Version *string      `json:"version,omitempty"`
 }
 
 // AppDetailedInfo defines model for AppDetailedInfo.
@@ -304,6 +346,9 @@ type BrickConfigVariable struct {
 type BrickCreateUpdateRequest struct {
 	Model     *string            `json:"model,omitempty"`
 	Variables *map[string]string `json:"variables,omitempty"`
+
+	// Version The version a third-party brick is pinned to, empty to unpin it. Omitted, the version of the brick in the app is kept. Only for the creation of a brick instance: an update cannot change it.
+	Version *string `json:"version,omitempty"`
 }
 
 // BrickDetailsResult defines model for BrickDetailsResult.
@@ -317,14 +362,22 @@ type BrickDetailsResult struct {
 	ConfigVariables           *[]BrickConfigVariable `json:"config_variables,omitempty"`
 	Description               *string                `json:"description,omitempty"`
 	Id                        *string                `json:"id,omitempty"`
+	License                   *string                `json:"license,omitempty"`
 	Name                      *string                `json:"name,omitempty"`
+	Namespace                 *string                `json:"namespace,omitempty"`
+	Orphan                    *bool                  `json:"orphan,omitempty"`
 	Readme                    *string                `json:"readme,omitempty"`
+	ReadmeUrl                 *string                `json:"readme_url,omitempty"`
+	RepoUrl                   *string                `json:"repo_url,omitempty"`
 	RequireModel              *bool                  `json:"require_model,omitempty"`
-	Status                    *string                `json:"status,omitempty"`
-	UsedByApps                *[]AppReference        `json:"used_by_apps,omitempty"`
+
+	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
+	Source     *BrickSource    `json:"source,omitempty"`
+	UsedByApps *[]AppReference `json:"used_by_apps,omitempty"`
 
 	// Variables Deprecated: use config_variables instead. This field is kept for backward compatibility.
 	Variables *map[string]BrickVariable `json:"variables,omitempty"`
+	Versions  *[]BrickVersion           `json:"versions,omitempty"`
 }
 
 // BrickExamples defines model for BrickExamples.
@@ -340,9 +393,16 @@ type BrickListItem struct {
 	Category     *string `json:"category,omitempty"`
 	Description  *string `json:"description,omitempty"`
 	Id           *string `json:"id,omitempty"`
+	License      *string `json:"license,omitempty"`
 	Name         *string `json:"name,omitempty"`
+	Namespace    *string `json:"namespace,omitempty"`
+	Orphan       *bool   `json:"orphan,omitempty"`
+	RepoUrl      *string `json:"repo_url,omitempty"`
 	RequireModel *bool   `json:"require_model,omitempty"`
-	Status       *string `json:"status,omitempty"`
+
+	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
+	Source   *BrickSource    `json:"source,omitempty"`
+	Versions *[]BrickVersion `json:"versions,omitempty"`
 }
 
 // BrickListResult defines model for BrickListResult.
@@ -350,11 +410,42 @@ type BrickListResult struct {
 	Bricks *[]BrickListItem `json:"bricks,omitempty"`
 }
 
+// BrickSource Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
+type BrickSource string
+
+// BrickUninstallErrorResponse defines model for BrickUninstallErrorResponse.
+type BrickUninstallErrorResponse struct {
+	Details *string `json:"details,omitempty"`
+
+	// Versions The versions uninstalled before the failure.
+	Versions *[]string `json:"versions"`
+}
+
+// BrickUninstallResponse defines model for BrickUninstallResponse.
+type BrickUninstallResponse struct {
+	// Id The id of the uninstalled brick.
+	Id string `json:"id"`
+
+	// Versions The uninstalled versions.
+	Versions *[]string `json:"versions"`
+
+	// Warnings The container images of the brick that could not be removed, and why. The brick is uninstalled anyway.
+	Warnings *[]string `json:"warnings"`
+}
+
 // BrickVariable defines model for BrickVariable.
 type BrickVariable struct {
 	DefaultValue *string `json:"default_value,omitempty"`
 	Description  *string `json:"description,omitempty"`
 	Required     *bool   `json:"required,omitempty"`
+}
+
+// BrickVersion defines model for BrickVersion.
+type BrickVersion struct {
+	Installed *bool   `json:"installed,omitempty"`
+	Orphan    *bool   `json:"orphan,omitempty"`
+	Size      *int    `json:"size,omitempty"`
+	Version   *string `json:"version,omitempty"`
 }
 
 // BrokenAppInfo defines model for BrokenAppInfo.
@@ -609,6 +700,9 @@ type NotFound = ErrorResponse
 // PreconditionFailed defines model for PreconditionFailed.
 type PreconditionFailed = ErrorResponse
 
+// ServiceUnavailable defines model for ServiceUnavailable.
+type ServiceUnavailable = ErrorResponse
+
 // Unauthorized defines model for Unauthorized.
 type Unauthorized = ErrorResponse
 
@@ -697,10 +791,37 @@ type GetAppLogsParams struct {
 	Nofollow *bool   `form:"nofollow,omitempty" json:"nofollow,omitempty"`
 }
 
+// RestartAppParams defines parameters for RestartApp.
+type RestartAppParams struct {
+	// Verbose Return a verbose output. Default is false.
+	Verbose *bool `form:"verbose,omitempty" json:"verbose,omitempty"`
+
+	// Force Always stop and start the app, also when a fast restart in place is possible. Default is false.
+	Force *bool `form:"force,omitempty" json:"force,omitempty"`
+}
+
 // StartAppParams defines parameters for StartApp.
 type StartAppParams struct {
 	// Verbose Return a verbose output. Default is false.
 	Verbose *bool `form:"verbose,omitempty" json:"verbose,omitempty"`
+}
+
+// GetBricksParams defines parameters for GetBricks.
+type GetBricksParams struct {
+	// Query Return only the bricks that contain every word of the query, ignoring case.
+	Query *string `form:"query,omitempty" json:"query,omitempty"`
+}
+
+// UninstallBrickParams defines parameters for UninstallBrick.
+type UninstallBrickParams struct {
+	// Version The version to uninstall. Without it, every installed version is uninstalled.
+	Version *string `form:"version,omitempty" json:"version,omitempty"`
+}
+
+// InstallBrickParams defines parameters for InstallBrick.
+type InstallBrickParams struct {
+	// Version The version to install. Without it, the latest version is installed. It must support the board.
+	Version *string `form:"version,omitempty" json:"version,omitempty"`
 }
 
 // ListLibrariesParams defines parameters for ListLibraries.
@@ -976,6 +1097,9 @@ type ClientInterface interface {
 	// PrepareAppRelease request
 	PrepareAppRelease(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// RestartApp request
+	RestartApp(ctx context.Context, id string, params *RestartAppParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// StartApp request
 	StartApp(ctx context.Context, id string, params *StartAppParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -983,10 +1107,16 @@ type ClientInterface interface {
 	StopApp(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetBricks request
-	GetBricks(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetBricks(ctx context.Context, params *GetBricksParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UninstallBrick request
+	UninstallBrick(ctx context.Context, id string, params *UninstallBrickParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetBrickDetails request
 	GetBrickDetails(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// InstallBrick request
+	InstallBrick(ctx context.Context, id string, params *InstallBrickParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetConfig request
 	GetConfig(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1481,6 +1611,18 @@ func (c *Client) PrepareAppRelease(ctx context.Context, id string, reqEditors ..
 	return c.Client.Do(req)
 }
 
+func (c *Client) RestartApp(ctx context.Context, id string, params *RestartAppParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRestartAppRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) StartApp(ctx context.Context, id string, params *StartAppParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewStartAppRequest(c.Server, id, params)
 	if err != nil {
@@ -1505,8 +1647,20 @@ func (c *Client) StopApp(ctx context.Context, id string, reqEditors ...RequestEd
 	return c.Client.Do(req)
 }
 
-func (c *Client) GetBricks(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetBricksRequest(c.Server)
+func (c *Client) GetBricks(ctx context.Context, params *GetBricksParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetBricksRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UninstallBrick(ctx context.Context, id string, params *UninstallBrickParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUninstallBrickRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1519,6 +1673,18 @@ func (c *Client) GetBricks(ctx context.Context, reqEditors ...RequestEditorFn) (
 
 func (c *Client) GetBrickDetails(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetBrickDetailsRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) InstallBrick(ctx context.Context, id string, params *InstallBrickParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewInstallBrickRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -3066,6 +3232,79 @@ func NewPrepareAppReleaseRequest(server string, id string) (*http.Request, error
 	return req, nil
 }
 
+// NewRestartAppRequest generates requests for RestartApp
+func NewRestartAppRequest(server string, id string, params *RestartAppParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/apps/%s/restart", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Verbose != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "verbose", *params.Verbose, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Force != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "force", *params.Force, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewStartAppRequest generates requests for StartApp
 func NewStartAppRequest(server string, id string, params *StartAppParams) (*http.Request, error) {
 	var err error
@@ -3162,7 +3401,7 @@ func NewStopAppRequest(server string, id string) (*http.Request, error) {
 }
 
 // NewGetBricksRequest generates requests for GetBricks
-func NewGetBricksRequest(server string) (*http.Request, error) {
+func NewGetBricksRequest(server string, params *GetBricksParams) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -3180,7 +3419,95 @@ func NewGetBricksRequest(server string) (*http.Request, error) {
 		return nil, err
 	}
 
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Query != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "query", *params.Query, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUninstallBrickRequest generates requests for UninstallBrick
+func NewUninstallBrickRequest(server string, id string, params *UninstallBrickParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/bricks/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Version != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "version", *params.Version, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -3215,6 +3542,67 @@ func NewGetBrickDetailsRequest(server string, id string) (*http.Request, error) 
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewInstallBrickRequest generates requests for InstallBrick
+func NewInstallBrickRequest(server string, id string, params *InstallBrickParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/bricks/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Version != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "version", *params.Version, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -4145,6 +4533,9 @@ type ClientWithResponsesInterface interface {
 	// PrepareAppReleaseWithResponse request
 	PrepareAppReleaseWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*PrepareAppReleaseResp, error)
 
+	// RestartAppWithResponse request
+	RestartAppWithResponse(ctx context.Context, id string, params *RestartAppParams, reqEditors ...RequestEditorFn) (*RestartAppResp, error)
+
 	// StartAppWithResponse request
 	StartAppWithResponse(ctx context.Context, id string, params *StartAppParams, reqEditors ...RequestEditorFn) (*StartAppResp, error)
 
@@ -4152,10 +4543,16 @@ type ClientWithResponsesInterface interface {
 	StopAppWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*StopAppResp, error)
 
 	// GetBricksWithResponse request
-	GetBricksWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetBricksResp, error)
+	GetBricksWithResponse(ctx context.Context, params *GetBricksParams, reqEditors ...RequestEditorFn) (*GetBricksResp, error)
+
+	// UninstallBrickWithResponse request
+	UninstallBrickWithResponse(ctx context.Context, id string, params *UninstallBrickParams, reqEditors ...RequestEditorFn) (*UninstallBrickResp, error)
 
 	// GetBrickDetailsWithResponse request
 	GetBrickDetailsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetBrickDetailsResp, error)
+
+	// InstallBrickWithResponse request
+	InstallBrickWithResponse(ctx context.Context, id string, params *InstallBrickParams, reqEditors ...RequestEditorFn) (*InstallBrickResp, error)
 
 	// GetConfigWithResponse request
 	GetConfigWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetConfigResp, error)
@@ -5061,6 +5458,37 @@ func (r PrepareAppReleaseResp) ContentType() string {
 	return ""
 }
 
+type RestartAppResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON412      *PreconditionFailed
+	JSON500      *InternalServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r RestartAppResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RestartAppResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RestartAppResp) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type StartAppResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5154,6 +5582,40 @@ func (r GetBricksResp) ContentType() string {
 	return ""
 }
 
+type UninstallBrickResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *BrickUninstallResponse
+	JSON400      *BadRequest
+	JSON404      *NotFound
+	JSON409      *Conflict
+	JSON500      *BrickUninstallErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UninstallBrickResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UninstallBrickResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UninstallBrickResp) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetBrickDetailsResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5181,6 +5643,39 @@ func (r GetBrickDetailsResp) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetBrickDetailsResp) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type InstallBrickResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *BadRequest
+	JSON404      *NotFound
+	JSON500      *InternalServerError
+	JSON503      *ServiceUnavailable
+}
+
+// Status returns HTTPResponse.Status
+func (r InstallBrickResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r InstallBrickResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r InstallBrickResp) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -6074,6 +6569,15 @@ func (c *ClientWithResponses) PrepareAppReleaseWithResponse(ctx context.Context,
 	return ParsePrepareAppReleaseResp(rsp)
 }
 
+// RestartAppWithResponse request returning *RestartAppResp
+func (c *ClientWithResponses) RestartAppWithResponse(ctx context.Context, id string, params *RestartAppParams, reqEditors ...RequestEditorFn) (*RestartAppResp, error) {
+	rsp, err := c.RestartApp(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRestartAppResp(rsp)
+}
+
 // StartAppWithResponse request returning *StartAppResp
 func (c *ClientWithResponses) StartAppWithResponse(ctx context.Context, id string, params *StartAppParams, reqEditors ...RequestEditorFn) (*StartAppResp, error) {
 	rsp, err := c.StartApp(ctx, id, params, reqEditors...)
@@ -6093,12 +6597,21 @@ func (c *ClientWithResponses) StopAppWithResponse(ctx context.Context, id string
 }
 
 // GetBricksWithResponse request returning *GetBricksResp
-func (c *ClientWithResponses) GetBricksWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetBricksResp, error) {
-	rsp, err := c.GetBricks(ctx, reqEditors...)
+func (c *ClientWithResponses) GetBricksWithResponse(ctx context.Context, params *GetBricksParams, reqEditors ...RequestEditorFn) (*GetBricksResp, error) {
+	rsp, err := c.GetBricks(ctx, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseGetBricksResp(rsp)
+}
+
+// UninstallBrickWithResponse request returning *UninstallBrickResp
+func (c *ClientWithResponses) UninstallBrickWithResponse(ctx context.Context, id string, params *UninstallBrickParams, reqEditors ...RequestEditorFn) (*UninstallBrickResp, error) {
+	rsp, err := c.UninstallBrick(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUninstallBrickResp(rsp)
 }
 
 // GetBrickDetailsWithResponse request returning *GetBrickDetailsResp
@@ -6108,6 +6621,15 @@ func (c *ClientWithResponses) GetBrickDetailsWithResponse(ctx context.Context, i
 		return nil, err
 	}
 	return ParseGetBrickDetailsResp(rsp)
+}
+
+// InstallBrickWithResponse request returning *InstallBrickResp
+func (c *ClientWithResponses) InstallBrickWithResponse(ctx context.Context, id string, params *InstallBrickParams, reqEditors ...RequestEditorFn) (*InstallBrickResp, error) {
+	rsp, err := c.InstallBrick(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseInstallBrickResp(rsp)
 }
 
 // GetConfigWithResponse request returning *GetConfigResp
@@ -7395,6 +7917,39 @@ func ParsePrepareAppReleaseResp(rsp *http.Response) (*PrepareAppReleaseResp, err
 	return response, nil
 }
 
+// ParseRestartAppResp parses an HTTP response from a RestartAppWithResponse call
+func ParseRestartAppResp(rsp *http.Response) (*RestartAppResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RestartAppResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest PreconditionFailed
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseStartAppResp parses an HTTP response from a StartAppWithResponse call
 func ParseStartAppResp(rsp *http.Response) (*StartAppResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -7494,6 +8049,60 @@ func ParseGetBricksResp(rsp *http.Response) (*GetBricksResp, error) {
 	return response, nil
 }
 
+// ParseUninstallBrickResp parses an HTTP response from a UninstallBrickWithResponse call
+func ParseUninstallBrickResp(rsp *http.Response) (*UninstallBrickResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UninstallBrickResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrickUninstallResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest BrickUninstallErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetBrickDetailsResp parses an HTTP response from a GetBrickDetailsWithResponse call
 func ParseGetBrickDetailsResp(rsp *http.Response) (*GetBrickDetailsResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -7535,6 +8144,53 @@ func ParseGetBrickDetailsResp(rsp *http.Response) (*GetBrickDetailsResp, error) 
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseInstallBrickResp parses an HTTP response from a InstallBrickWithResponse call
+func ParseInstallBrickResp(rsp *http.Response) (*InstallBrickResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &InstallBrickResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

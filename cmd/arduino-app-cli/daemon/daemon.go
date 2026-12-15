@@ -19,9 +19,11 @@ import (
 
 	"github.com/arduino/arduino-app-cli/cmd/arduino-app-cli/internal/servicelocator"
 	"github.com/arduino/arduino-app-cli/internal/api"
+	"github.com/arduino/arduino-app-cli/internal/buildtag"
 	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
 	"github.com/arduino/arduino-app-cli/internal/httprecover"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/pipewire"
 	"github.com/arduino/arduino-app-cli/internal/releasebuild"
@@ -52,6 +54,19 @@ func NewDaemonCmd(cfg config.Configuration, version string) *cobra.Command {
 					slog.Warn("Failed to reconcile leftover audio service linger", slog.String("error", err.Error()))
 				}
 			}
+
+			// Download the bricks index in the background if not already downloaded.
+			go func() {
+				if cfg.BricksIndex == nil {
+					return
+				}
+				_, err := bricksindex.LoadOrUpdateRemoteIndex(cmd.Context(), bricksindex.DownloadConfig("arduino-app-cli/"+version),
+					cfg.BricksIndex, cfg.BricksIndexDir(), nil,
+					func(msg string) { slog.Warn("bricks index not updated", slog.String("reason", msg)) })
+				if err != nil {
+					slog.Error("bricks index not available", slog.String("error", err.Error()))
+				}
+			}()
 
 			// start the default app in the background
 			go func() {
@@ -113,10 +128,15 @@ func httpHandler(ctx context.Context, cfg config.Configuration, daemonPort, vers
 	apiSrv := api.NewHTTPRouter(
 		servicelocator.GetDockerClient(),
 		version,
-		update.NewManager(
-			apt.New(),
-			arduino.NewArduinoPlatformUpdater(servicelocator.GetPlatform(), cfg.ArduinoPlatformVersionConstraint),
-		).WithSelfRestart(),
+		func() *update.Manager {
+			if buildtag.ImmutableOS {
+				return nil
+			}
+			return update.NewManager(
+				apt.New(),
+				arduino.NewArduinoPlatformUpdater(servicelocator.GetPlatform(), cfg.ArduinoPlatformVersionConstraint),
+			).WithSelfRestart()
+		}(),
 		servicelocator.GetProvisioner(),
 		servicelocator.GetModelsIndex(),
 		servicelocator.GetBricksIndex(),

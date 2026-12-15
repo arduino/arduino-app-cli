@@ -6,9 +6,12 @@
 package apt
 
 import (
+	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/arduino/arduino-app-cli/internal/orchestrator"
@@ -215,4 +218,127 @@ func TestImagesDownloadBand(t *testing.T) {
 	// the progress outside of the band.
 	require.Equal(t, imagesDownloadProgress, imagesDownloadBand(-10))
 	require.Equal(t, imagesCleanupProgress, imagesDownloadBand(300))
+}
+
+func TestTail(t *testing.T) {
+	tests := []struct {
+		name  string
+		n     int
+		lines []string
+		want  string
+	}{
+		{
+			name:  "empty",
+			n:     0,
+			lines: nil,
+			want:  "",
+		},
+		{
+			name:  "not yet full keeps every line",
+			n:     3,
+			lines: []string{"a", "b"},
+			want:  "a\nb\n",
+		},
+		{
+			name:  "exactly n",
+			n:     2,
+			lines: []string{"a", "b"},
+			want:  "a\nb\n",
+		},
+		{
+			name:  "overflow keeps last n",
+			n:     2,
+			lines: []string{"a", "b", "c", "d"},
+			want:  "c\nd\n",
+		},
+		{
+			name:  "n=0 falls back to default",
+			n:     0,
+			lines: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"},
+			want:  "b\nc\nd\ne\nf\ng\nh\ni\nj\nk\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tail := tail{n: tt.n}
+			for _, l := range tt.lines {
+				tail.writeLine(l)
+			}
+
+			assert.Equal(t, tt.want, tail.String())
+		})
+	}
+}
+
+func Test_isAptLockHeldErr(t *testing.T) {
+	// apt exits 100 when it cannot acquire a lock, and isAptLockHeldErr only
+	// sees that code through an *exec.ExitError, so the cases run a real command.
+	exited := func(t *testing.T, script string) error {
+		t.Helper()
+		err := exec.Command("sh", "-c", script).Run()
+		require.Error(t, err)
+		return err
+	}
+
+	tests := []struct {
+		name string
+		out  string
+		err  error
+		want bool
+	}{
+		{
+			name: "dpkg frontend lock held",
+			out:  "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1234 (apt-get)",
+			err:  exited(t, "exit 100"),
+			want: true,
+		},
+		{
+			name: "dpkg lock held",
+			out:  "E: Could not get lock /var/lib/dpkg/lock. It is held by process 1234 (dpkg)",
+			err:  exited(t, "exit 100"),
+			want: true,
+		},
+		{
+			name: "apt lists lock held",
+			out:  "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1234 (apt-get)",
+			err:  exited(t, "exit 100"),
+			want: true,
+		},
+		{
+			name: "apt archives lock held",
+			out:  "E: Could not get lock /var/cache/apt/archives/lock. It is held by process 1234 (apt-get)",
+			err:  exited(t, "exit 100"),
+			want: true,
+		},
+		{
+			name: "word lock without a lock path is not a lock error",
+			out:  "E: The package foo is blocked by a held-back dependency",
+			err:  exited(t, "exit 100"),
+			want: false,
+		},
+		{
+			name: "lock path with a non-100 exit code is not a lock error",
+			out:  "E: Could not get lock /var/lib/dpkg/lock. It is held by process 1234 (apt-get)",
+			err:  exited(t, "exit 1"),
+			want: false,
+		},
+		{
+			name: "lock path with a non-exec error is not a lock error",
+			out:  "E: Could not get lock /var/lib/dpkg/lock. It is held by process 1234 (apt-get)",
+			err:  errors.New("command not started"),
+			want: false,
+		},
+		{
+			name: "unrelated exit 100 is not a lock error",
+			out:  "E: The repository 'foo' is not signed.",
+			err:  exited(t, "exit 100"),
+			want: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, isAptLockHeldErr(tt.out, tt.err))
+		})
+	}
 }

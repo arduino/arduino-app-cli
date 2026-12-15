@@ -30,6 +30,10 @@ import (
 var hostFuncs = template.FuncMap{
 	"pathExists": func(path string) bool { return paths.New(path).Exist() },
 
+	// The uid and gid this process runs as.
+	"currentUid": os.Getuid,
+	"currentGid": os.Getgid,
+
 	"groupID": func(name string) string {
 		group, err := user.LookupGroup(name)
 		if err != nil {
@@ -130,6 +134,27 @@ func renderComposeFile(ctx context.Context, arduinoApp *app.ArduinoApp, env, sec
 	slog.Debug("wrote the app compose file", slog.String("path", composeFile.String()))
 
 	return prj, nil
+}
+
+// startedProject reads back the compose file the app was last started with, nil when it
+// cannot be read.
+func startedProject(ctx context.Context, arduinoApp *app.ArduinoApp, projectName string) *types.Project {
+	content, err := arduinoApp.AppComposeFilePath().ReadFile()
+	if err != nil {
+		return nil
+	}
+	prj, err := loader.LoadWithContext(ctx,
+		types.ConfigDetails{
+			ConfigFiles: []types.ConfigFile{{Content: content}},
+			WorkingDir:  arduinoApp.ProvisioningStateDir().String(),
+		},
+		func(o *loader.Options) { o.SetProjectName(projectName, true) },
+		loader.WithSkipValidation,
+	)
+	if err != nil {
+		return nil
+	}
+	return prj
 }
 
 // renderComposeTemplate evaluates the expressions of a compose template: a value

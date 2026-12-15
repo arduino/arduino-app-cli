@@ -207,11 +207,12 @@ func TestManagerListUpgradablePackagesMultipleConcurrentChecks(t *testing.T) {
 
 func TestManagerUpgradePackages(t *testing.T) {
 	tests := []struct {
-		name       string
-		packages   []UpgradablePackage
-		svc1Err    error
-		svc2Err    error
-		expectEvts []EventType // expected event sequence from broadcast
+		name         string
+		packages     []UpgradablePackage
+		svc1Err      error
+		svc2Err      error
+		expectEvts   []EventType // expected event sequence from broadcast
+		wantErrCodes []ErrorCode // codes of the error events, in order
 	}{
 		{
 			name:       "both services upgrade successfully",
@@ -219,10 +220,11 @@ func TestManagerUpgradePackages(t *testing.T) {
 			expectEvts: []EventType{ProgressEvent, DoneEvent},
 		},
 		{
-			name:       "arduino service fails, deb succeeds",
-			packages:   []UpgradablePackage{{Type: Arduino, Name: "arduino:zephyr", ToVersion: "2.0"}, {Type: Debian, Name: "pkg1", ToVersion: "1.1"}},
-			svc1Err:    errors.New("arduino upgrade failed"),
-			expectEvts: []EventType{ErrorEvent, ProgressEvent, DoneEvent}, // should continue to deb upgrade and complete
+			name:         "arduino service fails, deb succeeds",
+			packages:     []UpgradablePackage{{Type: Arduino, Name: "arduino:zephyr", ToVersion: "2.0"}, {Type: Debian, Name: "pkg1", ToVersion: "1.1"}},
+			svc1Err:      errors.New("arduino upgrade failed"),
+			expectEvts:   []EventType{ErrorEvent, ProgressEvent, DoneEvent}, // should continue to deb upgrade and complete
+			wantErrCodes: []ErrorCode{UnknownErrorCode},
 		},
 		{
 			name:     "deb service fails",
@@ -230,13 +232,24 @@ func TestManagerUpgradePackages(t *testing.T) {
 			svc2Err:  errors.New("deb upgrade failed"),
 			// The error does not interrupt the sequence: done is still the last event.
 			expectEvts: []EventType{ErrorEvent, ProgressEvent, DoneEvent},
+			// A plain error must not be reported as APT_LOCK_HELD: the wrap used
+			// to force that code on every deb failure.
+			wantErrCodes: []ErrorCode{UnknownErrorCode},
 		},
 		{
-			name:       "both services fail",
-			packages:   []UpgradablePackage{{Type: Arduino, Name: "arduino:zephyr", ToVersion: "2.0"}, {Type: Debian, Name: "pkg1", ToVersion: "1.1"}},
-			svc1Err:    errors.New("arduino upgrade failed"),
-			svc2Err:    errors.New("deb upgrade failed"),
-			expectEvts: []EventType{ErrorEvent, ErrorEvent, ProgressEvent, DoneEvent},
+			name:         "deb lock error keeps its code",
+			packages:     []UpgradablePackage{{Type: Debian, Name: "pkg1", ToVersion: "1.1"}},
+			svc2Err:      NewLockHeldError(errors.New("could not get lock /var/lib/dpkg/lock-frontend")),
+			expectEvts:   []EventType{ErrorEvent, ProgressEvent, DoneEvent},
+			wantErrCodes: []ErrorCode{AptLockHeld},
+		},
+		{
+			name:         "both services fail",
+			packages:     []UpgradablePackage{{Type: Arduino, Name: "arduino:zephyr", ToVersion: "2.0"}, {Type: Debian, Name: "pkg1", ToVersion: "1.1"}},
+			svc1Err:      errors.New("arduino upgrade failed"),
+			svc2Err:      errors.New("deb upgrade failed"),
+			expectEvts:   []EventType{ErrorEvent, ErrorEvent, ProgressEvent, DoneEvent},
+			wantErrCodes: []ErrorCode{UnknownErrorCode, UnknownErrorCode},
 		},
 	}
 
@@ -262,12 +275,18 @@ func TestManagerUpgradePackages(t *testing.T) {
 
 			// Collect the events until the terminal done event (or timeout).
 			timeout := time.After(1 * time.Second)
-			var events []EventType
+			var (
+				events []EventType
+				codes  []ErrorCode
+			)
 		loop:
 			for {
 				select {
 				case ev := <-ch:
 					events = append(events, ev.Type)
+					if ev.Type == ErrorEvent {
+						codes = append(codes, GetUpdateErrorCode(ev.GetError()))
+					}
 					if ev.Type == DoneEvent {
 						break loop
 					}
@@ -276,6 +295,7 @@ func TestManagerUpgradePackages(t *testing.T) {
 				}
 			}
 			assert.Equal(t, tc.expectEvts, events, "unexpected event sequence")
+			assert.Equal(t, tc.wantErrCodes, codes, "unexpected error codes")
 		})
 	}
 }

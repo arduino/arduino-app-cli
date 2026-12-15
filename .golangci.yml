@@ -66,6 +66,9 @@ linters:
       - path: cmd/gendoc/
         linters:
           - forbidigo
+      - path: scripts/
+        linters:
+          - forbidigo
       - path: pkg/board/remote/adb
         linters:
           - forbidigo

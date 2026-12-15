@@ -189,7 +189,7 @@ func (a *ArduinoApp) Secrets(board *bricksindex.BricksIndex) map[string]string {
 
 	values := make(map[string]string)
 	for _, brick := range a.Descriptor.Bricks {
-		definition, found := definitions.FindBrickByID(brick.ID)
+		definition, found := definitions.FindBrick(brick.ID, brick.Version)
 		if !found {
 			continue
 		}
@@ -212,7 +212,7 @@ var ErrNotASecret = errors.New("the variable is not a secret")
 // UpdateSecrets writes the secrets of one brick and refuses every other variable. It
 // takes a release: a hole in the read-only rule, until the board has a secret store.
 func (a *ArduinoApp) UpdateSecrets(board *bricksindex.BricksIndex, brickID string, values map[string]string) error {
-	definition, found := a.Bricks(board).FindBrickByID(brickID)
+	definition, found := a.FindBrick(a.Bricks(board), brickID)
 	if !found {
 		return fmt.Errorf("brick %q is not in the index", brickID)
 	}
@@ -295,7 +295,7 @@ func (a *ArduinoApp) GetRelease() (Release, bool) {
 // is the index this cli ships, and a release answers with the one a build froze.
 func (a *ArduinoApp) Bricks(board *bricksindex.BricksIndex) *bricksindex.BricksIndex {
 	if a.IsRelease() {
-		frozen, err := a.ReleaseBricks()
+		frozen, err := a.ReleaseBricks(board.InstalledDir())
 		if err != nil {
 			slog.Warn("cannot read the bricks the release ships", slog.String("app", a.Name), slog.String("error", err.Error()))
 		} else {
@@ -305,12 +305,25 @@ func (a *ArduinoApp) Bricks(board *bricksindex.BricksIndex) *bricksindex.BricksI
 	return board.WithAppBricks(a.LocalBricks)
 }
 
+// FindBrick returns the definition of a brick of the app from index, in the version the app
+// pins it to, if any.
+func (a *ArduinoApp) FindBrick(index *bricksindex.BricksIndex, id string) (*bricksindex.Brick, bool) {
+	version := ""
+	if i := slices.IndexFunc(a.Descriptor.Bricks, func(b Brick) bool { return b.ID == id }); i != -1 {
+		version = a.Descriptor.Bricks[i].Version
+	}
+	return index.FindBrick(id, version)
+}
+
 // ReleaseBricks is the brick definitions a release ships in its .cache, which are the
 // ones the app was built with. The index of the board is not the one that built the
 // release, so it may hold neither the brick nor the same definition of it. Only the
 // config of a brick is read from here, so no board fact is resolved.
-func (a *ArduinoApp) ReleaseBricks() (*bricksindex.BricksIndex, error) {
-	return bricksindex.Load(platform.Platform{}, a.ProvisioningStateDir())
+//
+// The release ships only the configs of the bricks from the bricks index it is pinned to, and
+// they are the ones that count: their files are the ones installed in bricksDir, on the board.
+func (a *ArduinoApp) ReleaseBricks(bricksDir *paths.Path) (*bricksindex.BricksIndex, error) {
+	return bricksindex.LoadRelease(platform.Platform{}, a.ProvisioningStateDir(), bricksDir)
 }
 
 // Models is the models index to validate the app against: a release answers with the one
@@ -502,7 +515,7 @@ func load(brickPath *paths.Path) (b bricksindex.Brick, err error) {
 	if brickComposeFile.Exist() {
 		composeFile = brickComposeFile
 	}
-	brick.Source = "App"
+	brick.Source = bricksindex.Local
 	brick.FullPath = brickPath
 	brick.ComposeFile = composeFile
 	brick.ReadmeFile = brickPath.Join("README.md")

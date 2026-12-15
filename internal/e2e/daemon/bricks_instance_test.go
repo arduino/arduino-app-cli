@@ -81,7 +81,7 @@ func TestGetAppBrickInstances(t *testing.T) {
 		require.Len(t, *brickInstances.JSON200.Bricks, 1)
 		require.Equal(t, ImageClassifactionBrickID, *(*brickInstances.JSON200.Bricks)[0].Id)
 		require.Nil(t, (*brickInstances.JSON200.Bricks)[0].ConfigVariables)
-		require.Equal(t, "Arduino", *(*brickInstances.JSON200.Bricks)[0].Author)
+		require.Equal(t, builtInAuthor(t, ImageClassifactionBrickID), deref((*brickInstances.JSON200.Bricks)[0].Author))
 		require.Equal(t, "video", *(*brickInstances.JSON200.Bricks)[0].Category)
 		require.True(t, *(*brickInstances.JSON200.Bricks)[0].RequireModel)
 		require.Nil(t, (*brickInstances.JSON200.Bricks)[0].Variables)
@@ -247,14 +247,14 @@ func TestUpsertAppBrickInstance(t *testing.T) {
 			client.BrickCreateUpdateRequest{},
 		)
 		require.NoError(t, err)
-		require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 		defer resp.Body.Close()
 
 		body, err := io.ReadAll(resp.Body)
 		require.NoError(t, err)
 		err = json.Unmarshal(body, &actualResponseBody)
 		require.NoError(t, err, "Failed to unmarshal the JSON error response body")
-		require.Equal(t, "error while creating or updating brick", actualResponseBody.Details, "The error detail message is not what was expected")
+		require.Contains(t, actualResponseBody.Details, `invalid brick id "invalid-brick-id"`, "The error detail message is not what was expected")
 	})
 	t.Run("NotExistingVariableFails", func(t *testing.T) {
 		resp, err := httpClient.UpsertAppBrickInstance(

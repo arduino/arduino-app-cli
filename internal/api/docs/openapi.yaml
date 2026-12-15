@@ -200,7 +200,7 @@ paths:
       - Application
     patch:
       description: Update a brick instance for an app. It update/add only the provided
-        fields.
+        fields. The version of the brick cannot be updated.
       operationId: updateAppBrickInstance
       parameters:
       - description: application identifier.
@@ -235,8 +235,12 @@ paths:
       tags:
       - Application
     put:
-      description: Upsert a brick instance for an app. If the instance does not exist,
-        it will be created. If it exists, it will be updated.
+      description: 'Upsert a brick instance for an app. If the instance does not exist,
+        it will be created. If it exists, it will be updated. A third-party brick
+        can be pinned to a version. If it is not installed in that version, or in
+        any version when it is not pinned, it is added without being looked up in
+        the bricks index, and the start of the app installs it: until then, its variables
+        and model cannot be set.'
       operationId: upsertAppBrickInstance
       parameters:
       - description: application identifier.
@@ -786,6 +790,8 @@ paths:
             Contains a JSON object with the percentage of completion.
             'event: progress'
             'data: {"name":"containers","progress":25}'
+            A model download also carries its bytes, named after the model.
+            'data: {"name":"yolox-object-detection","progress":60,"current":1048576,"total":4194304}'
 
             **Event 'message'**:
             Contains a JSON object with an informational message.
@@ -808,6 +814,70 @@ paths:
         "500":
           $ref: '#/components/responses/InternalServerError'
       summary: Prepares an installed release app
+      tags:
+      - Application
+  /v1/apps/{id}/restart:
+    post:
+      description: 'Restarts the application: stops it if it is running, then starts
+        it again. If the app is not running, it is simply started. Fails if another
+        app is running. The restart leverages Docker Compose and the Python launcher
+        to perform a fast restart.'
+      operationId: restartApp
+      parameters:
+      - description: Return a verbose output. Default is false.
+        in: query
+        name: verbose
+        schema:
+          description: Return a verbose output. Default is false.
+          type: boolean
+      - description: Always stop and start the app, also when a fast restart in place
+          is possible. Default is false.
+        in: query
+        name: force
+        schema:
+          description: Always stop and start the app, also when a fast restart in
+            place is possible. Default is false.
+          type: boolean
+      - description: application identifier.
+        in: path
+        name: id
+        required: true
+        schema:
+          description: application identifier.
+          type: string
+      responses:
+        "200":
+          content:
+            text/event-stream:
+              schema:
+                type: string
+          description: |
+            A stream of Server-Sent Events (SSE) that notifies the progress.
+            The client will receive events formatted as follows:
+
+            **Event 'progress'**:
+            Contains a JSON object with the percentage of completion.
+            'event: progress'
+            'data: {"progress":0.25}'
+
+            **Event 'message'**:
+            Contains a JSON object with an informational message.
+            'event: message'
+            'data: {"message":"Starting container..."}'
+
+            **Event 'error'**:
+            Contains a JSON object with the details of an error.
+            'event: error'
+            'data: {"code":"INTERNAL_SERVER_ERROR","message":"An error occurred during operation"}'
+
+            When the containers or models the start needs are not on the board, the error code
+            is 'not_prepared'.
+            'data: {"code":"not_prepared","message":"the app is not prepared: the container \"...\" is not on the board"}'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+      summary: Restart an existing app/example
       tags:
       - Application
   /v1/apps/{id}/start:
@@ -1072,6 +1142,8 @@ paths:
             Contains a JSON object with the percentage of completion.
             'event: progress'
             'data: {"name":"containers","progress":25}'
+            A model download also carries its bytes, named after the model.
+            'data: {"name":"yolox-object-detection","progress":60,"current":1048576,"total":4194304}'
 
             **Event 'message'**:
             Contains a JSON object with an informational message.
@@ -1096,9 +1168,19 @@ paths:
       - Application
   /v1/bricks:
     get:
-      description: Returns all the existing bricks. Bricks that are ready to use are
-        marked as installed.
+      description: Returns the built-in bricks and the bricks of the bricks index,
+        one entry per brick. The bricks of the index list their versions that support
+        the board, from the newest, marking the installed ones.
       operationId: getBricks
+      parameters:
+      - description: Return only the bricks that contain every word of the query,
+          ignoring case.
+        in: query
+        name: query
+        schema:
+          description: Return only the bricks that contain every word of the query,
+            ignoring case.
+          type: string
       responses:
         "200":
           content:
@@ -1112,6 +1194,56 @@ paths:
       tags:
       - Brick
   /v1/bricks/{id}:
+    delete:
+      description: |-
+        Uninstall a third-party brick, and remove the container images that only the uninstalled versions use.
+
+        A built-in brick returns 400. A brick, or a version, that is not installed returns 404.
+
+        A version used by a running app is not uninstalled, and the request returns 409. Without a version, one version in use blocks the whole uninstall: nothing is removed. Stop the app first, or uninstall the other versions one at a time.
+
+        A failure returns 500, and the versions field lists the versions removed before the failure: they are no longer on the board.
+      operationId: uninstallBrick
+      parameters:
+      - description: The version to uninstall. Without it, every installed version
+          is uninstalled.
+        in: query
+        name: version
+        schema:
+          description: The version to uninstall. Without it, every installed version
+            is uninstalled.
+          example: 1.0.0
+          type: string
+      - description: The id of an installed third-party brick, in the form NAMESPACE:NAME.
+        in: path
+        name: id
+        required: true
+        schema:
+          description: The id of an installed third-party brick, in the form NAMESPACE:NAME.
+          example: acme:camera
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrickUninstallResponse'
+          description: The brick is uninstalled
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrickUninstallErrorResponse'
+          description: The uninstall failed, possibly after some versions were removed
+      summary: Uninstall a third-party brick
+      tags:
+      - Brick
     get:
       description: Returns a detailed list of property associated to the given brick.
       operationId: getBrickDetails
@@ -1137,6 +1269,82 @@ paths:
         "500":
           $ref: '#/components/responses/InternalServerError'
       summary: Detail of a brick
+      tags:
+      - Brick
+    put:
+      description: |-
+        Install a third-party brick from the bricks index, with the container images it needs. The progress is a stream of Server-Sent Events.
+
+        The bricks index is updated first when it is missing, broken or older than one hour. If the update fails, the saved index is used and the stream starts with a warning; without a saved index the request fails with 503.
+
+        A brick or version not in the index returns 404. A version that does not support the board returns 400. Without a version, the latest version is installed, and the request returns 400 if it does not support the board, even when an older version does.
+
+        The request is idempotent: a version already installed is not downloaded again, and the stream sends "done" immediately.
+      operationId: installBrick
+      parameters:
+      - description: The version to install. Without it, the latest version is installed.
+          It must support the board.
+        in: query
+        name: version
+        schema:
+          description: The version to install. Without it, the latest version is installed.
+            It must support the board.
+          example: 1.0.0
+          type: string
+      - description: The id of a third-party brick in the bricks index, in the form
+          NAMESPACE:NAME.
+        in: path
+        name: id
+        required: true
+        schema:
+          description: The id of a third-party brick in the bricks index, in the form
+            NAMESPACE:NAME.
+          example: acme:camera
+          type: string
+      responses:
+        "200":
+          content:
+            text/event-stream:
+              schema:
+                type: string
+          description: |
+            A stream of Server-Sent Events (SSE) reporting the install.
+
+            **Event 'message'**:
+            A line of information: a warning when the bricks index cannot be updated and the saved one is
+            used, and the lines of the pull of the container images of the brick.
+            'event: message'
+            'data: {"message":"Pulling container image ghcr.io/acme/camera:1.0.0 ..."}'
+
+            **Event 'progress'**:
+            The progress of the download of the brick, named after the brick and its version, then of the
+            pull of its container images, named after the image being pulled.
+            'event: progress'
+            'data: {"name":"acme:camera@1.0.0","current":524288,"total":1048576,"progress":50}'
+            'data: {"name":"Pulling image 1/1 (ghcr.io/acme/camera)","current":75876627,"total":105454144,"progress":71.95}'
+
+            **Event 'done'**:
+            The installed brick and version. "already_installed" is true when the version was installed
+            already and nothing was done.
+            'event: done'
+            'data: {"id":"acme:camera","version":"1.0.0","already_installed":false}'
+
+            **Event 'error'**:
+            Contains a JSON object with the details of an error. The 200 status is sent with the stream, so
+            every later failure is an error event. A disk with no free space for the brick or its images has
+            the code 'insufficient_storage'.
+            'event: error'
+            'data: {"code":"INTERNAL_SERVER_ERROR","message":"An error occurred during operation"}'
+            'data: {"code":"insufficient_storage","message":"downloading brick acme:camera@1.0.0: not enough disk space to install the brick: 1048576 bytes needed, 524288 bytes free"}'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+      summary: Install a third-party brick
       tags:
       - Brick
   /v1/config:
@@ -1827,6 +2035,14 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
       description: Precondition Failed
+    ServiceUnavailable:
+      content:
+        application/json:
+          example:
+            details: A resource the request needs is not available.
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+      description: Service Unavailable
     Unauthorized:
       content:
         application/json:
@@ -1903,16 +2119,26 @@ components:
           items:
             $ref: '#/components/schemas/BrickConfigVariable'
           type: array
+        description:
+          type: string
         id:
+          type: string
+        license:
           type: string
         model:
           type: string
         name:
           type: string
+        namespace:
+          type: string
         readme:
+          type: string
+        repo_url:
           type: string
         require_model:
           type: boolean
+        source:
+          $ref: '#/components/schemas/BrickSource'
         status:
           type: string
         variables:
@@ -1921,6 +2147,8 @@ components:
           description: 'Deprecated: use config_variables instead. This field is kept
             for backward compatibility.'
           type: object
+        version:
+          type: string
       type: object
     AppBrickInstanceListItem:
       properties:
@@ -1940,14 +2168,24 @@ components:
           items:
             $ref: '#/components/schemas/BrickConfigVariable'
           type: array
+        description:
+          type: string
         id:
+          type: string
+        license:
           type: string
         model:
           type: string
         name:
           type: string
+        namespace:
+          type: string
+        repo_url:
+          type: string
         require_model:
           type: boolean
+        source:
+          $ref: '#/components/schemas/BrickSource'
         status:
           type: string
         variables:
@@ -1956,6 +2194,8 @@ components:
           description: 'Deprecated: use config_variables instead. This field is kept
             for backward compatibility.'
           type: object
+        version:
+          type: string
       type: object
     AppBrickInstancesResult:
       properties:
@@ -1975,9 +2215,16 @@ components:
           type: string
         require_model:
           type: boolean
+        source:
+          $ref: '#/components/schemas/BrickSource'
+        status:
+          type: string
+        version:
+          type: string
       required:
       - id
       - name
+      - status
       type: object
     AppDetailedInfo:
       properties:
@@ -2114,6 +2361,13 @@ components:
           additionalProperties:
             type: string
           type: object
+        version:
+          description: 'The version a third-party brick is pinned to, empty to unpin
+            it. Omitted, the version of the brick in the app is kept. Only for the
+            creation of a brick instance: an update cannot change it.'
+          example: 1.2.0
+          nullable: true
+          type: string
       type: object
     BrickDetailsResult:
       properties:
@@ -2146,14 +2400,24 @@ components:
           type: string
         id:
           type: string
+        license:
+          type: string
         name:
           type: string
+        namespace:
+          type: string
+        orphan:
+          type: boolean
         readme:
+          type: string
+        readme_url:
+          type: string
+        repo_url:
           type: string
         require_model:
           type: boolean
-        status:
-          type: string
+        source:
+          $ref: '#/components/schemas/BrickSource'
         used_by_apps:
           items:
             $ref: '#/components/schemas/AppReference'
@@ -2165,6 +2429,10 @@ components:
           description: 'Deprecated: use config_variables instead. This field is kept
             for backward compatibility.'
           type: object
+        versions:
+          items:
+            $ref: '#/components/schemas/BrickVersion'
+          type: array
       type: object
     BrickExamples:
       properties:
@@ -2188,12 +2456,24 @@ components:
           type: string
         id:
           type: string
+        license:
+          type: string
         name:
+          type: string
+        namespace:
+          type: string
+        orphan:
+          type: boolean
+        repo_url:
           type: string
         require_model:
           type: boolean
-        status:
-          type: string
+        source:
+          $ref: '#/components/schemas/BrickSource'
+        versions:
+          items:
+            $ref: '#/components/schemas/BrickVersion'
+          type: array
       type: object
     BrickListResult:
       properties:
@@ -2203,6 +2483,57 @@ components:
           nullable: true
           type: array
       type: object
+    BrickSource:
+      description: 'Where the brick comes from: "builtin" ships with the cli, "local"
+        is a brick of the app, "index" is from the remote bricks index.'
+      enum:
+      - builtin
+      - local
+      - index
+      type: string
+      uniqueItems: true
+    BrickUninstallErrorResponse:
+      properties:
+        details:
+          type: string
+        versions:
+          description: The versions uninstalled before the failure.
+          example:
+          - 1.0.0
+          items:
+            type: string
+          nullable: true
+          type: array
+      required:
+      - versions
+      type: object
+    BrickUninstallResponse:
+      properties:
+        id:
+          description: The id of the uninstalled brick.
+          example: acme:camera
+          type: string
+        versions:
+          description: The uninstalled versions.
+          example:
+          - 1.0.0
+          - 1.1.0
+          items:
+            type: string
+          nullable: true
+          type: array
+        warnings:
+          description: The container images of the brick that could not be removed,
+            and why. The brick is uninstalled anyway.
+          items:
+            type: string
+          nullable: true
+          type: array
+      required:
+      - id
+      - versions
+      - warnings
+      type: object
     BrickVariable:
       properties:
         default_value:
@@ -2211,6 +2542,17 @@ components:
           type: string
         required:
           type: boolean
+      type: object
+    BrickVersion:
+      properties:
+        installed:
+          type: boolean
+        orphan:
+          type: boolean
+        size:
+          type: integer
+        version:
+          type: string
       type: object
     BrokenAppInfo:
       properties:

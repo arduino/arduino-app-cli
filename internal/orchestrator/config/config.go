@@ -18,11 +18,15 @@ import (
 	"github.com/arduino/go-paths-helper"
 	semver "go.bug.st/relaxed-semver"
 
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
 // runnerVersion do not edit, this is generate with `task bump:runner-version`
-var RunnerVersion = "0.13.1"
+var RunnerVersion = "0.14.0"
+
+// defaultBricksIndexURL is the default URL for the Arduino Bricks index file.
+const defaultBricksIndexURL = "https://downloads.arduino.cc/bricks/brick-index.tar.bz2"
 
 type Configuration struct {
 	appsDir                          *paths.Path
@@ -39,6 +43,7 @@ type Configuration struct {
 	AllowRoot                        bool
 	LibrariesAPIURL                  *url.URL
 	EdgeImpulseAPIURL                *url.URL
+	BricksIndex                      *bricksindex.IndexResource
 	ArduinoPlatformVersionConstraint semver.Constraint
 }
 
@@ -145,6 +150,24 @@ func NewFromEnv() (Configuration, error) {
 		return Configuration{}, fmt.Errorf("invalid EDGE_IMPULSE_API_URL: %w", err)
 	}
 
+	// TODO: set the default URL of the bricks index once it is final.
+	var bricksIndex *bricksindex.IndexResource
+	{
+		bricksIndexURL := cmp.Or(os.Getenv("ARDUINO_APP_CLI__BRICKS_INDEX_URL"), defaultBricksIndexURL)
+		parsedBricksIndexURL, err := url.Parse(bricksIndexURL)
+		if err != nil {
+			return Configuration{}, fmt.Errorf("invalid ARDUINO_APP_CLI__BRICKS_INDEX_URL: %w", err)
+		}
+		// The index must be signed by Arduino, unless the check is disabled to use an index
+		// that is not published by Arduino, e.g. during development.
+		if skip, _ := strconv.ParseBool(os.Getenv("ARDUINO_APP_CLI__BRICKS_INDEX_SKIP_SIGNATURE_VERIFICATION")); skip {
+			slog.Warn("The signature of the bricks index is not verified")
+			bricksIndex = &bricksindex.IndexResource{URL: parsedBricksIndexURL}
+		} else {
+			bricksIndex = bricksindex.NewSignedIndexResource(parsedBricksIndexURL)
+		}
+	}
+
 	constraint, err := semver.ParseConstraint(constraintStr)
 	if err != nil {
 		return Configuration{}, fmt.Errorf("invalid version constraint: %w", err)
@@ -166,6 +189,7 @@ func NewFromEnv() (Configuration, error) {
 		AllowRoot:                        allowRoot,
 		LibrariesAPIURL:                  parsedLibrariesURL,
 		EdgeImpulseAPIURL:                parsedEdgeImpulseURL,
+		BricksIndex:                      bricksIndex,
 		ArduinoPlatformVersionConstraint: constraint,
 	}
 
@@ -184,13 +208,13 @@ func (c *Configuration) EnsureFolders() error {
 	if err := c.ModelsDir().MkdirAll(); err != nil {
 		return err
 	}
-	if err := c.AssetDir().MkdirAll(); err != nil {
+	if err := mkSharedDirAll(c.AssetDir()); err != nil {
 		return err
 	}
 	if err := c.CustomModelsDir().MkdirAll(); err != nil {
 		return err
 	}
-	if err := c.ReleasesDir().MkdirAll(); err != nil {
+	if err := mkSharedDirAll(c.ReleasesDir()); err != nil {
 		return err
 	}
 
@@ -205,10 +229,26 @@ func (c *Configuration) DataDir() *paths.Path {
 	return c.dataDir
 }
 
+// RuntimeDir holds what the daemon shares with the app containers at run time: the control
+// socket of each app, in a folder of its own. It is in the data dir, the same on every system.
+func (c *Configuration) RuntimeDir() *paths.Path {
+	return c.dataDir.Join("run")
+}
+
 // ReleasesDir holds the releases as they are installed, frozen: the app a release is
 // run as is a copy of it, in the apps dir.
 func (c *Configuration) ReleasesDir() *paths.Path {
 	return c.releasesDir
+}
+
+// BricksIndexDir holds the bricks index, as downloaded from BricksIndex.
+func (c *Configuration) BricksIndexDir() *paths.Path {
+	return c.dataDir
+}
+
+// BricksDir holds the bricks installed from the bricks index, one folder per version.
+func (c *Configuration) BricksDir() *paths.Path {
+	return c.dataDir.Join("bricks")
 }
 
 func (c *Configuration) ExamplesBaseDir() *paths.Path {
@@ -256,17 +296,36 @@ func (c *Configuration) AssetDir() *paths.Path {
 	return c.assetDir
 }
 
+// MkTempAssetDir makes the dir the assets are provisioned in before it is renamed to
+// AssetDir, so it already has the permissions AssetDir must have.
 func (c *Configuration) MkTempAssetDir() (*paths.Path, error) {
-	return c.assetDir.Parent().MkTempDir("dynamic-provisioning")
-}
-
-// MkStagingDir makes a dir that no app list explores, with a name that app.Load accepts.
-func (c *Configuration) MkStagingDir() (*paths.Path, error) {
-	stagingRoot := c.dataDir.Join("staging")
-	if err := stagingRoot.MkdirAll(); err != nil {
+	dir, err := c.assetDir.Parent().MkTempDir("dynamic-provisioning")
+	if err != nil {
 		return nil, err
 	}
-	return stagingRoot.MkTempDir("app-")
+	if err := chmodSharedDir(dir); err != nil {
+		_ = dir.RemoveAll()
+		return nil, err
+	}
+	return dir, nil
+}
+
+// mkSharedDirAll creates the dir and makes it shared. A dir that already exists is left as
+// it is: it may be owned by another user, who is the only one allowed to chmod it.
+func mkSharedDirAll(dir *paths.Path) error {
+	if dir.Exist() {
+		return nil
+	}
+	if err := dir.MkdirAll(); err != nil {
+		return err
+	}
+	return chmodSharedDir(dir)
+}
+
+// chmodSharedDir sets 0775 plus the setgid bit, so that what is created inside inherits
+// the group. It is an explicit chmod because mkdir applies the umask and drops setgid.
+func chmodSharedDir(dir *paths.Path) error {
+	return os.Chmod(dir.String(), os.ModeSetgid|0o775)
 }
 
 // MkTempBuildDir is where a release is staged while it is built. Not the system temp

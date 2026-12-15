@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +44,50 @@ func TestCreateAppAlreadyExisting(t *testing.T) {
 	_, err = CreateApp(CreateAppRequest{Name: "existing-app"}, &bricksindex.BricksIndex{}, idProvider, cfg)
 	require.ErrorIs(t, err, ErrAppAlreadyExists)
 	require.Contains(t, err.Error(), existingApp.ID.String())
+}
+
+func TestCreateAppWithBricks(t *testing.T) {
+	cfg := setTestOrchestratorConfig(t)
+	idProvider := appid.NewAppProvider(cfg, unoQPlatform)
+	bricksIndex := &bricksindex.BricksIndex{BuiltInBricks: []bricksindex.Brick{{ID: "arduino:builtin"}}}
+
+	t.Run("built-in and third-party bricks", func(t *testing.T) {
+		resp, err := CreateApp(CreateAppRequest{
+			Name: "with-bricks",
+			Bricks: []app.Brick{
+				{ID: "arduino:builtin"},
+				{ID: "acme:camera"},
+				{ID: "acme:audio", Version: "1.2.0"},
+			},
+		}, bricksIndex, idProvider, cfg)
+		require.NoError(t, err)
+
+		created, err := app.Load(resp.ID.ToPath())
+		require.NoError(t, err)
+		require.Equal(t, []app.Brick{
+			{ID: "arduino:builtin"},
+			{ID: "acme:camera"},
+			{ID: "acme:audio", Version: "1.2.0"},
+		}, created.Descriptor.Bricks)
+	})
+
+	for _, test := range []struct {
+		name    string
+		brick   app.Brick
+		wantErr string
+	}{
+		{"a pinned built-in brick", app.Brick{ID: "arduino:builtin", Version: "1.0.0"}, "cannot be pinned to a version"},
+		{"an invalid id", app.Brick{ID: "camera"}, `invalid brick id "camera"`},
+		{"an invalid version", app.Brick{ID: "acme:camera", Version: "1.0.0+"}, `invalid version "1.0.0+"`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := CreateApp(CreateAppRequest{Name: "invalid-bricks", Bricks: []app.Brick{test.brick}}, bricksIndex, idProvider, cfg)
+			require.ErrorIs(t, err, ErrBadRequest)
+			require.ErrorIs(t, err, bricksindex.ErrInvalidAppBrick)
+			require.ErrorContains(t, err, test.wantErr)
+			require.NoDirExists(t, cfg.AppsDir().Join("invalid-bricks").String())
+		})
+	}
 }
 
 func TestCloneApp(t *testing.T) {
@@ -543,6 +588,82 @@ func TestListApp(t *testing.T) {
 		}, res.Apps))
 	})
 
+	t.Run("ignore temporary apps starting with .tmp_", func(t *testing.T) {
+		tmpAppDir, cleanup, err := app.MkTmpAppDir(cfg.AppsDir(), "tmp-app")
+		require.NoError(t, err)
+		defer cleanup()
+		tmpAppPath := tmpAppDir.Parent()
+
+		tmpAppName := tmpAppPath.Base()
+		require.True(t, strings.HasPrefix(tmpAppName, ".tmp_"))
+
+		_, err = os.Create(tmpAppPath.Join("app.yaml").String())
+		require.NoError(t, err)
+
+		res, err := ListApps(t.Context(), dockerCli, ListAppRequest{
+			ShowApps: true,
+		}, idProvider, nil, cfg, unoQPlatform)
+		require.NoError(t, err)
+
+		for _, a := range res.Apps {
+			assert.NotEqual(t, tmpAppName, a.Name, ".temp_ app should be ignored")
+
+			if strings.Contains(a.ID.String(), tmpAppName) {
+				t.Errorf("the app %s was not filtered out", a.Name)
+			}
+		}
+
+		// check on broken apps
+		for _, b := range res.BrokenApps {
+			assert.NotContains(t, b.Name, tmpAppName, "the temporary app should not be in the broken apps list")
+		}
+	})
+
+	t.Run("ignore apps staged inside a .tmp_ container", func(t *testing.T) {
+		stagedAppPath, cleanup, err := app.MkTmpAppDir(cfg.AppsDir(), "staged-app")
+		require.NoError(t, err)
+		defer cleanup()
+		containerPath := stagedAppPath.Parent()
+		require.NoError(t, stagedAppPath.Join("app.yaml").WriteFile([]byte("name: staged-app")))
+
+		res, err := ListApps(t.Context(), dockerCli, ListAppRequest{
+			ShowApps: true,
+		}, idProvider, nil, cfg, unoQPlatform)
+		require.NoError(t, err)
+
+		for _, a := range res.Apps {
+			assert.NotContains(t, a.ID.String(), containerPath.Base(), "the staged app should not be listed")
+		}
+		for _, b := range res.BrokenApps {
+			assert.NotContains(t, b.Name, "staged-app", "the staged app should not be in the broken apps list")
+		}
+	})
+
+	t.Run("ignore releases staged by an install", func(t *testing.T) {
+		stagingDir, cleanup, err := app.MkTmpAppDir(cfg.ReleasesDir(), "staged-release")
+		require.NoError(t, err)
+		defer cleanup()
+		containerPath := stagingDir.Parent()
+		require.True(t, strings.HasPrefix(containerPath.Base(), ".tmp_"))
+		require.True(t, app.IsValidFolderName(stagingDir.Base()), "the staged release must be loadable")
+		require.NoError(t, stagingDir.Join("app.yaml").WriteFile([]byte("name: staged-release")))
+		require.NoError(t, stagingDir.Join("python").MkdirAll())
+		require.NoError(t, stagingDir.Join("python", "main.py").WriteFile([]byte("print('hi')\n")))
+
+		res, err := ListApps(t.Context(), dockerCli, ListAppRequest{
+			ShowApps:     true,
+			ShowReleases: true,
+		}, idProvider, nil, cfg, unoQPlatform)
+		require.NoError(t, err)
+
+		for _, a := range res.Apps {
+			assert.NotContains(t, a.ID.String(), containerPath.Base(), "the staged release should not be listed")
+		}
+		for _, b := range res.BrokenApps {
+			assert.NotContains(t, b.Name, "staged-release", "the staged release should not be in the broken apps list")
+		}
+	})
+
 	t.Run("test nested apps do not produce bogus broken apps in parent dirs", func(t *testing.T) {
 		// https://github.com/arduino/arduino-app-cli/issues/220
 
@@ -727,7 +848,10 @@ func TestListActiveApps(t *testing.T) {
 
 	containerFor := func(appPath *paths.Path, state container.ContainerState, status string) container.Summary {
 		return container.Summary{
-			Labels: map[string]string{DockerAppPathLabel: appPath.String()},
+			Labels: map[string]string{
+				DockerAppPathLabel: appPath.String(),
+				DockerAppMainLabel: "true",
+			},
 			State:  state,
 			Status: status,
 		}

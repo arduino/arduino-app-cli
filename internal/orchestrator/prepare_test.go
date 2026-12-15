@@ -6,16 +6,27 @@
 package orchestrator
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"testing"
 
+	"github.com/arduino/go-paths-helper"
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/containerd/errdefs"
 	"github.com/docker/cli/cli/command"
+	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	semver "go.bug.st/relaxed-semver"
 
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
@@ -58,7 +69,7 @@ func TestCheckImages(t *testing.T) {
 			prj := &types.Project{Services: types.Services{
 				"main": {Image: "viktoruj/ping_pong"},
 			}}
-			err := checkImages(t.Context(), docker, prj)
+			err := checkImages(t.Context(), docker, prj, nil)
 			if tc.wantErr == nil {
 				require.NoError(t, err)
 			} else {
@@ -66,6 +77,31 @@ func TestCheckImages(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAnImageUsedByAContainerIsNotInspected checks that an image used by an existing container is not inspected.
+func TestAnImageUsedByAContainerIsNotInspected(t *testing.T) {
+	containers := []container.Summary{
+		{Image: "app-bricks/python-apps-base:1.0.0"},
+		// The name was moved to another image: the engine lists the container under the id
+		{Image: "sha256:0a1b2c"},
+	}
+
+	require.Equal(t,
+		[]string{"influxdb:2.9-alpine", "app-bricks/python-apps-base:1.0.1"},
+		imagesToCheck([]string{"app-bricks/python-apps-base:1.0.0", "influxdb:2.9-alpine", "app-bricks/python-apps-base:1.0.1"}, containers))
+	require.Equal(t, []string{"busybox"}, imagesToCheck([]string{"busybox"}, nil))
+
+	docker := preparedImageCLI{docker: preparedImageClient{inspect: func(image string) error {
+		require.Equal(t, "influxdb:2.9-alpine", image, "only the image no container uses is inspected")
+		return errdefs.ErrNotFound
+	}}}
+	prj := &types.Project{Services: types.Services{
+		"main":    {Image: "app-bricks/python-apps-base:1.0.0"},
+		"sidecar": {Image: "influxdb:2.9-alpine"},
+	}}
+	require.NoError(t, checkImages(t.Context(), docker, &types.Project{Services: types.Services{"main": prj.Services["main"]}}, containers))
+	require.ErrorIs(t, checkImages(t.Context(), docker, prj, containers), ErrNotPrepared)
 }
 
 func TestPrepareModelsSkipsWhatItShould(t *testing.T) {
@@ -150,4 +186,69 @@ func TestPrepareModelsSkipsWhatItShould(t *testing.T) {
 	assert.NotContains(t, messages, "downloading the model installed-default-model")
 	assert.NotContains(t, messages, "downloading the model installed-override-model")
 	assert.NotContains(t, messages, "downloading the model unknown-model")
+}
+
+func TestPrepareReleaseBricks(t *testing.T) {
+	cfg := setTestOrchestratorConfig(t)
+	var archive bytes.Buffer
+	w := zip.NewWriter(&archive)
+	f, err := w.Create("src/hello/brick_config.yaml")
+	require.NoError(t, err)
+	_, err = f.Write([]byte("id: acme:hello\nname: Hello\n"))
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	var downloaded []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(archive.Len()))
+		if r.Method == http.MethodHead {
+			return
+		}
+		downloaded = append(downloaded, r.URL.Path)
+		_, _ = w.Write(archive.Bytes())
+	}))
+	t.Cleanup(srv.Close)
+	sum := sha256.Sum256(archive.Bytes())
+	hello := func(url string) bricksindex.RemoteBrick {
+		return bricksindex.RemoteBrick{ID: "acme:hello", Namespace: "acme", Releases: []bricksindex.RemoteRelease{{
+			Version: semver.MustParse("1.0.0"), URL: url, Hash: hex.EncodeToString(sum[:]), Size: int64(archive.Len()),
+		}}}
+	}
+
+	// The board lists another archive for the same version: the prepare never reads its index.
+	live, err := json.Marshal(bricksindex.RemoteIndex{Bricks: []bricksindex.RemoteBrick{hello(srv.URL + "/live.zip")}})
+	require.NoError(t, err)
+	require.NoError(t, cfg.BricksIndexDir().MkdirAll())
+	require.NoError(t, cfg.BricksIndexDir().Join(bricksindex.RemoteIndexFileName).WriteFile(live))
+
+	appDir := paths.New(t.TempDir(), "release")
+	require.NoError(t, appDir.Join("python").MkdirAll())
+	require.NoError(t, appDir.Join("python", "main.py").WriteFile(nil))
+	require.NoError(t, appDir.Join("app.yaml").WriteFile([]byte("name: Release\nbricks:\n- acme:hello:\n    version: 1.0.0\n")))
+	require.NoError(t, appDir.Join(app.ReleaseManifestFileName).WriteFile([]byte("name: Release\n")))
+	cacheDir := appDir.Join(".cache")
+	require.NoError(t, cacheDir.MkdirAll())
+	require.NoError(t, cacheDir.Join("frozen-bricks-config.yaml").WriteFile([]byte("bricks:\n  - id: acme:hello\n    name: Hello\n    version: 1.0.0\n")))
+	a, err := app.Load(appDir)
+	require.NoError(t, err)
+	require.True(t, a.IsRelease())
+
+	t.Run("without the frozen index, the bricks cannot be installed", func(t *testing.T) {
+		err := prepareReleaseBricks(t.Context(), a, cfg, platform.Platform{}, func(StreamMessage) {})
+		require.ErrorContains(t, err, "cannot read the bricks index the release froze")
+		assert.Empty(t, downloaded)
+	})
+
+	require.NoError(t, bricksindex.WriteFrozenBricksIndex(cacheDir, &bricksindex.RemoteIndex{Bricks: []bricksindex.RemoteBrick{hello(srv.URL + "/frozen.zip")}}))
+
+	t.Run("a missing brick is installed from the frozen index", func(t *testing.T) {
+		require.NoError(t, prepareReleaseBricks(t.Context(), a, cfg, platform.Platform{}, func(StreamMessage) {}))
+		assert.Equal(t, []string{"/frozen.zip"}, downloaded)
+		assert.True(t, cfg.BricksDir().Join("acme", "hello", "1.0.0", "src", "hello", "brick_config.yaml").Exist())
+	})
+
+	t.Run("an installed brick is not downloaded again", func(t *testing.T) {
+		downloaded = nil
+		require.NoError(t, prepareReleaseBricks(t.Context(), a, cfg, platform.Platform{}, func(StreamMessage) {}))
+		assert.Empty(t, downloaded)
+	})
 }
