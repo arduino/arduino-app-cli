@@ -224,7 +224,7 @@ func compatibleModels(models *modelsindex.ModelsIndex, brickID string) []AIModel
 	})
 }
 
-func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp, brickID string) (AppBrickInstanceDetails, error) {
+func (s *Service) AppBrickInstanceDetails(_ context.Context, a *app.ArduinoApp, brickID string) (AppBrickInstanceDetails, error) {
 	bricksIndex := a.Bricks(s.bricksIndex)
 	// Check if the brick is already added in the app
 	brickIndex := slices.IndexFunc(a.Descriptor.Bricks, func(b app.Brick) bool { return b.ID == brickID })
@@ -321,7 +321,7 @@ func getInstanceBrickConfigVariableDetails(
 	return variablesMap, variableDetails
 }
 
-func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appid.Provider,
+func (s *Service) BricksDetails(_ context.Context, id string, idProvider *appid.Provider,
 	cfg config.Configuration, platform platform.Platform) (BrickDetailsResult, error) {
 	brick, found := s.bricksIndex.FindBrickByID(id)
 	if !found {
