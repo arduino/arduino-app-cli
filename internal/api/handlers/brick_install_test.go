@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -144,7 +145,7 @@ func TestHandleInstallBrickBeforeStream(t *testing.T) {
 		})
 	}
 
-	t.Run("no index and no way to download it", func(t *testing.T) {
+	t.Run("no index", func(t *testing.T) {
 		rec := installBrick(t, brickTestConfig(t, nil, ""), "/v1/bricks/acme:camera")
 		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 		assert.Contains(t, rec.Body.String(), "bricks index not available")
@@ -167,8 +168,14 @@ func TestHandleInstallBrickAlreadyInstalled(t *testing.T) {
 		assert.JSONEq(t, `{"id":"acme:camera","version":"1.1.0","already_installed":true}`, events[0].Data)
 	})
 
-	t.Run("a stale index that cannot be updated is used with a warning", func(t *testing.T) {
-		cfg := brickTestConfig(t, index, serveStatus(t, http.StatusInternalServerError))
+	t.Run("a stale index is used as it is, without updating it", func(t *testing.T) {
+		var requests atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		t.Cleanup(srv.Close)
+		cfg := brickTestConfig(t, index, srv.URL)
 		indexPath := cfg.BricksIndexDir().Join(bricksindex.RemoteIndexFileName)
 		old := time.Now().Add(-2 * bricksindex.RemoteIndexMaxAge)
 		require.NoError(t, os.Chtimes(indexPath.String(), old, old))
@@ -177,8 +184,8 @@ func TestHandleInstallBrickAlreadyInstalled(t *testing.T) {
 		rec := installBrick(t, cfg, "/v1/bricks/acme:camera?version=1.1.0")
 
 		events := sseEvents(t, rec.Body.String())
-		require.Equal(t, []string{"message", "done"}, eventTypes(events))
-		assert.Contains(t, events[0].Data, "cannot update the bricks index, using the saved one")
+		require.Equal(t, []string{"done"}, eventTypes(events))
+		assert.Zero(t, requests.Load())
 	})
 }
 
@@ -250,13 +257,4 @@ func TestBrickInstallStream(t *testing.T) {
 		assert.Equal(t, render.InternalServiceErr, sse.errors[0].Code)
 		assert.Contains(t, sse.errors[0].Message, "SHA-256 mismatch")
 	})
-}
-
-func serveStatus(t *testing.T, status int) string {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(status)
-	}))
-	t.Cleanup(srv.Close)
-	return srv.URL
 }

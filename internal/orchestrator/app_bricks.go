@@ -11,7 +11,6 @@ import (
 	"fmt"
 
 	"github.com/docker/cli/cli/command"
-	"go.bug.st/downloader/v3"
 	semver "go.bug.st/relaxed-semver"
 
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
@@ -71,7 +70,7 @@ func ensureBricks(
 	if !install {
 		return fmt.Errorf("%w: the brick %q is not installed", ErrNotPrepared, missing[0].Reference())
 	}
-	remoteIndex, err := loadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(bricksUserAgent), cfg, cb)
+	remoteIndex, err := bricksindex.LoadRemoteIndex(cfg.BricksIndexDir())
 	if err != nil {
 		return fmt.Errorf("failed to install the bricks of the app: %w", err)
 	}
@@ -129,28 +128,4 @@ func installBricks(
 		}
 	}
 	return nil
-}
-
-// loadOrUpdateRemoteIndex returns the bricks index saved on the board. It is downloaded when
-// it is missing or broken, and updated when it is older than bricksindex.RemoteIndexMaxAge: if
-// that update fails, the saved index is used.
-func loadOrUpdateRemoteIndex(ctx context.Context, downloadConfig downloader.Config, cfg config.Configuration, cb func(StreamMessage)) (*bricksindex.RemoteIndex, error) {
-	dir := cfg.BricksIndexDir()
-	update := func() (*bricksindex.RemoteIndex, error) {
-		cb(StreamMessage{data: "updating the bricks index"})
-		return bricksindex.UpdateRemoteIndex(ctx, downloadConfig, cfg.BricksIndex, dir)
-	}
-
-	index, err := bricksindex.LoadRemoteIndex(dir)
-	if err != nil {
-		return update()
-	}
-	if !bricksindex.RemoteIndexIsRecent(dir, bricksindex.RemoteIndexMaxAge) {
-		updated, err := update()
-		if err == nil {
-			return updated, nil
-		}
-		cb(StreamMessage{data: fmt.Sprintf("cannot update the bricks index, using the saved one: %v", err)})
-	}
-	return index, nil
 }

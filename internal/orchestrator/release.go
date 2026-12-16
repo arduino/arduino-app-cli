@@ -106,7 +106,7 @@ func BuildRelease(
 	// release freezes the release of each one, for the board to install it from.
 	var remoteIndex *bricksindex.RemoteIndex
 	if slices.ContainsFunc(appToBuild.Descriptor.Bricks, func(b app.Brick) bool { return bricksIndex.IsFromIndex(b.ID) }) {
-		if remoteIndex, err = loadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(bricksUserAgent), cfg, cb); err != nil {
+		if remoteIndex, err = bricksindex.LoadRemoteIndex(cfg.BricksIndexDir()); err != nil {
 			return BuildReleaseResult{}, nil, fmt.Errorf("cannot load the bricks index: %w", err)
 		}
 	}
