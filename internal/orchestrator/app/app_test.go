@@ -483,7 +483,7 @@ bricks:
 	_, found = board.FindBrick("acme:hello", "1.0.0")
 	assert.False(t, found, "the index of the board is not modified")
 
-	brickDir := bricksDir.Join("acme", "hello", "1.0.0", "src", "hello")
+	brickDir := bricksDir.Join("acme", "hello", "1.0.0", "src", "acme", "hello")
 	require.NoError(t, brickDir.MkdirAll())
 	require.NoError(t, brickDir.Join("brick_config.yaml").WriteFile([]byte("id: acme:hello\nname: Hello\n")))
 	assert.True(t, releaseApp.Bricks(board).IsInstalled("acme:hello", "1.0.0"))

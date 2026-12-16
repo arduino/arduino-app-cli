@@ -17,7 +17,7 @@ import (
 
 func TestMissingBricks(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
-	brickDir := bricksDir.Join("acme", "camera", "1.0.0", "src", "camera")
+	brickDir := bricksDir.Join("acme", "camera", "1.0.0", "src", "acme", "camera")
 	require.NoError(t, brickDir.MkdirAll())
 	require.NoError(t, brickDir.Join("brick_config.yaml").WriteFile([]byte("id: acme:camera\n")))
 

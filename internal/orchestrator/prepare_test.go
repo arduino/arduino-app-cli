@@ -192,7 +192,7 @@ func TestPrepareReleaseBricks(t *testing.T) {
 	cfg := setTestOrchestratorConfig(t)
 	var archive bytes.Buffer
 	w := zip.NewWriter(&archive)
-	f, err := w.Create("src/hello/brick_config.yaml")
+	f, err := w.Create("src/acme/hello/brick_config.yaml")
 	require.NoError(t, err)
 	_, err = f.Write([]byte("id: acme:hello\nname: Hello\n"))
 	require.NoError(t, err)
@@ -243,7 +243,7 @@ func TestPrepareReleaseBricks(t *testing.T) {
 	t.Run("a missing brick is installed from the frozen index", func(t *testing.T) {
 		require.NoError(t, prepareReleaseBricks(t.Context(), a, cfg, platform.Platform{}, func(StreamMessage) {}))
 		assert.Equal(t, []string{"/frozen.zip"}, downloaded)
-		assert.True(t, cfg.BricksDir().Join("acme", "hello", "1.0.0", "src", "hello", "brick_config.yaml").Exist())
+		assert.True(t, cfg.BricksDir().Join("acme", "hello", "1.0.0", "src", "acme", "hello", "brick_config.yaml").Exist())
 	})
 
 	t.Run("an installed brick is not downloaded again", func(t *testing.T) {

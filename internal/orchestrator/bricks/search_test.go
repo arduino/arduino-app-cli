@@ -20,7 +20,7 @@ import (
 
 func TestSearch(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
-	dir := bricksDir.Join("acme", "weather", "1.0.0", "src", "weather")
+	dir := bricksDir.Join("acme", "weather", "1.0.0", "src", "acme", "weather")
 	require.NoError(t, dir.MkdirAll())
 	require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte("id: acme:weather\nname: Weather\ndescription: nearby forecast\n"+
 		"brick_repo: https://github.com/acme/weather-old\nlicense: Apache-2.0\n")))

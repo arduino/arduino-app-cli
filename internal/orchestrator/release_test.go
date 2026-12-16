@@ -237,7 +237,7 @@ handlers:
 
 	localBrick := bricksindex.Brick{ID: "local:my_brick", Source: bricksindex.Local}
 	// A brick from the bricks index, installed in the version the app pins it to.
-	helloDir := cfg.BricksDir().Join("acme", "hello", "1.0.0", "src", "hello")
+	helloDir := cfg.BricksDir().Join("acme", "hello", "1.0.0", "src", "acme", "hello")
 	require.NoError(t, helloDir.MkdirAll())
 	require.NoError(t, helloDir.Join("brick_config.yaml").WriteFile([]byte(
 		"id: acme:hello\nname: Hello\nvariables:\n  - name: GREETING\n    default_value: hi\n")))
@@ -315,7 +315,7 @@ func TestPinReleaseBricks(t *testing.T) {
 	// Both versions are installed, so that nothing is downloaded, with the boards the index lists.
 	installBrick := func(t *testing.T, id, version, boards string) {
 		namespace, name, _ := strings.Cut(id, ":")
-		dir := cfg.BricksDir().Join(namespace, name, version, "src", name)
+		dir := cfg.BricksDir().Join(namespace, name, version, "src", namespace, name)
 		require.NoError(t, dir.MkdirAll())
 		require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte("id: "+id+"\nname: "+name+"\nsupported_boards: "+boards+"\n")))
 	}
@@ -550,7 +550,7 @@ func TestRemoveBuildBricks(t *testing.T) {
 	install := func(t *testing.T, id, version string) *paths.Path {
 		namespace, name, _ := strings.Cut(id, ":")
 		dir := bricksDir.Join(namespace, name, version)
-		require.NoError(t, dir.Join("src", name).MkdirAll())
+		require.NoError(t, dir.Join("src", namespace, name).MkdirAll())
 		return dir
 	}
 
@@ -573,7 +573,7 @@ func TestRemoveBuildBricks(t *testing.T) {
 		running := []container.Summary{{
 			Labels: map[string]string{DockerAppPathLabel: "/apps/demo"},
 			State:  container.StateRunning,
-			Mounts: []container.MountPoint{{Source: used.Join("src", "camera").String()}},
+			Mounts: []container.MountPoint{{Source: used.Join("src", "acme", "camera").String()}},
 		}}
 		removeBuildBricks(t.Context(), &fakeContainerClient{containers: running}, bricksDir, []app.Brick{{ID: "acme:camera", Version: "1.0.0"}})
 		assert.True(t, used.Exist())

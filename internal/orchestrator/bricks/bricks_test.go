@@ -126,7 +126,7 @@ func TestBrickCreate(t *testing.T) {
 func TestBrickCreateThirdParty(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
 	writeInstalled := func(version, variable string) {
-		dir := bricksDir.Join("acme", "weather", version, "src", "weather")
+		dir := bricksDir.Join("acme", "weather", version, "src", "acme", "weather")
 		require.NoError(t, dir.MkdirAll())
 		config := "id: acme:weather\nname: Weather\nvariables:\n  - name: " + variable + "\n    default_value: x\n"
 		require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte(config)))
@@ -1241,7 +1241,7 @@ func TestAppBrickInstancesOfARelease(t *testing.T) {
 	require.Equal(t, []BrickConfigVariable{{Name: "GREETING", Value: "hi"}}, details.ConfigVariables)
 
 	// Once the prepare installs it, it is installed.
-	dir := bricksDir.Join("acme", "hello", "1.0.0", "src", "hello")
+	dir := bricksDir.Join("acme", "hello", "1.0.0", "src", "acme", "hello")
 	require.NoError(t, dir.MkdirAll())
 	require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte("id: acme:hello\nname: Hello\n")))
 	require.Equal(t, "installed", svc.AppBrickInstancesList(&a).BrickInstances[0].Status)
@@ -1253,7 +1253,7 @@ func TestAppBrickInstancesOfARelease(t *testing.T) {
 func TestAppBrickInstancesThirdParty(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
 	writeInstalled := func(version, variable, author string) {
-		dir := bricksDir.Join("acme", "weather", version, "src", "weather")
+		dir := bricksDir.Join("acme", "weather", version, "src", "acme", "weather")
 		require.NoError(t, dir.MkdirAll())
 		config := "id: acme:weather\nname: Weather " + version + "\n"
 		if author != "" {

@@ -559,7 +559,7 @@ func TestFrozenBrickWithInstalledFiles(t *testing.T) {
 	require.True(t, found)
 	assert.Equal(t, "Frozen", brick.Name)
 	assert.Equal(t, []BrickVariable{{Name: "GREETING", DefaultValue: "hi"}}, brick.Variables)
-	assert.Equal(t, bricksDir.Join("acme", "hello", "1.0.0", releaseSrcDir, "hello"), brick.FullPath, "the files are of the installed version")
+	assert.Equal(t, bricksDir.Join("acme", "hello", "1.0.0", releaseSrcDir, "acme", "hello"), brick.FullPath, "the files are of the installed version")
 	assert.Equal(t, []BrickVersion{{Version: "1.0.0", Installed: true}}, brick.Versions)
 	assert.True(t, brick.Source.IsIndex())
 	assert.True(t, index.IsInstalled("acme:hello", "1.0.0"))

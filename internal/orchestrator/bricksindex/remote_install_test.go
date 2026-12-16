@@ -165,12 +165,12 @@ func TestFindBrickRelease(t *testing.T) {
 func TestInstall(t *testing.T) {
 	const image = "ghcr.io/acme/camera:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	files := map[string]string{
-		"src/camera/brick_config.yaml":  "id: acme:camera\n",
-		"src/camera/brick_compose.yaml": "services:\n  camera:\n    image: " + image + "\n",
-		"src/camera/README.md":          "readme",
-		"docs/API.md":                   "api",
-		"examples/basic/app.yaml":       "name: basic",
-		"LICENSE":                       "license",
+		"src/acme/camera/brick_config.yaml":  "id: acme:camera\n",
+		"src/acme/camera/brick_compose.yaml": "services:\n  camera:\n    image: " + image + "\n",
+		"src/acme/camera/README.md":          "readme",
+		"docs/API.md":                        "api",
+		"examples/basic/app.yaml":            "name: basic",
+		"LICENSE":                            "license",
 	}
 	for _, root := range []string{"", "camera-1.0.0/"} {
 		t.Run("root folder "+root, func(t *testing.T) {
@@ -222,8 +222,8 @@ func TestInstallReportsDownloadOncePerPercent(t *testing.T) {
 	_, err := rand.Read(content)
 	require.NoError(t, err)
 	archive := makeZip(t, map[string]string{
-		"src/camera/brick_config.yaml": "id: acme:camera\n",
-		"src/camera/data.bin":          string(content),
+		"src/acme/camera/brick_config.yaml": "id: acme:camera\n",
+		"src/acme/camera/data.bin":          string(content),
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(archive)))
@@ -259,7 +259,7 @@ func TestInstallReportsDownloadOncePerPercent(t *testing.T) {
 
 func TestInstallConcurrent(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
-	release := archiveRelease(t, makeZip(t, map[string]string{"src/camera/brick_config.yaml": "id: acme:camera\n"}))
+	release := archiveRelease(t, makeZip(t, map[string]string{"src/acme/camera/brick_config.yaml": "id: acme:camera\n"}))
 	brickPath := bricksDir.Join("acme", "camera", "1.0.0")
 	// Another install of the same release finishes while this one is preparing.
 	prepare := func(Brick) error {
@@ -273,7 +273,7 @@ func TestInstallConcurrent(t *testing.T) {
 }
 
 func TestInstallFailures(t *testing.T) {
-	validArchive := makeZip(t, map[string]string{"camera/src/camera/brick_config.yaml": "id: acme:camera\n"})
+	validArchive := makeZip(t, map[string]string{"camera/src/acme/camera/brick_config.yaml": "id: acme:camera\n"})
 	tests := []struct {
 		name    string
 		release func(t *testing.T) *RemoteRelease
@@ -336,8 +336,8 @@ func TestInstallFailures(t *testing.T) {
 			name: "multiple root folders",
 			release: func(t *testing.T) *RemoteRelease {
 				return archiveRelease(t, makeZip(t, map[string]string{
-					"camera/src/camera/brick_config.yaml": "id: acme:camera\n",
-					"other/file":                          "x",
+					"camera/src/acme/camera/brick_config.yaml": "id: acme:camera\n",
+					"other/file": "x",
 				}))
 			},
 			wantErr: "does not contain a src folder",
@@ -348,6 +348,14 @@ func TestInstallFailures(t *testing.T) {
 				return archiveRelease(t, makeZip(t, map[string]string{"brick_config.yaml": "id: acme:camera\n"}))
 			},
 			wantErr: "does not contain a src folder",
+		},
+		{
+			name: "brick outside the folder of its namespace",
+			release: func(t *testing.T) *RemoteRelease {
+				return archiveRelease(t, makeZip(t, map[string]string{"src/camera/brick_config.yaml": "id: acme:camera\n"}))
+			},
+			prepare: func(Brick) error { return nil },
+			wantErr: "brick_config.yaml",
 		},
 		{
 			name:    "prepare fails",
