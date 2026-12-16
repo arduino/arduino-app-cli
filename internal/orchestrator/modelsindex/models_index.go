@@ -219,8 +219,18 @@ func (l *Lookup) All(ctx context.Context) ([]AIModel, error) {
 
 func (l *Lookup) ByBrick(ctx context.Context, brickID string) ([]AIModelLite, error) {
 	err := l.listing(ctx)
-	matches := make([]AIModelLite, 0, len(l.models))
-	for _, model := range l.models {
+	return modelsByBrick(l.models, brickID), err
+}
+
+// ByBrickFromDisk answers the brick compatibility query from the models on disk
+// without running the listing container.
+func (l *Lookup) ByBrickFromDisk(ctx context.Context, brickID string) ([]AIModelLite, error) {
+	return modelsByBrick(l.idx.compatibleModelsOnDisk(), brickID), nil
+}
+
+func modelsByBrick(models []AIModel, brickID string) []AIModelLite {
+	matches := make([]AIModelLite, 0, len(models))
+	for _, model := range models {
 		if slices.ContainsFunc(model.Bricks, func(b BrickConfig) bool { return b.ID == brickID }) {
 			matches = append(matches, AIModelLite{
 				ID:          model.ID,
@@ -229,7 +239,7 @@ func (l *Lookup) ByBrick(ctx context.Context, brickID string) ([]AIModelLite, er
 			})
 		}
 	}
-	return matches, err
+	return matches
 }
 
 // ModelForBrick resolves a model the brick can use, by its plain id. Nil when no such
