@@ -1073,7 +1073,8 @@ Contains a JSON object with the details of an error.
 				Description:   "Successful response",
 				StatusCode:    http.StatusOK,
 			},
-			Description: "Returns the built-in bricks and the bricks of the bricks index, one entry per brick. The bricks of the index list their versions that support the board, from the newest, marking the installed ones.",
+			Description: "Returns the built-in bricks and the bricks of the bricks index, one entry per brick. The bricks of the index list their versions that support the board, from the newest, marking the installed ones.\n\n" +
+				"The bricks index is updated first when it is missing, broken or older than one hour. If the update fails, the saved index is used.",
 			Summary:     "Get a list of available bricks",
 			Tags:        []Tag{BrickTag},
 			PossibleErrors: []ErrorResponse{
@@ -1094,8 +1095,7 @@ Contains a JSON object with the details of an error.
 				Description: `A stream of Server-Sent Events (SSE) reporting the install.
 
 **Event 'message'**:
-A line of information: a warning when the bricks index cannot be updated and the saved one is
-used, and the lines of the pull of the container images of the brick.
+A line of the pull of the container images of the brick.
 'event: message'
 'data: {"message":"Pulling container image ghcr.io/acme/camera:1.0.0 ..."}'
 
@@ -1123,7 +1123,7 @@ the code 'insufficient_storage'.
 			},
 			Description: `Install a third-party brick from the bricks index, with the container images it needs. The progress is a stream of Server-Sent Events.
 
-The bricks index is updated first when it is missing, broken or older than one hour. If the update fails, the saved index is used and the stream starts with a warning; without a saved index the request fails with 503.
+The saved bricks index is used as it is: this request never updates it. The index is updated when the daemon starts and by the request that lists the bricks. Without a saved index the request fails with 503.
 
 A brick or version not in the index returns 404. A version that does not support the board returns 400. Without a version, the latest version is installed, and the request returns 400 if it does not support the board, even when an older version does.
 
