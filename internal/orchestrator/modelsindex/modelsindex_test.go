@@ -161,63 +161,47 @@ func TestModelsIndex(t *testing.T) {
 		assert.Equal(t, InstalledStatus, model.Status)
 	})
 
-	t.Run("it read the status of the model from the handler listing", func(t *testing.T) {
-		t.Run("installed", func(t *testing.T) {
-			cli := newFakeDockerClient(func(image string, cmd []string) (string, int) {
-				return listingWith(`{"id":"a-model-not-preloaded-with-handler","installed":true}`), 0
+	t.Run("it reads the status of the model from disk", func(t *testing.T) {
+		deployment := &ModelDeployment{
+			Handler:   "my-handler",
+			PreLoaded: false,
+			Variables: []map[string]PlatformDeploymentConfig{
+				{"ventunoq": {Variables: map[string]string{
+					"models_repository": "my-models",
+					"model_directory":   "a-model",
+				}}},
+			},
+		}
+		tests := []struct {
+			name       string
+			files      map[string]string
+			wantStatus ModelStatus
+		}{
+			{name: "installed", files: map[string]string{"my-models/a-model": "model"}, wantStatus: InstalledStatus},
+			{name: "not installed: a download is in flight", files: map[string]string{"my-models/a-model/.download": "{}"}, wantStatus: DownloadingStatus},
+			{name: "not installed: absent from disk", files: nil, wantStatus: NotInstalledStatus},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				modelsDir := paths.New(t.TempDir())
+				for file, content := range tt.files {
+					writeModelsFile(t, modelsDir, file, content)
+				}
+				modelsIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata"), modelsDir, nil, nil, config.Configuration{})
+				require.NoError(t, err)
+
+				model, err := modelsIndex.NewLookup().ByID(t.Context(), "a-model-not-preloaded-with-handler")
+				require.NoError(t, err)
+				require.NotNil(t, model)
+				assert.Equal(t, &AIModel{
+					ID:         "a-model-not-preloaded-with-handler",
+					Deployment: deployment,
+					IsBuiltIn:  false,
+					Origin:     CuratedOrigin,
+					Status:     tt.wantStatus,
+				}, model)
 			})
-			modelsIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata"), paths.New("testdata/models"), nil, cli, config.Configuration{})
-			require.NoError(t, err)
-
-			model, err := modelsIndex.NewLookup().ByID(t.Context(), "a-model-not-preloaded-with-handler")
-			require.NoError(t, err)
-			require.NotNil(t, model)
-			assert.Equal(t, &AIModel{
-				ID: "a-model-not-preloaded-with-handler",
-				Deployment: &ModelDeployment{
-					Handler:   "my-handler",
-					PreLoaded: false,
-				},
-				IsBuiltIn: false,
-				Origin:    CuratedOrigin,
-				Status:    InstalledStatus,
-			}, model)
-		})
-
-		t.Run("not installed: a download is in flight", func(t *testing.T) {
-			cli := newFakeDockerClient(func(image string, cmd []string) (string, int) {
-				return listingWith(`{"id":"a-model-not-preloaded-with-handler","installed":false,"downloading":true}`), 0
-			})
-			modelsIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata"), paths.New("testdata/models"), nil, cli, config.Configuration{})
-			require.NoError(t, err)
-
-			model, err := modelsIndex.NewLookup().ByID(t.Context(), "a-model-not-preloaded-with-handler")
-			require.NoError(t, err)
-			require.NotNil(t, model)
-			assert.Equal(t, &AIModel{
-				ID: "a-model-not-preloaded-with-handler",
-				Deployment: &ModelDeployment{
-					Handler:   "my-handler",
-					PreLoaded: false,
-				},
-				IsBuiltIn: false,
-				Origin:    CuratedOrigin,
-				Status:    DownloadingStatus,
-			}, model)
-		})
-
-		t.Run("not installed: absent from disk", func(t *testing.T) {
-			cli := newFakeDockerClient(func(image string, cmd []string) (string, int) {
-				return listingWith(`{"id":"a-model-not-preloaded-with-handler","installed":false}`), 0
-			})
-			modelsIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata"), paths.New("testdata/models"), nil, cli, config.Configuration{})
-			require.NoError(t, err)
-
-			model, err := modelsIndex.NewLookup().ByID(t.Context(), "a-model-not-preloaded-with-handler")
-			require.NoError(t, err)
-			require.NotNil(t, model)
-			assert.Equal(t, NotInstalledStatus, model.Status)
-		})
+		}
 	})
 
 	t.Run("it get custom model by id", func(t *testing.T) {

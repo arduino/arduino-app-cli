@@ -213,7 +213,7 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 
 // compatibleModels lists the models the brick can use, with the ids encoded.
 func compatibleModels(ctx context.Context, models *modelsindex.Lookup, brickID string) []AIModel {
-	matches, err := models.ByBrickFromDisk(ctx, brickID)
+	matches, err := models.ByBrick(ctx, brickID)
 	if err != nil {
 		slog.Warn("cannot get models info, brick compatibility list may be incomplete", "brick", brickID, "err", err)
 	}

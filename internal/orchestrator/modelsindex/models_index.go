@@ -146,7 +146,6 @@ type ModelsIndex struct {
 	modelsDir       *paths.Path
 	customModelsDir *paths.Path
 	Handlers        *HandlersIndex
-	cli             client.APIClient
 	plat            platform.Platform
 }
 
@@ -222,12 +221,6 @@ func (l *Lookup) ByBrick(ctx context.Context, brickID string) ([]AIModelLite, er
 	return modelsByBrick(l.models, brickID), err
 }
 
-// ByBrickFromDisk answers the brick compatibility query from the models on disk
-// without running the listing container.
-func (l *Lookup) ByBrickFromDisk(ctx context.Context, brickID string) ([]AIModelLite, error) {
-	return modelsByBrick(l.idx.compatibleModelsOnDisk(), brickID), nil
-}
-
 func modelsByBrick(models []AIModel, brickID string) []AIModelLite {
 	matches := make([]AIModelLite, 0, len(models))
 	for _, model := range models {
@@ -261,16 +254,9 @@ func (m AIModel) NeedsNoDownload() bool {
 	return m.Deployment == nil || m.Deployment.PreLoaded || m.Deployment.Handler == ""
 }
 
-func (m *ModelsIndex) listModels(ctx context.Context) ([]AIModel, error) {
+func (m *ModelsIndex) listModels(_ context.Context) ([]AIModel, error) {
 	known := m.loadDryModels()
-	if m.Handlers == nil || m.cli == nil {
-		return known, nil
-	}
-	models, err := m.Handlers.getModelsInfo(ctx, m.cli, known)
-	if err != nil {
-		return known, err
-	}
-	return models, nil
+	return m.listingFromDisk(known), nil
 }
 
 func (m *ModelsIndex) loadDryModels() []AIModel {
@@ -284,7 +270,7 @@ func (m *ModelsIndex) loadDryModels() []AIModel {
 
 // Load constructs a ModelsIndex. Pass the result of LoadHandlers as handlers;
 // nil is accepted and disables handler-backed status checks.
-func Load(plat platform.Platform, dir *paths.Path, modelsDir *paths.Path, customModelsDir *paths.Path, cli client.APIClient, cfg config.Configuration) (*ModelsIndex, error) {
+func Load(plat platform.Platform, dir *paths.Path, modelsDir *paths.Path, customModelsDir *paths.Path, _ client.APIClient, cfg config.Configuration) (*ModelsIndex, error) {
 	if dir == nil || modelsDir == nil {
 		return &ModelsIndex{}, errors.New("either dir or modelsDir must be provided")
 	}
@@ -310,7 +296,6 @@ func Load(plat platform.Platform, dir *paths.Path, modelsDir *paths.Path, custom
 		customModelsDir: customModelsDir,
 		modelsDir:       modelsDir,
 		Handlers:        handlers,
-		cli:             cli,
 		plat:            plat,
 	}, nil
 }
