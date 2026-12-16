@@ -1075,8 +1075,8 @@ Contains a JSON object with the details of an error.
 			},
 			Description: "Returns the built-in bricks and the bricks of the bricks index, one entry per brick. The bricks of the index list their versions that support the board, from the newest, marking the installed ones.\n\n" +
 				"The bricks index is updated first when it is missing, broken or older than one hour. If the update fails, the saved index is used.",
-			Summary:     "Get a list of available bricks",
-			Tags:        []Tag{BrickTag},
+			Summary: "Get a list of available bricks",
+			Tags:    []Tag{BrickTag},
 			PossibleErrors: []ErrorResponse{
 				{StatusCode: http.StatusInternalServerError, Reference: "#/components/responses/InternalServerError"},
 			},
