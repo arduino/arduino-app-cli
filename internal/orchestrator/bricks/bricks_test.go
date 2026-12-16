@@ -823,7 +823,6 @@ bricks:
 			validate: func(t *testing.T, res AppBrickInstanceDetails) {
 				require.Equal(t, "arduino:weather_forecast", res.ID)
 				require.Equal(t, "Weather Forecast", res.Name)
-				require.Equal(t, "Get the weather forecast", res.Description)
 				require.Equal(t, "installed", res.Status)
 				require.Empty(t, res.ModelID)
 				require.Empty(t, res.CompatibleModels)
@@ -1044,10 +1043,8 @@ func TestAppBrickInstancesList(t *testing.T) {
 
 				require.Equal(t, "arduino:weather_forecast", brick.ID)
 				require.Equal(t, "Weather Forecast", brick.Name)
-				require.Equal(t, "Get the weather forecast", brick.Description)
 				require.Equal(t, "miscellaneous", brick.Category)
 				require.Equal(t, "installed", brick.Status)
-				require.Equal(t, "Arduino", brick.Author)
 				require.False(t, brick.RequireModel)
 				require.Empty(t, brick.ModelID)
 			},
@@ -1147,7 +1144,6 @@ func TestAppBrickInstancesList(t *testing.T) {
 				b1 := res.BrickInstances[0]
 				require.Equal(t, "arduino:streamlit_ui", b1.ID)
 				require.Equal(t, "WebUI - Streamlit", b1.Name)
-				require.Equal(t, "Arduino", b1.Author)
 				require.Equal(t, "ui", b1.Category)
 				require.Equal(t, "installed", b1.Status)
 				require.Equal(t, "", b1.ModelID)
@@ -1252,18 +1248,14 @@ func TestAppBrickInstancesOfARelease(t *testing.T) {
 
 func TestAppBrickInstancesThirdParty(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
-	writeInstalled := func(version, variable, author string) {
+	writeInstalled := func(version, variable string) {
 		dir := bricksDir.Join("acme", "weather", version, "src", "acme", "weather")
 		require.NoError(t, dir.MkdirAll())
-		config := "id: acme:weather\nname: Weather " + version + "\n"
-		if author != "" {
-			config += "author: " + author + "\n"
-		}
-		config += "description: Weather " + version + " forecast\nvariables:\n  - name: " + variable + "\n    default_value: x\n"
+		config := "id: acme:weather\nname: Weather " + version + "\nvariables:\n  - name: " + variable + "\n    default_value: x\n"
 		require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte(config)))
 	}
-	writeInstalled("1.0.0", "CITY", "ACME Weather")
-	writeInstalled("2.0.0", "LOCATION", "")
+	writeInstalled("1.0.0", "CITY")
+	writeInstalled("2.0.0", "LOCATION")
 
 	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata"))
 	require.NoError(t, err)
@@ -1293,16 +1285,6 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		require.Equal(t, []BrickConfigVariable{{Name: "CITY", Value: "x"}}, svc.AppBrickInstancesList(a).BrickInstances[0].ConfigVariables)
 	})
 
-	t.Run("list descriptions", func(t *testing.T) {
-		got := f.Map(svc.AppBrickInstancesList(a).BrickInstances, func(b AppBrickInstanceListItem) string { return b.Description })
-		require.Equal(t, []string{
-			"Weather 1.0.0 forecast", // of the pinned version
-			"Plays audio",            // not installed: from the remote index
-			"",                       // not in the remote index
-			"",                       // not found
-		}, got)
-	})
-
 	t.Run("list sources", func(t *testing.T) {
 		got := f.Map(svc.AppBrickInstancesList(a).BrickInstances, func(b AppBrickInstanceListItem) bricksindex.Source { return b.Source })
 		require.Equal(t, []bricksindex.Source{
@@ -1313,30 +1295,10 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		}, got)
 	})
 
-	t.Run("list authors", func(t *testing.T) {
-		got := f.Map(svc.AppBrickInstancesList(a).BrickInstances, func(b AppBrickInstanceListItem) string { return b.Author })
-		require.Equal(t, []string{
-			"ACME Weather", // installed: from its brick_config.yaml, not the namespace
-			"ACME Audio",   // not installed: from the remote index
-			"",             // not in the remote index
-			"",             // not found
-		}, got)
-	})
-
-	t.Run("author of an installed brick without one in its brick_config.yaml", func(t *testing.T) {
-		a := &app.ArduinoApp{Descriptor: app.AppDescriptor{Bricks: []app.Brick{{ID: "acme:weather", Version: "2.0.0"}}}}
-		require.Empty(t, svc.AppBrickInstancesList(a).BrickInstances[0].Author)
-		res, err := svc.AppBrickInstanceDetails(t.Context(), a, "acme:weather")
-		require.NoError(t, err)
-		require.Empty(t, res.Author)
-	})
-
 	t.Run("details of the pinned version", func(t *testing.T) {
 		res, err := svc.AppBrickInstanceDetails(t.Context(), a, "acme:weather")
 		require.NoError(t, err)
 		require.Equal(t, "Weather 1.0.0", res.Name)
-		require.Equal(t, "ACME Weather", res.Author)
-		require.Equal(t, "Weather 1.0.0 forecast", res.Description)
 		require.Equal(t, "1.0.0", res.Version)
 		require.Equal(t, "installed", res.Status)
 		require.Equal(t, bricksindex.Index, res.Source)
@@ -1349,8 +1311,6 @@ func TestAppBrickInstancesThirdParty(t *testing.T) {
 		require.Equal(t, AppBrickInstanceDetails{
 			ID:               "acme:audio",
 			Name:             "Audio",
-			Author:           "ACME Audio",
-			Description:      "Plays audio",
 			Status:           "not_installed",
 			Source:           bricksindex.Index,
 			Version:          "1.2.0",
