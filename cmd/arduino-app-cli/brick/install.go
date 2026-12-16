@@ -37,7 +37,10 @@ func newInstallCmd(cfg config.Configuration, version string) *cobra.Command {
 
 func installHandler(ctx context.Context, args []string, cfg config.Configuration, version string) {
 	refs := parseBrickReferences(args)
-	index := loadRemoteIndex(ctx, cfg, version)
+	index, err := bricksindex.LoadRemoteIndex(cfg.BricksIndexDir())
+	if err != nil {
+		feedback.Fatal(err.Error(), feedback.ErrGeneric)
+	}
 
 	// Everything is resolved first, so that an unknown brick does not leave the others half done.
 	platform := servicelocator.GetPlatform()

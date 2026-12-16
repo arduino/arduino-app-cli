@@ -28,7 +28,7 @@ An App can use third-party Bricks from the bricks index, listed in its `app.yaml
 
 - `app new --bricks` accepts third-party Bricks as `ID`, or as `ID@VERSION` to pin a version, e.g. `app new my-app -b acme:weather@1.2.0`. The Bricks are not installed and not looked up in the bricks index: `app start` installs them, and fails if a Brick or its version does not exist.
 
-- `app start` downloads the bricks index when it is missing from the board or older than one hour, and installs the Bricks that are not installed yet. If an old index cannot be updated, the saved one is used, so the App still starts offline.
+- `app start` installs the Bricks that are not installed yet, from the bricks index saved on the board. It never updates the index: it fails if the index was never downloaded, or if it does not list a Brick or its version yet. See [Bricks index](#bricks-index) for when the index is updated.
 - `app start --no-prepare` never accesses the network: it fails if a Brick is not installed.
 - The Python code of the App imports a third-party Brick by its name, e.g. `import weather`: `app start` mounts the Python package of each Brick in the App container.
 - Releases do not ship third-party Bricks: building a release pins each unpinned one, in the `app.yaml` of the release, to the latest installed version if it supports the target board, and otherwise to the latest version in the bricks index that supports it, which the build installs. A pinned version must support the target board, otherwise the build fails. Preparing the release on the board (`app install`, `app start`, or the prepare endpoint of the API) installs the pinned versions that are missing, and fails if the bricks index no longer lists one of them; `app start --no-prepare` fails if one is not installed.
@@ -42,6 +42,15 @@ valid signature is rejected, keeping the saved one.
 
 Set `ARDUINO_APP_CLI__BRICKS_INDEX_SKIP_SIGNATURE_VERIFICATION=true` to use an unsigned
 index, e.g. during development.
+
+The index is saved on the board. It is downloaded when it is missing, broken or older than
+one hour by:
+
+- the start of the daemon;
+- the API request that lists the bricks (`GET /v1/bricks`);
+- `brick search`.
+
+If that update fails, the saved index is used. `brick update-index` always downloads it.
 
 ## Environment Variables
 
