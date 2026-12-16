@@ -1277,7 +1277,7 @@ func provisionApp(
 	// What the template references, answered on this board. The app half is in
 	// the template already, frozen, when the app comes from a release.
 	env := hostEnvironment(ctx, appToStart.FullPath, cfg).Merge(appEnv)
-	prj, err := provisioner.Render(ctx, &appToStart, env, appToStart.Secrets(bricksIndex))
+	prj, err := provisioner.Render(ctx, &appToStart, appToStart.FullPath, env, appToStart.Secrets(bricksIndex))
 	if err != nil {
 		return nil, err
 	}
