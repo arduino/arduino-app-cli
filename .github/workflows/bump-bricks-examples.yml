@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}
@@ -21,6 +21,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
+          ref: main
           token: ${{ secrets.ARDUINOBOT_TOKEN }}
 
       - name: Resolve versions
@@ -32,7 +33,7 @@ jobs:
 
           # Prints the newest release version of a repo whose tag starts with the given prefix.
           latest() {
-            gh api --paginate "repos/$1/releases" \
+            gh api --paginate "repos/$1/releases?per_page=100" \
               --jq ".[] | select(.draft == false) | .tag_name | select(startswith(\"$2\")) | ltrimstr(\"$2\")" \
               | sed -n 1p
           }
@@ -41,6 +42,9 @@ jobs:
           examples=$(latest arduino/app-bricks-examples "")
           [ -n "$bricks" ] || { echo "::error::No bricks release found"; exit 1; }
           [ -n "$examples" ] || { echo "::error::No examples release found"; exit 1; }
+          for v in "$bricks" "$examples"; do
+            [[ "$v" =~ ^[0-9A-Za-z.+-]+$ ]] || { echo "::error::Invalid version: $v"; exit 1; }
+          done
 
           current_bricks=$(sed -nE 's/^\s*RUNNER_VERSION:\s*"([^"]*)".*/\1/p' Taskfile.yml)
           current_examples=$(sed -nE 's/^\s*EXAMPLE_VERSION:\s*"([^"]*)".*/\1/p' Taskfile.yml)
@@ -186,6 +190,7 @@ jobs:
         run: echo "::warning::SLACK_WEBHOOK_URL secret not set, skipping Slack notification"
 
       - name: Notify Slack
+        continue-on-error: true
         if: steps.pr.outputs.url != '' && env.SLACK_WEBHOOK_URL != ''
         uses: slackapi/slack-github-action@v4
         with:
