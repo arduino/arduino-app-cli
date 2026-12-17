@@ -42,9 +42,6 @@ jobs:
           examples=$(latest arduino/app-bricks-examples "")
           [ -n "$bricks" ] || { echo "::error::No bricks release found"; exit 1; }
           [ -n "$examples" ] || { echo "::error::No examples release found"; exit 1; }
-          for v in "$bricks" "$examples"; do
-            [[ "$v" =~ ^[0-9A-Za-z.+-]+$ ]] || { echo "::error::Invalid version: $v"; exit 1; }
-          done
 
           current_bricks=$(sed -nE 's/^\s*RUNNER_VERSION:\s*"([^"]*)".*/\1/p' Taskfile.yml)
           current_examples=$(sed -nE 's/^\s*EXAMPLE_VERSION:\s*"([^"]*)".*/\1/p' Taskfile.yml)
