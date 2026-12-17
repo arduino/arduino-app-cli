@@ -1,0 +1,195 @@
+name: Bump bricks and examples
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          token: ${{ secrets.ARDUINOBOT_TOKEN }}
+
+      - name: Resolve versions
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # Prints the newest release version of a repo whose tag starts with the given prefix.
+          latest() {
+            gh api --paginate "repos/$1/releases" \
+              --jq ".[] | select(.draft == false) | .tag_name | select(startswith(\"$2\")) | ltrimstr(\"$2\")" \
+              | sed -n 1p
+          }
+
+          bricks=$(latest arduino/app-bricks-py "bricks/")
+          examples=$(latest arduino/app-bricks-examples "")
+          [ -n "$bricks" ] || { echo "::error::No bricks release found"; exit 1; }
+          [ -n "$examples" ] || { echo "::error::No examples release found"; exit 1; }
+
+          current_bricks=$(sed -nE 's/^\s*RUNNER_VERSION:\s*"([^"]*)".*/\1/p' Taskfile.yml)
+          current_examples=$(sed -nE 's/^\s*EXAMPLE_VERSION:\s*"([^"]*)".*/\1/p' Taskfile.yml)
+
+          bump_bricks=false
+          bump_examples=false
+          if [ "$bricks" != "$current_bricks" ]; then bump_bricks=true; fi
+          if [ "$examples" != "$current_examples" ]; then bump_examples=true; fi
+
+          {
+            echo "### Bump summary"
+            echo "| Component | Current | Latest | Change |"
+            echo "|---|---|---|---|"
+            echo "| bricks | $current_bricks | $bricks | $bump_bricks |"
+            echo "| examples | $current_examples | $examples | $bump_examples |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          changed=true
+          if [ "$bump_bricks" = true ] && [ "$bump_examples" = true ]; then
+            branch="bump/bricks-$bricks-examples-$examples"
+            if [ "$bricks" = "$examples" ]; then
+              title="bump bricks and examples to $bricks"
+            else
+              title="bump bricks to $bricks and examples to $examples"
+            fi
+          elif [ "$bump_bricks" = true ]; then
+            branch="bump/bricks-$bricks"
+            title="bump bricks to $bricks"
+          elif [ "$bump_examples" = true ]; then
+            branch="bump/examples-$examples"
+            title="bump examples to $examples"
+          else
+            changed=false
+            echo "Nothing to change." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [ "$changed" = true ]; then
+            existing=$(gh pr list --head "$branch" --state open --json url --jq '.[0].url // ""')
+            if [ -n "$existing" ]; then
+              changed=false
+              echo "PR already open: $existing" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+          {
+            echo "bricks=$bricks"
+            echo "examples=$examples"
+            echo "bump_bricks=$bump_bricks"
+            echo "bump_examples=$bump_examples"
+            echo "changed=$changed"
+            echo "branch=${branch:-}"
+            echo "title=${title:-}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        if: steps.resolve.outputs.changed == 'true' && steps.resolve.outputs.bump_bricks == 'true'
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Bump bricks
+        if: steps.resolve.outputs.changed == 'true' && steps.resolve.outputs.bump_bricks == 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.bricks }}
+        run: |
+          sed -i -E "s/^(\s*RUNNER_VERSION:\s*)\"[^\"]*\"/\1\"$VERSION\"/" Taskfile.yml
+          go tool task bump:runner-version
+
+      - name: Bump examples
+        if: steps.resolve.outputs.changed == 'true' && steps.resolve.outputs.bump_examples == 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.examples }}
+        run: |
+          sed -i -E "s/^(\s*EXAMPLE_VERSION:\s*)\"[^\"]*\"/\1\"$VERSION\"/" Taskfile.yml
+
+      - name: Write PR body
+        if: steps.resolve.outputs.changed == 'true'
+        env:
+          BUMP_BRICKS: ${{ steps.resolve.outputs.bump_bricks }}
+          BUMP_EXAMPLES: ${{ steps.resolve.outputs.bump_examples }}
+          BRICKS: ${{ steps.resolve.outputs.bricks }}
+          EXAMPLES: ${{ steps.resolve.outputs.examples }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Motivation"
+            echo "WIRE team released a new bricks/example"
+            echo
+            if [ "$BUMP_BRICKS" = true ]; then
+              echo "Bricks:"
+              echo "https://github.com/arduino/app-bricks-py/releases/tag/bricks%2F$BRICKS"
+              echo
+            fi
+            if [ "$BUMP_EXAMPLES" = true ]; then
+              echo "Examples:"
+              echo "https://github.com/arduino/app-bricks-examples/releases/tag/$EXAMPLES"
+              echo
+            fi
+            echo "### Change description"
+            if [ "$BUMP_EXAMPLES" = true ]; then
+              echo "EXAMPLE_VERSION: to version \"$EXAMPLES\""
+            fi
+            if [ "$BUMP_BRICKS" = true ]; then
+              echo "RUNNER_VERSION: to version \"$BRICKS\""
+              echo "task bump:runner-version"
+            fi
+            echo
+            echo "### Additional Notes"
+            echo
+            echo "<!-- Link any useful metadata: Jira task, GitHub issue, ... -->"
+            echo
+            echo "### Reviewer checklist"
+            echo
+            echo "- [ ] PR addresses a single concern."
+            echo "- [ ] PR title and description are properly filled."
+            echo "- [ ] Changes will be merged in \`main\`."
+            echo "- [ ] Changes are covered by tests."
+            echo "- [ ] Logging is meaningful in case of troubleshooting."
+          } > "$RUNNER_TEMP/pr-body.md"
+
+      - name: Create PR
+        id: pr
+        if: steps.resolve.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.ARDUINOBOT_TOKEN }}
+          BRANCH: ${{ steps.resolve.outputs.branch }}
+          TITLE: ${{ steps.resolve.outputs.title }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add Taskfile.yml internal/orchestrator/config/config.go
+          git commit -m "$TITLE"
+          # Force push overwrites a branch left over from a closed PR.
+          git push --force origin "$BRANCH"
+          url=$(gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/pr-body.md")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "PR opened - $url" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Warn missing Slack webhook
+        if: steps.pr.outputs.url != '' && env.SLACK_WEBHOOK_URL == ''
+        run: echo "::warning::SLACK_WEBHOOK_URL secret not set, skipping Slack notification"
+
+      - name: Notify Slack
+        if: steps.pr.outputs.url != '' && env.SLACK_WEBHOOK_URL != ''
+        uses: slackapi/slack-github-action@v4
+        with:
+          webhook: ${{ env.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload: |
+            text: ${{ toJSON(format('{0}: {1}', steps.resolve.outputs.title, steps.pr.outputs.url)) }}
