@@ -145,7 +145,10 @@ func TestHandleInstallBrickBeforeStream(t *testing.T) {
 	}
 
 	t.Run("no index and no way to download it", func(t *testing.T) {
-		rec := installBrick(t, brickTestConfig(t, nil, ""), "/v1/bricks/acme:camera")
+		// A local server that always fails: an empty URL would fall back to the real index.
+		srv := httptest.NewServer(http.NotFoundHandler())
+		t.Cleanup(srv.Close)
+		rec := installBrick(t, brickTestConfig(t, nil, srv.URL+"/brick-index.tar.bz2"), "/v1/bricks/acme:camera")
 		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 		assert.Contains(t, rec.Body.String(), "bricks index not available")
 	})
