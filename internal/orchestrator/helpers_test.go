@@ -162,7 +162,6 @@ func Test_parseAppStatus(t *testing.T) {
 					Labels: map[string]string{
 						DockerAppLabel:         "true",
 						DockerAppLauncherLabel: "true",
-						DockerAppMainLabel:     "true",
 						DockerAppPathLabel:     "/home/arduino/ArduinoApps/myapp",
 					},
 					State:  container.StateExited,
