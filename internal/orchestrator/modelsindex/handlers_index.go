@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
-	"time"
 
 	composetmpl "github.com/compose-spec/compose-go/v2/template"
 	"github.com/goccy/go-yaml"
@@ -199,11 +198,6 @@ func (h *HandlersIndex) GetListingConfig() *ListingConfig {
 	return h.listing
 }
 
-type handlerModelListOutput struct {
-	Event  string              `json:"event"`
-	Models []handlerModelEntry `json:"models"`
-}
-
 type entryMetadata struct {
 	ModelID string            `json:"model_id"`
 	Handler string            `json:"handler"` // a handler id, e.g. "hf-handler"
@@ -298,7 +292,7 @@ func (m *AIModel) setMetadata(values map[string]string) {
 const handlerUserOrigin = "user"
 
 func (h *HandlersIndex) userDownloadModel(entry handlerModelEntry) (AIModel, bool) {
-	if entry.ModelOrigin != handlerUserOrigin {
+	if h == nil || entry.ModelOrigin != handlerUserOrigin {
 		return AIModel{}, false
 	}
 	md := entry.Metadata
@@ -334,15 +328,7 @@ func (h *HandlersIndex) userDownloadModel(entry handlerModelEntry) (AIModel, boo
 	}, true
 }
 
-func (h *HandlersIndex) getModelsInfo(ctx context.Context, cli client.APIClient, models []AIModel) ([]AIModel, error) {
-	if h == nil || h.listing == nil {
-		slog.Warn("handlers index or listing config is nil, cannot get model info")
-		return models, nil
-	}
-	entries, err := runListAction(ctx, cli, h.listing, h.configEnv)
-	if err != nil {
-		return models, fmt.Errorf("cannot list models: %w", err)
-	}
+func mergeListingEntries(h *HandlersIndex, models []AIModel, entries []handlerModelEntry) []AIModel {
 	// A shallow clone: applyStat replaces the maps it writes rather than editing them.
 	modelsInfo := slices.Clone(models)
 	dryIndex := make(map[string]int, len(models))
@@ -361,35 +347,7 @@ func (h *HandlersIndex) getModelsInfo(ctx context.Context, cli client.APIClient,
 		entry.applyStat(&model)
 		modelsInfo = append(modelsInfo, model)
 	}
-	return modelsInfo, nil
-}
-
-func runListAction(ctx context.Context, cli client.APIClient, listing *ListingConfig, configEnv map[string]string) ([]handlerModelEntry, error) {
-	slog.Debug("running list action", "image", listing.Image)
-
-	var buf, stderr bytes.Buffer
-	start := time.Now()
-	err := dockerhelper.Run(ctx, cli, dockerhelper.RunOptions{
-		Image:  ResolveVars(listing.Image, configEnv),
-		Cmd:    listing.Command,
-		Binds:  ResolveVarsSlice(listing.Volumes, configEnv),
-		Env:    configEnv,
-		Stdout: &buf,
-		Stderr: &stderr,
-	})
-	slog.Debug("list action finished", "duration_s", time.Since(start).Seconds())
-	if err != nil {
-		return nil, fmt.Errorf("list action: %w: %s", err, stderr.String())
-	}
-
-	var output handlerModelListOutput
-	if err := json.Unmarshal(buf.Bytes(), &output); err != nil {
-		// The container's own words: without them a listing that prints nothing gives no
-		// reason at all.
-		return nil, fmt.Errorf("parsing list output: %w: %s", err, stderr.String())
-	}
-
-	return output.Models, nil
+	return modelsInfo
 }
 
 type MessageType string
