@@ -7,9 +7,11 @@ package arduino
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/arduino/arduino-cli/commands"
 	rpc "github.com/arduino/arduino-cli/rpc/cc/arduino/cli/commands/v1"
@@ -180,6 +182,9 @@ func (a *ArduinoPlatformUpdater) UpgradePackages(ctx context.Context, packages [
 		eventCB(update.NewDataEvent(update.UpgradeLineEvent, helpers.ArduinoCLITaskProgressToString(msg)))
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+
 	eventCB(update.NewDataEvent(update.StartEvent, "Upgrade is starting"))
 	eventCB(update.NewProgressEvent("update index", indexProgress))
 
@@ -191,6 +196,11 @@ func (a *ArduinoPlatformUpdater) UpgradePackages(ctx context.Context, packages [
 
 	var inst *rpc.Instance
 	if resp, err := srv.Create(ctx, &rpc.CreateRequest{}); err != nil {
+		if errors.Is(err, context.Canceled) {
+			slog.Info("Arduino instance creation canceled by user.")
+			eventCB(update.NewCancelEvent("Arduino instance creation canceled by user."))
+			return nil
+		}
 		return fmt.Errorf("error creating arduino-cli instance: %w", err)
 	} else {
 		inst = resp.GetInstance()
@@ -206,9 +216,19 @@ func (a *ArduinoPlatformUpdater) UpgradePackages(ctx context.Context, packages [
 	{
 		stream, _ := commands.UpdateIndexStreamResponseToCallbackFunction(ctx, downloadProgressCB)
 		if err := srv.UpdateIndex(&rpc.UpdateIndexRequest{Instance: inst, UpdateIfOlderThanSecs: int64(orchestrator.IndexMaxAge.Seconds())}, stream); err != nil {
+			if errors.Is(err, context.Canceled) {
+				slog.Info("Arduino index update canceled by user.")
+				eventCB(update.NewCancelEvent("Arduino index update canceled by user."))
+				return nil
+			}
 			return fmt.Errorf("error updating index: %w", err)
 		}
 		if err := srv.Init(&rpc.InitRequest{Instance: inst}, commands.InitStreamResponseToCallbackFunction(ctx, nil)); err != nil {
+			if errors.Is(err, context.Canceled) {
+				slog.Info("Arduino instance initialization canceled by user.")
+				eventCB(update.NewCancelEvent("Arduino instance initialization canceled by user."))
+				return nil
+			}
 			return fmt.Errorf("error initializing instance: %w", err)
 		}
 	}
@@ -229,6 +249,11 @@ func (a *ArduinoPlatformUpdater) UpgradePackages(ctx context.Context, packages [
 		},
 		stream,
 	); err != nil {
+		if errors.Is(err, context.Canceled) {
+			slog.Info("Arduino platform installation canceled by user.")
+			eventCB(update.NewCancelEvent("Arduino platform installation canceled by user."))
+			return nil
+		}
 		return fmt.Errorf("error installing platform version %s: %w", targetVersion, err)
 	}
 	fatomic.Sync()
@@ -247,6 +272,11 @@ func (a *ArduinoPlatformUpdater) UpgradePackages(ctx context.Context, packages [
 		commands.BurnBootloaderToServerStreams(ctx, cbw, cbw),
 	)
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			slog.Info("Arduino bootloader burning canceled by user.")
+			eventCB(update.NewCancelEvent("Arduino bootloader burning canceled by user."))
+			return nil
+		}
 		return fmt.Errorf("error burning bootloader: %w", err)
 	}
 	eventCB(update.NewProgressEvent("platform upgrade completed", completedProgress))
