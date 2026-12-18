@@ -89,6 +89,9 @@ func parseAppStatus(containers []container.Summary) []AppStatusInfo {
 			appendResult(appPath, StatusStarting)
 			continue
 		}
+
+		// fallback to failed if we are unable to map
+		appendResult(appPath, StatusFailed)
 	}
 
 	return apps
