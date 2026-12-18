@@ -430,7 +430,7 @@ func TestLookupRunsOneListing(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, model)
 
-		_, err = lookup.ByBrick(t.Context(), "arduino:image_classification")
+		_, err = lookup.All(t.Context())
 		require.NoError(t, err)
 
 		supported, err := lookup.ModelForBrick(t.Context(), "ei:efficientnet-b4", "arduino:image_classification")
@@ -461,7 +461,7 @@ func TestLookupRunsOneListing(t *testing.T) {
 
 		_, err := idx.NewLookup().ByID(t.Context(), "ei:efficientnet-b4")
 		require.NoError(t, err)
-		_, err = idx.NewLookup().ByBrick(t.Context(), "arduino:image_classification")
+		_, err = idx.NewLookup().All(t.Context())
 		require.NoError(t, err)
 
 		assert.Equal(t, int64(2), listings.Load())

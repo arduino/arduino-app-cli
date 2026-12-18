@@ -212,11 +212,8 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 }
 
 // compatibleModels lists the models the brick can use, with the ids encoded.
-func compatibleModels(ctx context.Context, models *modelsindex.Lookup, brickID string) []AIModel {
-	matches, err := models.ByBrick(ctx, brickID)
-	if err != nil {
-		slog.Warn("cannot get models info, brick compatibility list may be incomplete", "brick", brickID, "err", err)
-	}
+func compatibleModels(models *modelsindex.ModelsIndex, brickID string) []AIModel {
+	matches := models.ModelsForBrick(brickID)
 	return f.Map(matches, func(m modelsindex.AIModelLite) AIModel {
 		return AIModel{
 			ID:   apimodels.EncodeModelID(m.ID),
@@ -227,7 +224,7 @@ func compatibleModels(ctx context.Context, models *modelsindex.Lookup, brickID s
 	})
 }
 
-func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp, brickID string) (AppBrickInstanceDetails, error) {
+func (s *Service) AppBrickInstanceDetails(_ context.Context, a *app.ArduinoApp, brickID string) (AppBrickInstanceDetails, error) {
 	bricksIndex := a.Bricks(s.bricksIndex)
 	// Check if the brick is already added in the app
 	brickIndex := slices.IndexFunc(a.Descriptor.Bricks, func(b app.Brick) bool { return b.ID == brickID })
@@ -290,7 +287,7 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 		Variables:        variables,
 		ConfigVariables:  configVariables,
 		ModelID:          apimodels.EncodeModelID(cmp.Or(brickInstance.Model, brick.ModelName)),
-		CompatibleModels: compatibleModels(ctx, s.modelsIndex.NewLookup(), brick.ID),
+		CompatibleModels: compatibleModels(s.modelsIndex, brick.ID),
 		Readme:           readme,
 	}, nil
 }
@@ -324,7 +321,7 @@ func getInstanceBrickConfigVariableDetails(
 	return variablesMap, variableDetails
 }
 
-func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appid.Provider,
+func (s *Service) BricksDetails(_ context.Context, id string, idProvider *appid.Provider,
 	cfg config.Configuration, platform platform.Platform) (BrickDetailsResult, error) {
 	brick, found := s.bricksIndex.FindBrickByID(id)
 	if !found {
@@ -408,7 +405,7 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 		ApiDocsPath:               apiDocsPath,
 		CodeExamples:              codeExamples,
 		UsedByApps:                usedByApps,
-		CompatibleModels:          compatibleModels(ctx, s.modelsIndex.NewLookup(), brick.ID),
+		CompatibleModels:          compatibleModels(s.modelsIndex, brick.ID),
 		ConfigVariables:           configVariables,
 		AIFrameworksCompatibility: brick.AIFrameworksCompatibility,
 		Source:                    brick.Source,

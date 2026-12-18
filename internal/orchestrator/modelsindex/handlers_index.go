@@ -262,6 +262,15 @@ const (
 // what makes a llama.cpp GGUF multimodal, so a download that fetched one goes to the bricks
 // that read images, and one that did not to the text brick. The decision brick takes
 // either: it serves a model with or without its mmproj.
+func acceptsUserDownloadedModels(brickID string) bool {
+	switch brickID {
+	case llmBrickID, vlmBrickID, multimodalLLMBrickID, decisionModelBrickID:
+		return true
+	default:
+		return false
+	}
+}
+
 func bricksForMultimodal(mmproj string) []BrickConfig {
 	if mmproj != "" {
 		return []BrickConfig{{ID: vlmBrickID}, {ID: multimodalLLMBrickID}, {ID: decisionModelBrickID}}
