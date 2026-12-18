@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/arduino/arduino-app-cli/internal/api/edgeimpulse"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/modelsindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/modelsindex/custommodel"
@@ -656,4 +657,30 @@ func assertAppYamlContent(t *testing.T, yamlFile string) {
 
 	require.Equal(t, "ei-model-100-1", config.ID)
 	require.Equal(t, "Imola-Model", config.Name)
+}
+
+func TestBuildModelInUseMessage(t *testing.T) {
+	tests := []struct {
+		name       string
+		references []string
+		runningApp *app.ArduinoApp
+		want       string
+	}{
+		{name: "no references and no running app", want: ""},
+		{
+			name:       "only references",
+			references: []string{"app1", "app2"},
+			want:       `The model is referenced by the following apps: "app1, app2".`,
+		},
+		{
+			name:       "only running app",
+			runningApp: &app.ArduinoApp{Name: "my-app"},
+			want:       `The model is in use by the app: "my-app".`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, buildModelInUseMessage(tt.references, tt.runningApp))
+		})
+	}
 }
