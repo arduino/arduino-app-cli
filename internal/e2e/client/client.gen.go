@@ -192,18 +192,13 @@ type AIModelsListResult struct {
 
 // AppBrickInstanceDetails defines model for AppBrickInstanceDetails.
 type AppBrickInstanceDetails struct {
-	Author           *string                `json:"author,omitempty"`
 	Category         *string                `json:"category,omitempty"`
 	CompatibleModels *[]AIModel             `json:"compatible_models,omitempty"`
 	ConfigVariables  *[]BrickConfigVariable `json:"config_variables,omitempty"`
-	Description      *string                `json:"description,omitempty"`
 	Id               *string                `json:"id,omitempty"`
-	License          *string                `json:"license,omitempty"`
 	Model            *string                `json:"model,omitempty"`
 	Name             *string                `json:"name,omitempty"`
-	Namespace        *string                `json:"namespace,omitempty"`
 	Readme           *string                `json:"readme,omitempty"`
-	RepoUrl          *string                `json:"repo_url,omitempty"`
 	RequireModel     *bool                  `json:"require_model,omitempty"`
 
 	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.
@@ -217,20 +212,15 @@ type AppBrickInstanceDetails struct {
 
 // AppBrickInstanceListItem defines model for AppBrickInstanceListItem.
 type AppBrickInstanceListItem struct {
-	Author   *string `json:"author,omitempty"`
 	Category *string `json:"category,omitempty"`
 
 	// CompatibleModels Deprecated: always empty on the app bricks list; use the per-brick details endpoint instead.
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	CompatibleModels *[]AIModel             `json:"compatible_models,omitempty"`
 	ConfigVariables  *[]BrickConfigVariable `json:"config_variables,omitempty"`
-	Description      *string                `json:"description,omitempty"`
 	Id               *string                `json:"id,omitempty"`
-	License          *string                `json:"license,omitempty"`
 	Model            *string                `json:"model,omitempty"`
 	Name             *string                `json:"name,omitempty"`
-	Namespace        *string                `json:"namespace,omitempty"`
-	RepoUrl          *string                `json:"repo_url,omitempty"`
 	RequireModel     *bool                  `json:"require_model,omitempty"`
 
 	// Source Where the brick comes from: "builtin" ships with the cli, "local" is a brick of the app, "index" is from the remote bricks index.

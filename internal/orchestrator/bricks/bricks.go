@@ -171,15 +171,11 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 				}
 			} else {
 				res.BrickInstances[i] = AppBrickInstanceListItem{
-					ID:          brickInstance.ID,
-					Name:        remote.Name,
-					Author:      remote.Author,
-					Description: remote.Description,
-					RepoURL:     remote.RepoURL,
-					License:     remote.License,
-					Status:      string(bricksindex.AppBrickNotInstalled),
-					Source:      bricksindex.Index,
-					Version:     brickInstance.Version,
+					ID:      brickInstance.ID,
+					Name:    remote.Name,
+					Status:  string(bricksindex.AppBrickNotInstalled),
+					Source:  bricksindex.Index,
+					Version: brickInstance.Version,
 				}
 			}
 			continue
@@ -190,12 +186,7 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 		res.BrickInstances[i] = AppBrickInstanceListItem{
 			ID:              brick.ID,
 			Name:            brick.Name,
-			Author:          brick.Author,
-			Namespace:       brick.Namespace,
-			Description:     brick.Description,
 			Category:        brick.Category,
-			RepoURL:         brick.RepoURL,
-			License:         brick.License,
 			Status:          string(status),
 			Source:          brick.Source,
 			Version:         brick.Version(),
@@ -254,10 +245,6 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 		return AppBrickInstanceDetails{
 			ID:               brickID,
 			Name:             remote.Name,
-			Author:           remote.Author,
-			Description:      remote.Description,
-			RepoURL:          remote.RepoURL,
-			License:          remote.License,
 			Status:           string(bricksindex.AppBrickNotInstalled),
 			Source:           bricksindex.Index,
 			Version:          brickInstance.Version,
@@ -277,12 +264,7 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 	return AppBrickInstanceDetails{
 		ID:               brickID,
 		Name:             brick.Name,
-		Author:           brick.Author,
-		Namespace:        brick.Namespace,
-		Description:      brick.Description,
 		Category:         brick.Category,
-		RepoURL:          brick.RepoURL,
-		License:          brick.License,
 		Status:           string(status),
 		Source:           brick.Source,
 		Version:          brick.Version(),

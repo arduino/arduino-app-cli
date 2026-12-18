@@ -49,12 +49,7 @@ type AppBrickInstancesResult struct {
 type AppBrickInstanceListItem struct {
 	ID               string                `json:"id"`
 	Name             string                `json:"name"`
-	Author           string                `json:"author,omitempty"`
-	Namespace        string                `json:"namespace,omitempty"`
-	Description      string                `json:"description"`
 	Category         string                `json:"category"`
-	RepoURL          string                `json:"repo_url,omitempty"`
-	License          string                `json:"license,omitempty"`
 	Status           string                `json:"status"`
 	Source           bricksindex.Source    `json:"source,omitempty"`
 	Version          string                `json:"version,omitempty"`
@@ -70,12 +65,7 @@ type AppBrickInstanceListItem struct {
 type AppBrickInstanceDetails struct {
 	ID               string                `json:"id"`
 	Name             string                `json:"name"`
-	Author           string                `json:"author,omitempty"`
-	Namespace        string                `json:"namespace,omitempty"`
-	Description      string                `json:"description"`
 	Category         string                `json:"category"`
-	RepoURL          string                `json:"repo_url,omitempty"`
-	License          string                `json:"license,omitempty"`
 	Status           string                `json:"status"`
 	Source           bricksindex.Source    `json:"source,omitempty"`
 	Version          string                `json:"version,omitempty"`
