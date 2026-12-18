@@ -2,6 +2,17 @@ name: Bump bricks and examples
 
 on:
   workflow_dispatch:
+    inputs:
+      bricks-version:
+        description: "app-bricks-py version to bump to (default: the newest release)"
+        type: string
+        required: false
+        default: ""
+      examples-version:
+        description: "app-bricks-examples version to bump to (default: the newest release)"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -28,6 +39,8 @@ jobs:
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_BRICKS: ${{ inputs.bricks-version }}
+          INPUT_EXAMPLES: ${{ inputs.examples-version }}
         run: |
           set -euo pipefail
 
@@ -38,8 +51,17 @@ jobs:
               | sed -n 1p
           }
 
-          bricks=$(latest arduino/app-bricks-py "bricks/")
-          examples=$(latest arduino/app-bricks-examples "")
+          if [ -n "$INPUT_BRICKS" ] || [ -n "$INPUT_EXAMPLES" ]; then
+            # A partial pair would mix in an untested version.
+            [ -n "$INPUT_BRICKS" ] && [ -n "$INPUT_EXAMPLES" ] || { echo "::error::bricks-version and examples-version must be set together"; exit 1; }
+            gh release view "bricks/$INPUT_BRICKS" -R arduino/app-bricks-py --json tagName > /dev/null || { echo "::error::Bricks release bricks/$INPUT_BRICKS not found"; exit 1; }
+            gh release view "$INPUT_EXAMPLES" -R arduino/app-bricks-examples --json tagName > /dev/null || { echo "::error::Examples release $INPUT_EXAMPLES not found"; exit 1; }
+            bricks="$INPUT_BRICKS"
+            examples="$INPUT_EXAMPLES"
+          else
+            bricks=$(latest arduino/app-bricks-py "bricks/")
+            examples=$(latest arduino/app-bricks-examples "")
+          fi
           [ -n "$bricks" ] || { echo "::error::No bricks release found"; exit 1; }
           [ -n "$examples" ] || { echo "::error::No examples release found"; exit 1; }
 
@@ -53,7 +75,7 @@ jobs:
 
           {
             echo "### Bump summary"
-            echo "| Component | Current | Latest | Change |"
+            echo "| Component | Current | Target | Change |"
             echo "|---|---|---|---|"
             echo "| bricks | $current_bricks | $bricks | $bump_bricks |"
             echo "| examples | $current_examples | $examples | $bump_examples |"
