@@ -7,6 +7,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -233,15 +234,16 @@ func setLedsToUserControlledMode(platform platform.Platform) error {
 }
 
 func restoreLedsState(platform platform.Platform) error {
+	var errs []error
 	for _, led := range platform.Linux.BoardLeds {
 		if err := setLeds(led, ledBrightnessTarget, string("0")); err != nil {
-			return err
+			errs = append(errs, err)
 		}
 		if err := setLeds(led, ledTriggerTarget, defaultTrigger); err != nil {
-			return err
+			errs = append(errs, err)
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func SetArduinoCliConfig(ctx context.Context, cli rpc.ArduinoCoreServiceServer) error {
