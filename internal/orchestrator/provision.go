@@ -179,7 +179,7 @@ func (p *Provision) Render(
 	}
 
 	// The docker project names what docker creates, so it is the app installed here and
-	// not the version of it: an upgrade must replace the containers of the one before.
+	// not the version of it: an update must replace the containers of the one before.
 	projectName := composeProjectName(arduinoApp.FullPath, p.appsDir)
 
 	prj, err := renderComposeFile(ctx, arduinoApp, env, secrets, projectName)

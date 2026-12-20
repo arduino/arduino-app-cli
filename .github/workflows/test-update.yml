@@ -40,7 +40,7 @@ jobs:
               Downgrading to the last published release is expected to fail;
               the test reports the reason in the job log.
           # The other legs shim `system init` away to save time. This one runs
-          # it, so the upgrade path is tested with the real command once. It runs
+          # it, so the update path is tested with the real command once. It runs
           # on arm64, the only platform the runner image can be pulled on.
           - scenario: StableToCurrent
             distro: debian:trixie
