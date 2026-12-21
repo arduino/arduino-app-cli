@@ -68,7 +68,7 @@ func parseDockerStatusEvent(ctx context.Context, cfg config.Configuration, docke
 			return AppInfo{}, err
 		}
 
-		appStatus, err := getAppStatus(ctx, docker.Client(), app)
+		appStatus, err := getAppStatusWithAction(ctx, docker.Client(), app, event.Action)
 		if err != nil {
 			return AppInfo{}, err
 		}

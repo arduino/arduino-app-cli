@@ -7,11 +7,13 @@ package orchestrator
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 
-	"github.com/moby/moby/api/types/container"
-
 	"github.com/arduino/arduino-app-cli/internal/appbook"
+
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/events"
 )
 
 type Status = appbook.Status
@@ -29,42 +31,28 @@ var ParseStatus = appbook.ParseStatus
 
 // appStatusFromContainers returns the overall status of an app from all of its containers.
 func appStatusFromContainers(containers []container.Summary) Status {
+	return appStatusFromContainersWithAction(containers, "")
+}
+
+// appStatusFromContainersWithAction computes the app status using the Docker event
+// that triggered it, when available. A mix of running and stopped containers is
+// ambiguous: it can be a start, a stop or a failure. The event action disambiguates
+// it without changing the status computed from a plain snapshot.
+func appStatusFromContainersWithAction(containers []container.Summary, action events.Action) Status {
 	if len(containers) == 0 {
 		return StatusUninitialized
 	}
 
-	var (
-		hasRunning    bool
-		hasCreated    bool
-		hasStopped    bool
-		hasFailed     bool
-		hasRemoving   bool
-		hasRestarting bool
-	)
-	for _, c := range containers {
-		switch c.State {
-		case container.StateRunning:
-			hasRunning = true
-		case container.StateCreated:
-			hasCreated = true
-		case container.StatePaused:
-			hasStopped = true
-		case container.StateExited:
-			if exitedContainerFailed(c) {
-				hasFailed = true
-			} else {
-				hasStopped = true
-			}
-		case container.StateDead:
-			hasFailed = true
-		case container.StateRemoving:
-			hasRemoving = true
-		case container.StateRestarting:
-			hasRestarting = true
-		default:
-			hasFailed = true
-		}
-	}
+	hasRunning := slices.ContainsFunc(containers, func(s container.Summary) bool { return s.State == container.StateRunning })
+	hasCreated := slices.ContainsFunc(containers, func(s container.Summary) bool { return s.State == container.StateCreated })
+	hasRemoving := slices.ContainsFunc(containers, func(s container.Summary) bool { return s.State == container.StateRemoving })
+	hasRestarting := slices.ContainsFunc(containers, func(s container.Summary) bool { return s.State == container.StateRestarting })
+	hasStopped := slices.ContainsFunc(containers, func(s container.Summary) bool {
+		return s.State == container.StatePaused || (s.State == container.StateExited && !exitedContainerFailed(s))
+	})
+	hasFailed := slices.ContainsFunc(containers, func(s container.Summary) bool {
+		return s.State == container.StateDead || (s.State == container.StateExited && exitedContainerFailed(s))
+	})
 
 	switch {
 	case hasFailed:
@@ -78,6 +66,12 @@ func appStatusFromContainers(containers []container.Summary) Status {
 	case hasRunning && !hasStopped:
 		return StatusRunning
 	case hasRunning:
+		switch action {
+		case events.ActionStart, events.ActionRestart:
+			return StatusStarting
+		case events.ActionStop, events.ActionDie, events.ActionKill:
+			return StatusStopping
+		}
 		return StatusFailed
 	default:
 		return StatusStopped
