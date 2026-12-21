@@ -16,6 +16,7 @@ import (
 	"github.com/docker/cli/cli/command"
 	"github.com/gosimple/slug"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/events"
 	dockerClient "github.com/moby/moby/client"
 
 	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
@@ -80,6 +81,15 @@ func getAppStatus(
 	docker dockerClient.APIClient,
 	app app.ArduinoApp,
 ) (AppStatusInfo, error) {
+	return getAppStatusWithAction(ctx, docker, app, "")
+}
+
+func getAppStatusWithAction(
+	ctx context.Context,
+	docker dockerClient.APIClient,
+	app app.ArduinoApp,
+	action events.Action,
+) (AppStatusInfo, error) {
 	containers, err := dockerhelper.Containers(ctx, docker, DockerAppPathLabel+"="+app.FullPath.String())
 	if err != nil {
 		return AppStatusInfo{}, err
@@ -94,7 +104,7 @@ func getAppStatus(
 
 	return AppStatusInfo{
 		AppPath: app.FullPath,
-		Status:  appStatusFromContainers(containers),
+		Status:  appStatusFromContainersWithAction(containers, action),
 	}, nil
 }
 
