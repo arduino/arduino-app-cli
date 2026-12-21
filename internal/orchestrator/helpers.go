@@ -237,7 +237,7 @@ func restoreLedsState(platform platform.Platform) error {
 	var errs []error
 	for _, led := range platform.Linux.BoardLeds {
 		if err := setLeds(led, ledBrightnessTarget, string("0")); err != nil {
-			errs = append(errs, err)
+			return errors.Join(errs...)
 		}
 		if err := setLeds(led, ledTriggerTarget, defaultTrigger); err != nil {
 			errs = append(errs, err)
