@@ -27,32 +27,75 @@ const (
 
 var ParseStatus = appbook.ParseStatus
 
-func StatusFromDockerState(s container.ContainerState, statusMessage string, isMain bool) Status {
-	switch s {
-	case container.StateRunning:
-		return StatusRunning
-	case container.StateRestarting:
-		return StatusStarting
-	case container.StateRemoving:
-		return StatusStopping
-	case container.StateCreated, container.StatePaused:
-		return StatusStopped
-	case container.StateExited:
-		exitCode, ok := parseExitCode(statusMessage)
-		if !ok {
-			return StatusFailed
+// appStatusFromContainers returns the overall status of an app from all of its containers.
+func appStatusFromContainers(containers []container.Summary) Status {
+	if len(containers) == 0 {
+		return StatusUninitialized
+	}
+
+	var (
+		hasRunning    bool
+		hasCreated    bool
+		hasStopped    bool
+		hasFailed     bool
+		hasRemoving   bool
+		hasRestarting bool
+	)
+	for _, c := range containers {
+		switch c.State {
+		case container.StateRunning:
+			hasRunning = true
+		case container.StateCreated:
+			hasCreated = true
+		case container.StatePaused:
+			hasStopped = true
+		case container.StateExited:
+			if exitedContainerFailed(c) {
+				hasFailed = true
+			} else {
+				hasStopped = true
+			}
+		case container.StateDead:
+			hasFailed = true
+		case container.StateRemoving:
+			hasRemoving = true
+		case container.StateRestarting:
+			hasRestarting = true
+		default:
+			hasFailed = true
 		}
-		// POSIX exit code greater than 128+n means terminated by signal https://tldp.org/LDP/abs/html/exitcodes.html
-		// Non-main services exiting with 0 are also considered stopped. Main exiting with 0 is considered failed.
-		if exitCode > 128 || (!isMain && exitCode == 0) {
-			return StatusStopped
-		}
+	}
+
+	switch {
+	case hasFailed:
 		return StatusFailed
-	case container.StateDead:
+	case hasRemoving:
+		return StatusStopping
+	case hasRestarting:
+		return StatusStarting
+	case hasRunning && hasCreated:
+		return StatusStarting
+	case hasRunning && !hasStopped:
+		return StatusRunning
+	case hasRunning:
 		return StatusFailed
 	default:
-		panic("unreachable")
+		return StatusStopped
 	}
+}
+
+func exitedContainerFailed(c container.Summary) bool {
+	exitCode, ok := parseExitCode(c.Status)
+	if !ok {
+		return true
+	}
+	isMain, _ := strconv.ParseBool(c.Labels[DockerAppMainLabel])
+	// POSIX exit code greater than 128+n means terminated by signal https://tldp.org/LDP/abs/html/exitcodes.html
+	if exitCode > 128 {
+		return false
+	}
+	// Non-main services exiting with 0 are also considered stopped. Main exiting with 0 is considered failed.
+	return isMain || exitCode != 0
 }
 
 var exitCodeRegex = regexp.MustCompile(`Exited \((\d+)\)`)

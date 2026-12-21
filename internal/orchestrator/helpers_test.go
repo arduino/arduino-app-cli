@@ -37,6 +37,13 @@ func TestParseAppStatus(t *testing.T) {
 			want:           StatusStopped,
 		},
 		{
+			name:           "one container running and one only created",
+			containerState: []container.ContainerState{container.StateCreated, container.StateRunning},
+			statusMessage:  []string{"Created", "Up 5 minutes"},
+			isMain:         []bool{true, false},
+			want:           StatusStarting,
+		},
+		{
 			name:           "failed container",
 			containerState: []container.ContainerState{container.StateRunning, container.StateDead},
 			statusMessage:  []string{"Up 5 minutes", "Dead"},
@@ -135,6 +142,10 @@ func TestParseAppStatus(t *testing.T) {
 			require.Equal(t, "path1", res[0].AppPath.String())
 		})
 	}
+}
+
+func TestAppStatusFromContainers(t *testing.T) {
+	assert.Equal(t, StatusUninitialized, appStatusFromContainers(nil))
 }
 
 func Test_parseAppStatus(t *testing.T) {
