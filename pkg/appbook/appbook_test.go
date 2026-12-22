@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -63,6 +64,22 @@ func TestNew(t *testing.T) {
 	rec = serve("PATCH", "/v1/apps/"+renamed.ID, `{"default":true}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), `"default":true`)
+
+	// An exported app imports back: its zip has a root folder, with slashes on every OS.
+	rec = serve("GET", "/v1/apps/"+renamed.ID+"/export", "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var form bytes.Buffer
+	mw := multipart.NewWriter(&form)
+	part, err := mw.CreateFormFile("file", "app2.zip")
+	require.NoError(t, err)
+	_, err = part.Write(rec.Body.Bytes())
+	require.NoError(t, err)
+	require.NoError(t, mw.Close())
+	req := httptest.NewRequest("POST", "/v1/apps/import", &form)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
 	rec = serve("DELETE", "/v1/apps/"+renamed.ID, "")
 	require.Equal(t, http.StatusOK, rec.Code)

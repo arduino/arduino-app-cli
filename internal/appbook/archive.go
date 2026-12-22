@@ -14,6 +14,7 @@ import (
 	"os"
 	"syscall"
 
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -303,12 +304,13 @@ func entryName(f *zip.File, rootPrefix string) string {
 func readAppDescriptorFromZip(r *zip.Reader, rootPrefix string) (app.AppDescriptor, error) {
 	var descriptor app.AppDescriptor
 
-	targetAppYaml := paths.New(rootPrefix, "app.yaml")
+	// The names in a zip use slashes, on Windows too.
+	targetAppYaml := path.Join(filepath.ToSlash(rootPrefix), "app.yaml")
 
 	for _, f := range r.File {
 		name := filepath.ToSlash(f.Name)
 
-		if name == targetAppYaml.String() {
+		if name == targetAppYaml {
 			rc, err := f.Open()
 			if err != nil {
 				return descriptor, err
