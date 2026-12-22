@@ -89,14 +89,18 @@ func (s *Service) UpgradePackages(ctx context.Context, packages []update.Package
 	names := f.Map(packages, func(pkg update.PackageInfo) string {
 		return pkg.Name
 	})
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	eventCB(update.NewDataEvent(update.StartEvent, "Upgrade is starting"))
 	eventCB(update.NewProgressEvent("apt upgrade", aptUpgradeProgress))
-	err := runAptUpgradeCommand(ctx, names, func(line string) { eventCB(update.NewDataEvent(update.UpgradeLineEvent, line)) })
+	// A cancel must not stop apt in the middle of a transaction: killing sudo does
+	// not stop apt-get and dpkg, and a stopped dpkg leaves the packages half configured.
+	err := runAptUpgradeCommand(context.WithoutCancel(ctx), names, func(line string) { eventCB(update.NewDataEvent(update.UpgradeLineEvent, line)) })
 	if err != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			eventCB(update.NewCancelEvent("Run upgrade operation canceled"))
-			return nil
-		}
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
@@ -104,10 +108,6 @@ func (s *Service) UpgradePackages(ctx context.Context, packages []update.Package
 	eventCB(update.NewProgressEvent("apt cache cleanup", aptCacheCleanProgress))
 	err = runAptCleanCommand(ctx, func(line string) { eventCB(update.NewDataEvent(update.UpgradeLineEvent, line)) })
 	if err != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			eventCB(update.NewCancelEvent("Run apt clean operation canceled"))
-			return nil
-		}
 		return err
 	}
 	eventCB(update.NewProgressEvent("docker images download", imagesDownloadProgress))
@@ -129,11 +129,10 @@ func (s *Service) UpgradePackages(ctx context.Context, packages []update.Package
 
 	for result, err := range runSystemInit(ctx) {
 		if err != nil {
-			// In case of errors, including "out of disk space" erros, do a cleanup and then retry once.
-			if errors.Is(ctx.Err(), context.Canceled) {
-				eventCB(update.NewCancelEvent("Run system init operation canceled"))
-				return nil
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
 			}
+			// In case of errors, including "out of disk space" erros, do a cleanup and then retry once.
 
 			eventCB(update.NewDataEvent(update.UpgradeLineEvent, "Stop and destroy docker containers and images, to free up space ..."))
 			streamCleanup := cleanupDockerContainers(ctx)
@@ -149,10 +148,6 @@ func (s *Service) UpgradePackages(ctx context.Context, packages []update.Package
 			eventCB(update.NewDataEvent(update.UpgradeLineEvent, "Pulling the latest docker images (again) ..."))
 			for result, err := range runSystemInit(ctx) {
 				if err != nil {
-					if errors.Is(ctx.Err(), context.Canceled) {
-						eventCB(update.NewCancelEvent("Run system init operation canceled"))
-						return nil
-					}
 					return fmt.Errorf("error pulling docker images: %w", err)
 				}
 				handleInitResult(result)
@@ -160,6 +155,9 @@ func (s *Service) UpgradePackages(ctx context.Context, packages []update.Package
 		} else {
 			handleInitResult(result)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	eventCB(update.NewProgressEvent("docker images cleanup", imagesCleanupProgress))
 	// After pulling new images is completed, remove old images to free up space.

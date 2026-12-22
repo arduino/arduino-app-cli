@@ -95,6 +95,7 @@ func (m *Manager) ListUpgradablePackages(ctx context.Context, matcher func(Upgra
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	m.currentCheckCancel.Store(&cancel)
 	defer m.currentCheckCancel.Store(nil)
 
@@ -150,15 +151,26 @@ func (m *Manager) UpgradePackages(ctx context.Context, pkgs []UpgradablePackage)
 		return ErrOperationAlreadyInProgress
 	}
 	m.isUpgrading.Store(true)
+
+	// Store the cancel func here, not in the Go routine just below.
+	ctx, cancel := context.WithCancel(ctx)
+	m.currentUpgradeCancel.Store(&cancel)
+
 	go func() {
 		defer m.lock.Unlock()
 		defer m.isUpgrading.Store(false)
-
-		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-
-		m.currentUpgradeCancel.Store(&cancel)
 		defer m.currentUpgradeCancel.Store(nil)
+
+		// Checks if the current context was cancelled by using ctx.Err().
+		canceled := func() bool {
+			if ctx.Err() == nil {
+				return false
+			}
+			m.broadcast(NewCancelEvent("Upgrade canceled"))
+			m.broadcast(NewDataEvent(DoneEvent, "Upgrade canceled"))
+			return true
+		}
 
 		const arduinoWeight float32 = 20.0
 		const aptWeight float32 = 80.0
@@ -177,9 +189,15 @@ func (m *Manager) UpgradePackages(ctx context.Context, pkgs []UpgradablePackage)
 				m.broadcast(e)
 			}
 		}); err != nil {
+			if canceled() {
+				return
+			}
 			m.broadcast(NewErrorEvent(fmt.Errorf("failed to upgrade Arduino packages: %w", err)))
 
 			// continue with deb packages upgrade.
+		}
+		if canceled() {
+			return
 		}
 
 		debUpdateErr := false
@@ -192,6 +210,9 @@ func (m *Manager) UpgradePackages(ctx context.Context, pkgs []UpgradablePackage)
 				m.broadcast(e)
 			}
 		}); err != nil {
+			if canceled() {
+				return
+			}
 			m.broadcast(NewErrorEvent(fmt.Errorf("failed to upgrade APT packages: %w", err)))
 			// continue: errors are reported to the subscribers but do not end the
 			// operation, DoneEvent is always broadcast as the only terminal event.
@@ -228,6 +249,7 @@ func (m *Manager) StopUpgrade() bool {
 
 func (m *Manager) stopUpgrade() bool {
 	if cancelFuncPtr := m.currentUpgradeCancel.Swap(nil); cancelFuncPtr != nil {
+		m.broadcast(NewDataEvent(UpgradeLineEvent, "Cancel requested: the upgrade stops at the end of the current step."))
 		(*cancelFuncPtr)()
 		return true
 	}
