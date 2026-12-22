@@ -93,6 +93,8 @@ func TestNewRejectsBadConfig(t *testing.T) {
 	require.ErrorContains(t, err, "DataDir is empty")
 	_, err = New(Config{AppsDir: t.TempDir(), DataDir: t.TempDir()})
 	require.ErrorContains(t, err, "Version is empty")
+	_, err = New(Config{AppsDir: t.TempDir(), DataDir: t.TempDir(), Version: testVersion})
+	require.ErrorContains(t, err, "no bricks catalog for Version "+testVersion)
 }
 
 func TestNewReadsTheCatalogOfVersion(t *testing.T) {

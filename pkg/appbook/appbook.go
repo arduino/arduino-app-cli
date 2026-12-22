@@ -48,6 +48,9 @@ func New(cfg Config) (http.Handler, error) {
 	// FIXME: with no board, ExamplesDirs finds no inspirational/platform_<board> folder, so only
 	// the common examples are served: the examples of each board are missing.
 	plat := platform.Platform{}
+	if catalog := c.AssetDir().Join("bricks-list.yaml"); catalog.NotExist() {
+		return nil, fmt.Errorf("appbook: no bricks catalog for Version %s: %s is missing", cfg.Version, catalog)
+	}
 	bricksIndex, err := bricksindex.Load(plat, c.AssetDir())
 	if err != nil {
 		return nil, fmt.Errorf("failed to load the bricks catalog: %w", err)
