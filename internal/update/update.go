@@ -162,7 +162,7 @@ func (m *Manager) UpgradePackages(ctx context.Context, pkgs []UpgradablePackage)
 		defer cancel()
 		defer m.currentUpgradeCancel.Store(nil)
 
-		// Checks if the current context was cancelled by using ctx.Err().
+		// Checks if the current context was canceled by using ctx.Err().
 		canceled := func() bool {
 			if ctx.Err() == nil {
 				return false
