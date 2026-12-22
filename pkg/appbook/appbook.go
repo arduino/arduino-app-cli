@@ -21,7 +21,8 @@ import (
 )
 
 type Config struct {
-	// AppsDir holds the apps the user edits.
+	// AppsDir holds the apps the user edits. AppsDir and DataDir are separate folders, and
+	// neither path starts the other: apps and data, not apps and apps-data.
 	AppsDir string
 	// DataDir holds the examples, the installed releases, the default app and, in assets/<Version>, the bricks catalog.
 	DataDir string
@@ -44,6 +45,8 @@ func New(cfg Config) (http.Handler, error) {
 		return nil, fmt.Errorf("appbook: Version is empty")
 	}
 	c := config.New(appsDir, dataDir, cfg.Version)
+	// FIXME: with no board, ExamplesDirs finds no inspirational/platform_<board> folder, so only
+	// the common examples are served: the examples of each board are missing.
 	plat := platform.Platform{}
 	bricksIndex, err := bricksindex.Load(plat, c.AssetDir())
 	if err != nil {
