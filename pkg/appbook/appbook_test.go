@@ -19,7 +19,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -129,7 +128,8 @@ func TestNewThirdPartyBricks(t *testing.T) {
 	require.NoError(t, err)
 	serve := func(method, path, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		router.ServeHTTP(sseRecorder{rec}, httptest.NewRequest(method, path, strings.NewReader(body)))
+		// A plain recorder has no write deadline, as the writer of an in-process or wasm host.
+		router.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
 		return rec
 	}
 
@@ -223,9 +223,3 @@ func writeThirdPartyIndex(t *testing.T, dataDir string) {
 	require.NoError(t, os.MkdirAll(dataDir, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dataDir, "brick-index.json"), index, 0o600))
 }
-
-// sseRecorder is a ResponseRecorder that the SSE stream of an install accepts: it wants a writer
-// it can set a write deadline on, which the recorder alone does not provide.
-type sseRecorder struct{ *httptest.ResponseRecorder }
-
-func (sseRecorder) SetWriteDeadline(time.Time) error { return nil }

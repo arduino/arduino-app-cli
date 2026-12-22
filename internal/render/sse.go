@@ -71,10 +71,12 @@ type SSEStream struct {
 }
 
 func NewSSEStream(ctx context.Context, w http.ResponseWriter) (*SSEStream, error) {
-	// set the write deadline to avoid the connection to be closed by the server
-	err := w.(interface{ SetWriteDeadline(time.Time) error }).SetWriteDeadline(time.Time{})
-	if err != nil {
-		return nil, fmt.Errorf("failed to set write deadline: %w", err)
+	// set the write deadline to avoid the connection to be closed by the server. A writer of no
+	// net/http server, such as one of an in-process or wasm host, has no deadline to set.
+	if dw, ok := w.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		if err := dw.SetWriteDeadline(time.Time{}); err != nil {
+			return nil, fmt.Errorf("failed to set write deadline: %w", err)
+		}
 	}
 
 	flusher, ok := w.(sseFlusher)
