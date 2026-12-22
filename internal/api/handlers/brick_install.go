@@ -51,10 +51,7 @@ func HandleInstallBrick(dockerClient command.Cli, cfg config.Configuration, serv
 		}
 
 		// A release that cannot be installed has to be a status, so it is looked up before the stream opens.
-		// The warning is sent once the stream opens.
-		var warning string
-		index, err := bricksindex.LoadOrUpdateRemoteIndex(r.Context(), downloadConfig, cfg.BricksIndex, cfg.BricksIndexDir(), nil,
-			func(msg string) { warning = msg })
+		index, err := bricksindex.LoadRemoteIndex(cfg.BricksIndexDir())
 		if err != nil {
 			slog.Error("bricks index not available", "error", err)
 			render.EncodeResponse(w, http.StatusServiceUnavailable, models.ErrorResponse{Details: fmt.Sprintf("bricks index not available: %v", err)})
@@ -83,9 +80,6 @@ func HandleInstallBrick(dockerClient command.Cli, cfg config.Configuration, serv
 
 		ref := id + "@" + release.Version.String()
 		stream := &brickInstallStream{sse: sseStream}
-		if warning != "" {
-			stream.message(warning)
-		}
 		installed, err := orchestrator.InstallBrick(r.Context(), dockerClient, downloadConfig, cfg.BricksDir(), servicesIndex, brick, release, plat,
 			func(downloaded, total int64) { stream.progress(ref, downloaded, total) }, stream.message, stream.progress)
 		if err != nil {
