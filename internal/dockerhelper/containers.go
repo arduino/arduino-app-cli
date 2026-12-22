@@ -9,6 +9,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
+	"time"
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/events"
@@ -43,7 +46,7 @@ func PruneContainers(ctx context.Context, docker dockerClient.APIClient, label s
 }
 
 // PruneNetworks removes every network remove accepts, by its labels, and reports how
-// many went.
+// many went. The stopped containers on such a network go with it.
 func PruneNetworks(ctx context.Context, docker dockerClient.APIClient, remove func(labels map[string]string) bool) (int, error) {
 	networks, err := docker.NetworkList(ctx, dockerClient.NetworkListOptions{})
 	if err != nil {
@@ -55,6 +58,21 @@ func PruneNetworks(ctx context.Context, docker dockerClient.APIClient, remove fu
 	for _, info := range networks.Items {
 		if !remove(info.Labels) {
 			continue
+		}
+		// A stopped container left behind fails its next compose up on the removed network ID:
+		// https://github.com/docker/compose/issues/14516.
+		stopped, err := docker.ContainerList(ctx, dockerClient.ContainerListOptions{
+			All:     true,
+			Filters: make(dockerClient.Filters).Add("network", info.ID).Add("status", "exited", "created", "dead"),
+		})
+		if err != nil {
+			failed = append(failed, fmt.Errorf("failed to list the containers of network %s: %w", info.Name, err))
+			continue
+		}
+		for _, c := range stopped.Items {
+			if _, err := docker.ContainerRemove(ctx, c.ID, dockerClient.ContainerRemoveOptions{}); err != nil {
+				failed = append(failed, fmt.Errorf("failed to remove container %s: %w", c.ID, err))
+			}
 		}
 		// A network an app still runs on is refused: take the others anyway.
 		if _, err := docker.NetworkRemove(ctx, info.ID, dockerClient.NetworkRemoveOptions{}); err != nil {
@@ -76,6 +94,30 @@ func Containers(ctx context.Context, docker dockerClient.APIClient, label string
 		return nil, fmt.Errorf("failed to list containers: %w", err)
 	}
 	return containers.Items, nil
+}
+
+// waitStopped polls until no container carrying the label is listed as running.
+// After the timeout it only logs a warning, because the containers are already stopped.
+func waitStopped(ctx context.Context, docker dockerClient.APIClient, label string, timeout time.Duration) error {
+	started := time.Now()
+	for {
+		containers, err := Containers(ctx, docker, label)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(containers, func(c container.Summary) bool { return c.State == container.StateRunning }) {
+			return nil
+		}
+		if time.Since(started) > timeout {
+			slog.Warn("the containers are still listed running after their stop", slog.String("label", label), slog.Duration("timeout", timeout))
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 // StopContainers stops the containers carrying the label.

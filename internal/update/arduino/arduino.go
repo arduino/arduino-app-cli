@@ -16,6 +16,7 @@ import (
 	"github.com/sirupsen/logrus"
 	semver "go.bug.st/relaxed-semver"
 
+	"github.com/arduino/arduino-app-cli/internal/fatomic"
 	"github.com/arduino/arduino-app-cli/internal/helpers"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator"
 	"github.com/arduino/arduino-app-cli/internal/platform"
@@ -204,7 +205,7 @@ func (a *ArduinoPlatformUpdater) UpgradePackages(ctx context.Context, packages [
 
 	{
 		stream, _ := commands.UpdateIndexStreamResponseToCallbackFunction(ctx, downloadProgressCB)
-		if err := srv.UpdateIndex(&rpc.UpdateIndexRequest{Instance: inst}, stream); err != nil {
+		if err := srv.UpdateIndex(&rpc.UpdateIndexRequest{Instance: inst, UpdateIfOlderThanSecs: int64(orchestrator.IndexMaxAge.Seconds())}, stream); err != nil {
 			return fmt.Errorf("error updating index: %w", err)
 		}
 		if err := srv.Init(&rpc.InitRequest{Instance: inst}, commands.InitStreamResponseToCallbackFunction(ctx, nil)); err != nil {
@@ -230,6 +231,7 @@ func (a *ArduinoPlatformUpdater) UpgradePackages(ctx context.Context, packages [
 	); err != nil {
 		return fmt.Errorf("error installing platform version %s: %w", targetVersion, err)
 	}
+	fatomic.Sync()
 
 	cbw := orchestrator.NewCallbackWriter(func(line string) {
 		eventCB(update.NewDataEvent(update.UpgradeLineEvent, line))

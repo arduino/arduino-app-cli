@@ -32,6 +32,7 @@ linters:
         - name: indent-error-flow
           disabled: true
     goconst:
+      exclude-types: [Call, CompositeLit]
       ignore-string-values:
         - ".exe"
         - "windows"
@@ -63,6 +64,9 @@ linters:
         linters:
           - forbidigo
       - path: cmd/gendoc/
+        linters:
+          - forbidigo
+      - path: scripts/
         linters:
           - forbidigo
       - path: pkg/board/remote/adb

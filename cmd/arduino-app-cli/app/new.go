@@ -8,6 +8,7 @@ package app
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/arduino/arduino-app-cli/cmd/arduino-app-cli/internal/servicelocator"
 	"github.com/arduino/arduino-app-cli/cmd/feedback"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricks"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 )
@@ -33,21 +35,24 @@ func newCreateCmd(cfg config.Configuration) *cobra.Command {
 		Short: "Creates a new Arduino App",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cobra.MinimumNArgs(1)
 			name := args[0]
 			return createHandler(cfg, name, icon, description, brickIDs, noSketch, fromApp)
 		},
+		ValidArgsFunction: cobra.NoFileCompletions,
 	}
 
 	cmd.Flags().StringVarP(&icon, "icon", "i", "", "Icon for the app")
 	cmd.Flags().StringVarP(&description, "description", "d", "", "Description for the app")
 	cmd.Flags().StringVarP(&fromApp, "from-app", "", "", "Create the new app from an existing app, example or App Release (path or ID)")
-	cmd.Flags().StringArrayVarP(&brickIDs, "bricks", "b", []string{}, "List of bricks to include in the app")
+	cmd.Flags().StringSliceVarP(&brickIDs, "bricks", "b", []string{},
+		"Comma-separated list of bricks to include in the app, as ID or ID@VERSION to pin a brick to a version (can be repeated)")
 	cmd.Flags().BoolVarP(&noSketch, "no-sketch", "", false, "Do not include Sketch files")
 
 	_ = cmd.RegisterFlagCompletionFunc("bricks", completion.BrickIDsWithFilterFunc(func(b bricks.BrickListItem) bool {
+		// The bricks of the index that are not installed are installed when the app starts.
 		return !slices.Contains(brickIDs, b.ID)
 	}))
+	_ = cmd.RegisterFlagCompletionFunc("from-app", completion.ApplicationNames(cfg))
 
 	return cmd
 }
@@ -85,11 +90,21 @@ func createHandler(
 		})
 
 	} else {
+		appBricks := make([]app.Brick, 0, len(bricks))
+		for _, ref := range bricks {
+			brick, err := parseBrickReference(ref)
+			if err != nil {
+				feedback.Fatal(err.Error(), feedback.ErrBadArgument)
+				return nil
+			}
+			appBricks = append(appBricks, brick)
+		}
+
 		resp, err := orchestrator.CreateApp(orchestrator.CreateAppRequest{
 			Name:        name,
 			Icon:        icon,
 			Description: description,
-			Bricks:      bricks,
+			Bricks:      appBricks,
 			SkipSketch:  noSketch,
 		}, servicelocator.GetBricksIndex(), servicelocator.GetAppIDProvider(), cfg)
 		if err != nil {
@@ -103,6 +118,16 @@ func createHandler(
 		})
 	}
 	return nil
+}
+
+// parseBrickReference splits a brick given as ID or ID@VERSION. The id and the version are
+// checked when the app is created.
+func parseBrickReference(ref string) (app.Brick, error) {
+	id, version, pinned := strings.Cut(ref, "@")
+	if pinned && version == "" {
+		return app.Brick{}, fmt.Errorf("invalid brick %q: missing version after '@'", ref)
+	}
+	return app.Brick{ID: id, Version: version}, nil
 }
 
 type createAppResult struct {

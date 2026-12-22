@@ -21,10 +21,21 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/modelsindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/peripherals"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/servicesindex"
+	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
 // TODO: group these in one function, called by both the app start and the app build.
 // The device ones only apply to the board running them, not to a release target.
+
+// MissingRequiredVariableError reports a required variable that is absent from an app brick.
+type MissingRequiredVariableError struct {
+	Name    string
+	BrickID string
+}
+
+func (e *MissingRequiredVariableError) Error() string {
+	return fmt.Sprintf("variable %q is required by brick %q", e.Name, e.BrickID)
+}
 
 // selectedModelID resolves the model a brick is wired with: the app override, or the brick
 // default when the app names none.
@@ -38,11 +49,22 @@ func selectedModelID(brick app.Brick, definition *bricksindex.Brick) string {
 // checkBricks validates that each app brick exists in the index, that its selected model (when
 // required) is installed, and that all required brick variables are set.
 // Errors are joined so every issue is reported at once.
-func checkBricks(ctx context.Context, bricks []app.Brick, index *bricksindex.BricksIndex, modelIndex *modelsindex.ModelsIndex) error {
+// A build passes installed false: the board of the release downloads the model at prepare.
+func checkBricks(ctx context.Context, bricks []app.Brick, index *bricksindex.BricksIndex, modelIndex *modelsindex.ModelsIndex, installed bool) error {
 	var allErrors error
 	models := modelIndex.NewLookup()
 	for _, appBrick := range bricks {
-		indexBrick, found := index.FindBrickByID(appBrick.ID)
+		if appBrick.Version != "" {
+			switch {
+			case index.IsLocal(appBrick.ID):
+				allErrors = errors.Join(allErrors, fmt.Errorf("brick %q is local to the app and cannot be pinned to a version", appBrick.ID))
+				continue
+			case index.IsBuiltIn(appBrick.ID):
+				allErrors = errors.Join(allErrors, fmt.Errorf("brick %q is built-in and cannot be pinned to a version", appBrick.ID))
+				continue
+			}
+		}
+		indexBrick, found := index.FindBrick(appBrick.ID, appBrick.Version)
 		if !found {
 			allErrors = errors.Join(allErrors, fmt.Errorf("brick %q not found", appBrick.ID))
 			continue // Skip further validation for this brick since it doesn't exist
@@ -57,7 +79,7 @@ func checkBricks(ctx context.Context, bricks []app.Brick, index *bricksindex.Bri
 			case model == nil:
 				allErrors = errors.Join(allErrors, fmt.Errorf("model %q for brick %q not found", selectedModel, appBrick.ID))
 			default:
-				if model.Status != modelsindex.InstalledStatus {
+				if installed && model.Status != modelsindex.InstalledStatus {
 					allErrors = errors.Join(allErrors, fmt.Errorf("%w: model %q for brick %q is not installed", ErrNotPrepared, selectedModel, appBrick.ID))
 				}
 				switch supported, err := models.ModelForBrick(ctx, selectedModel, appBrick.ID); {
@@ -81,7 +103,10 @@ func checkBricks(ctx context.Context, bricks []app.Brick, index *bricksindex.Bri
 		for _, indexBrickVariable := range indexBrick.Variables {
 			if indexBrickVariable.IsRequired() {
 				if _, exist := appBrick.Variables[indexBrickVariable.Name]; !exist {
-					allErrors = errors.Join(allErrors, fmt.Errorf("variable %q is required by brick %q", indexBrickVariable.Name, indexBrick.ID))
+					allErrors = errors.Join(allErrors, &MissingRequiredVariableError{
+						Name:    indexBrickVariable.Name,
+						BrickID: indexBrick.ID,
+					})
 				}
 			}
 		}
@@ -93,13 +118,52 @@ func checkBricks(ctx context.Context, bricks []app.Brick, index *bricksindex.Bri
 // appPortsSource is the collision source name used for the ports declared in the app.yaml file.
 const appPortsSource = "app.yaml"
 
-// requiredService is a singleton service pulled in by an app brick. The brick that required it is
-// kept around because services are not a concept exposed to the user: collisions are reported
-// against the brick, not against the service.
-type requiredService struct {
-	name    string
-	brickID string
-	ports   []string
+// RequiredService is a singleton service pulled in by an app brick. The brick that required it is
+// kept around because services are not a concept exposed to the user: ports and collisions are
+// reported against the brick, not against the service.
+type RequiredService struct {
+	ID      string
+	Name    string
+	BrickID string
+	Ports   []string
+}
+
+// RequiredServices returns the services required by the given app bricks.
+func RequiredServices(
+	bricks []app.Brick,
+	index *bricksindex.BricksIndex,
+	servicesIndex *servicesindex.ServicesIndex,
+) ([]RequiredService, error) {
+	services := make(map[string]RequiredService)
+	for _, appBrick := range bricks {
+		indexBrick, found := index.FindBrick(appBrick.ID, appBrick.Version)
+		if !found {
+			return nil, fmt.Errorf("brick %q not found in the index", appBrick.ID)
+		}
+
+		matchingServices, err := indexBrick.GetMatchingService(bricksindex.BrickInstance{
+			Model: cmp.Or(appBrick.Model, indexBrick.ModelName),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to get required services for brick %s: %w", appBrick.ID, err)
+		}
+
+		for _, id := range matchingServices {
+			if _, alreadyRequired := services[id]; alreadyRequired {
+				continue
+			}
+			service, found := servicesIndex.FindServiceByID(id)
+			if !found {
+				slog.Debug("service required by brick not found or not available for current board", slog.String("service_id", id), slog.String("brick_id", appBrick.ID))
+				continue
+			}
+			services[id] = RequiredService{ID: id, Name: service.Name, BrickID: appBrick.ID, Ports: service.GetPorts()}
+		}
+	}
+
+	return slices.SortedFunc(maps.Values(services), func(a, b RequiredService) int {
+		return cmp.Compare(a.ID, b.ID)
+	}), nil
 }
 
 // checkPortCollisions validates that no port is declared by more than one source of the app: the
@@ -118,11 +182,8 @@ func checkPortCollisions(
 		}
 	}
 
-	// A service can be required by more than one brick, but it is started once and publishes its
-	// ports once: collect the services first, keyed by ID, so that they count as a single source.
-	services := make(map[string]requiredService)
 	for _, appBrick := range descriptor.Bricks {
-		indexBrick, found := index.FindBrickByID(appBrick.ID)
+		indexBrick, found := index.FindBrick(appBrick.ID, appBrick.Version)
 		if !found {
 			continue
 		}
@@ -130,31 +191,15 @@ func checkPortCollisions(
 		for _, p := range indexBrick.GetPorts() {
 			addSource(p, appBrick.ID)
 		}
-
-		matchingServices, err := indexBrick.GetMatchingService(bricksindex.BrickInstance{
-			Model: cmp.Or(appBrick.Model, indexBrick.ModelName),
-		})
-		if err != nil {
-			return fmt.Errorf("failed to get required services for brick %s: %w", appBrick.ID, err)
-		}
-
-		for _, id := range matchingServices {
-			if _, alreadyRequired := services[id]; alreadyRequired {
-				continue
-			}
-			service, found := servicesIndex.FindServiceByID(id)
-			if !found {
-				slog.Debug("service required by brick not found or not available for current board", slog.String("service_id", id), slog.String("brick_id", appBrick.ID))
-				continue
-			}
-			services[id] = requiredService{name: service.Name, brickID: appBrick.ID, ports: service.GetPorts()}
-		}
 	}
 
-	for _, id := range slices.Sorted(maps.Keys(services)) {
-		service := services[id]
-		for _, p := range service.ports {
-			addSource(p, fmt.Sprintf("%s (service %s)", service.brickID, service.name))
+	services, err := RequiredServices(descriptor.Bricks, index, servicesIndex)
+	if err != nil {
+		return err
+	}
+	for _, service := range services {
+		for _, p := range service.Ports {
+			addSource(p, fmt.Sprintf("%s (service %s)", service.BrickID, service.Name))
 		}
 	}
 
@@ -180,7 +225,7 @@ func requiredDeviceClasses(bricksIndex *bricksindex.BricksIndex, appBricks []app
 	required := make(map[peripherals.DeviceClass]bool)
 
 	for _, brick := range appBricks {
-		idxBrick, found := bricksIndex.FindBrickByID(brick.ID)
+		idxBrick, found := bricksIndex.FindBrick(brick.ID, brick.Version)
 		if !found {
 			return nil, fmt.Errorf("brick %q not found", brick.ID)
 		}
@@ -226,4 +271,22 @@ func checkRequiredDevices(requiredClasses []peripherals.DeviceClass, availableDe
 	}
 
 	return allErrors
+}
+
+// checkDevices fails when the board lacks a device the app bricks require.
+func checkDevices(ctx context.Context, platform platform.Platform, bricksIndex *bricksindex.BricksIndex, appBricks []app.Brick) error {
+	requiredClasses, err := requiredDeviceClasses(bricksIndex, appBricks)
+	if err != nil {
+		return err
+	}
+
+	// Detect the board peripherals only when the app needs them.
+	if len(requiredClasses) == 0 {
+		return nil
+	}
+	devices, err := peripherals.Detect(ctx, platform)
+	if err != nil {
+		return err
+	}
+	return checkRequiredDevices(requiredClasses, devices)
 }

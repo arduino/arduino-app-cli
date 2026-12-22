@@ -13,18 +13,32 @@ import (
 	"log/slog"
 	"net/http"
 
+	"go.bug.st/downloader/v3"
+
 	"github.com/arduino/arduino-app-cli/internal/api/models"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricks"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/platform"
 	"github.com/arduino/arduino-app-cli/internal/render"
 )
 
-func HandleBrickList(brickService *bricks.Service) http.HandlerFunc {
+func HandleBrickList(brickService *bricks.Service, platform platform.Platform, cfg config.Configuration, downloadConfig downloader.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		render.EncodeResponse(w, http.StatusOK, brickService.List())
+		if _, err := bricksindex.LoadOrUpdateRemoteIndex(r.Context(), downloadConfig, cfg.BricksIndex, cfg.BricksIndexDir(), nil,
+			func(msg string) {
+				slog.Warn("bricks index not updated", slog.String("reason", msg))
+			}); err != nil {
+			slog.Warn("bricks index not available", slog.String("error", err.Error()))
+		}
+
+		if query := r.URL.Query().Get("query"); query != "" {
+			render.EncodeResponse(w, http.StatusOK, brickService.Search(query, platform))
+			return
+		}
+		render.EncodeResponse(w, http.StatusOK, brickService.List(platform))
 	}
 }
 
@@ -138,8 +152,12 @@ func HandleBrickCreate(
 
 		err = brickService.BrickCreate(r.Context(), req, app)
 		if err != nil {
-			// TODO: handle specific errors
 			slog.Error("Unable to create brick", slog.String("error", err.Error()))
+			// TODO: handle the other errors of an invalid request
+			if errors.Is(err, bricksindex.ErrInvalidAppBrick) || errors.Is(err, bricks.ErrBrickNotInstalled) {
+				render.EncodeResponse(w, http.StatusBadRequest, models.ErrorResponse{Details: err.Error()})
+				return
+			}
 			render.EncodeResponse(w, http.StatusInternalServerError, models.ErrorResponse{Details: "error while creating or updating brick"})
 			return
 		}
@@ -214,6 +232,10 @@ func HandleBrickUpdates(
 			slog.Error("Unable to update the brick", slog.String("error", err.Error()))
 			if errors.Is(err, bricks.ErrReleaseSecretsOnly) {
 				render.EncodeResponse(w, http.StatusForbidden, models.ErrorResponse{Details: err.Error()})
+				return
+			}
+			if errors.Is(err, bricks.ErrVersionNotUpdatable) {
+				render.EncodeResponse(w, http.StatusBadRequest, models.ErrorResponse{Details: err.Error()})
 				return
 			}
 			render.EncodeResponse(w, http.StatusInternalServerError, models.ErrorResponse{Details: "unable to update the brick"})

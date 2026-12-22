@@ -13,6 +13,7 @@ The following development tools must be available in your local environment:
 
 - [Go](https://go.dev/dl/)
 - [Docker](https://docs.docker.com/engine/install/)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) (used to install REUSE during setup)
 - [adb client](https://developer.android.com/tools/adb) [optionally]
 
 ## Building the Project
@@ -36,6 +37,12 @@ The python runner assets are no longer tracked in the repo; they're downloaded o
 3. Commit the changes to `Taskfile.yml` and `internal/orchestrator/config/config.go`.
 
 `build-deb` and `test:internal` download the runner assets on their own (via `download-runner-assets`) and cache them by version.
+
+## Updating the examples version
+
+1. Bump `EXAMPLE_VERSION` in `Taskfile.yml` and commit it.
+
+`build-deb` downloads the examples at that version on its own (via `download-examples`, which runs `scripts/download-examples.go`). To download them elsewhere, run `go tool task download-examples DEST=<dir>`: they land in `<dir>/examples`.
 
 ## Running Checks
 

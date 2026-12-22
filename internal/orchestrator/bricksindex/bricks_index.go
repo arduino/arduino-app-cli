@@ -6,6 +6,7 @@
 package bricksindex
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -27,10 +28,51 @@ import (
 type BricksIndex struct {
 	BuiltInBricks []Brick
 	AppBricks     []Brick
+
+	// frozenBricks are configs of bricks from the bricks index, each in a single version
+	frozenBricks []Brick
+	// installedDir is the folder of the bricks installed from the bricks index, nil if they are not included.
+	installedDir *paths.Path
+	platform     platform.Platform
 }
 
+type Source string
+
+const (
+	BuiltIn Source = "builtin"
+	Local   Source = "local"
+	Index   Source = "index"
+)
+
+// IsBuiltIn reports whether the brick ships with the cli.
+func (s Source) IsBuiltIn() bool { return s == BuiltIn }
+
+// IsLocal reports whether the brick is one of an app.
+func (s Source) IsLocal() bool { return s == Local }
+
+// IsIndex reports whether the brick comes from the remote bricks index.
+func (s Source) IsIndex() bool { return s == Index }
+
+func (s Source) AllowedSources() []Source {
+	return []Source{BuiltIn, Local, Index}
+}
+
+// WithAppBricks returns a copy of the index that includes the bricks of an app.
 func (b *BricksIndex) WithAppBricks(bricks []Brick) *BricksIndex {
-	b.AppBricks = bricks
+	c := *b
+	c.AppBricks = bricks
+	return &c
+}
+
+// InstalledDir is the folder of the bricks installed from the bricks index, nil if they are not included.
+func (b *BricksIndex) InstalledDir() *paths.Path {
+	return b.installedDir
+}
+
+// WithInstalledBricks includes the bricks installed in dir from the bricks index. They are read
+// on every query, so a brick installed after the index is loaded is found too.
+func (b *BricksIndex) WithInstalledBricks(dir *paths.Path) *BricksIndex {
+	b.installedDir = dir
 	return b
 }
 
@@ -44,16 +86,117 @@ func (b *BricksIndex) FindBrickByID(id string) (*Brick, bool) {
 	if idx := slices.IndexFunc(b.BuiltInBricks, searchFunc); idx != -1 {
 		return &b.BuiltInBricks[idx], true
 	}
+	if brick, found := b.findInstalledBrick(id); found {
+		return &brick, true
+	}
 	return nil, false
 }
 
+// IsLocal reports whether the brick is one of the app.
+func (b *BricksIndex) IsLocal(id string) bool {
+	return slices.ContainsFunc(b.AppBricks, func(brick Brick) bool { return brick.ID == id })
+}
+
+// IsBuiltIn reports whether the brick ships with the cli.
+func (b *BricksIndex) IsBuiltIn(id string) bool {
+	return slices.ContainsFunc(b.BuiltInBricks, func(brick Brick) bool { return brick.ID == id })
+}
+
+// IsFromIndex reports whether the brick is from the bricks index, that is neither one of the
+// app nor built-in.
+func (b *BricksIndex) IsFromIndex(id string) bool {
+	return !b.IsLocal(id) && !b.IsBuiltIn(id)
+}
+
+var ErrInvalidAppBrick = errors.New("invalid brick")
+
+// CheckAppBrick checks that an app can use the brick with the given id, pinned to version if it
+// is not empty, and returns its definition.
+// A third-party brick is returned only if already installed, otherwise only its id and version are checked.
+func (b *BricksIndex) CheckAppBrick(id, version string) (*Brick, error) {
+	if b.IsLocal(id) || b.IsBuiltIn(id) {
+		if version != "" {
+			return nil, fmt.Errorf("%w: %s is not installed from the bricks index, it cannot be pinned to a version", ErrInvalidAppBrick, id)
+		}
+		brick, _ := b.FindBrickByID(id)
+		return brick, nil
+	}
+
+	if err := ValidateBrickID(id); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidAppBrick, err)
+	}
+	if version != "" {
+		if _, err := ParseBrickVersion(version); err != nil {
+			return nil, fmt.Errorf("%w: invalid version %q for %s: %v", ErrInvalidAppBrick, version, id, err)
+		}
+	}
+	brick, _ := b.FindBrick(id, version)
+	return brick, nil
+}
+
+type AppBrickStatus string
+
+const (
+	AppBrickInstalled    AppBrickStatus = "installed"
+	AppBrickNotInstalled AppBrickStatus = "not_installed"
+	AppBrickNotFound     AppBrickStatus = "not_found"
+)
+
+// FindAppBrick returns the definition of a brick of an app, in the version the app pins it to,
+// and its status. The definition is nil if the status is AppBrickNotFound: a brick from the
+// bricks index that is not installed has a definition only in a release, which froze it.
+func (b *BricksIndex) FindAppBrick(id, version string) (*Brick, AppBrickStatus) {
+	brick, err := b.CheckAppBrick(id, version)
+	if err != nil || brick == nil {
+		return nil, AppBrickNotFound
+	}
+	// The definition a release froze is found whether the board installed the brick or not.
+	if brick.Source.IsIndex() && !b.IsInstalled(id, version) {
+		return brick, AppBrickNotInstalled
+	}
+	return brick, AppBrickInstalled
+}
+
+// ListBricks returns the bricks of the app, the built-in ones and the installed ones, sorted by name.
 // TODO: use iterator instead of returning a slice
 func (b *BricksIndex) ListBricks() []Brick {
 	bricks := slices.Concat(b.AppBricks, b.BuiltInBricks)
+	for _, installed := range b.installedBricks() {
+		// Skip an installed brick when an app brick or a built-in brick has the same id.
+		if !slices.ContainsFunc(bricks, func(brick Brick) bool { return brick.ID == installed.ID }) {
+			bricks = append(bricks, installed)
+		}
+	}
 	slices.SortFunc(bricks, func(a, b Brick) int {
-		return strings.Compare(a.Name, b.Name)
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
 	})
 	return bricks
+}
+
+// Search returns the bricks of ListBricks that contain every word of query, ignoring case.
+func (b *BricksIndex) Search(query string) []Brick {
+	return slices.DeleteFunc(b.ListBricks(), func(brick Brick) bool {
+		return !MatchesQuery(query, brick.ID, brick.Name, brick.Namespace, brick.Author, brick.Description)
+	})
+}
+
+// BrickVersion is a version of a brick, installed or released in the remote bricks index.
+type BrickVersion struct {
+	Version   string `json:"version"`
+	Installed bool   `json:"installed"`
+	// Size is the size in bytes of the release archive in the index, 0 if the version is not in it.
+	Size int64 `json:"size,omitempty"`
+	// Orphan reports whether the version is installed but no longer released in the index.
+	Orphan bool `json:"orphan"`
+}
+
+// Version returns the version the files of the brick are of, empty if it is not installed from
+// the remote bricks index.
+func (b Brick) Version() string {
+	if len(b.Versions) == 0 {
+		return ""
+	}
+	return b.Versions[0].Version
 }
 
 type BrickVariable struct {
@@ -113,9 +256,12 @@ func (r *RequiresServices) UnmarshalYAML(node ast.Node) error {
 type Brick struct {
 	ID                          string                    `yaml:"id"`
 	Name                        string                    `yaml:"name"`
+	Author                      string                    `yaml:"author,omitempty"`
 	Description                 string                    `yaml:"description"`
 	SupportedBoards             []string                  `yaml:"supported_boards,omitempty"`
 	Category                    string                    `yaml:"category,omitempty"`
+	RepoURL                     string                    `yaml:"brick_repo,omitempty"`
+	License                     string                    `yaml:"license,omitempty"`
 	RequiresDisplay             string                    `yaml:"requires_display,omitempty"`
 	Variables                   []BrickVariable           `yaml:"variables,omitempty"`
 	Ports                       []string                  `yaml:"ports,omitempty"`
@@ -127,7 +273,10 @@ type Brick struct {
 	RequiresServices            RequiresServices          `yaml:"requires_services,omitempty"`
 	ModelConfigurationVariables []string                  `yaml:"model_configuration_variables,omitempty"`
 
-	Source string `yaml:"-"`
+	Source    Source `yaml:"-"`
+	Namespace string `yaml:"-"`
+	// Versions are sorted from the newest; the files of the brick are of the first one.
+	Versions []BrickVersion `yaml:"-"`
 
 	FullPath     *paths.Path `yaml:"-"`
 	ComposeFile  *paths.Path `yaml:"-"` // brick_compose.yaml file path, optional
@@ -192,7 +341,8 @@ func (b Brick) GetPorts() []string {
 	return slices.Compact(ports)
 }
 
-func (b Brick) isAiBrick(platform platform.Platform) bool {
+// IsAIBrick reports whether the brick needs an AI model on the given platform.
+func (b Brick) IsAIBrick(platform platform.Platform) bool {
 	for _, mb := range b.ModelByBoard {
 		if mb.Platform == platform.BoardName && mb.Model != "" {
 			return true
@@ -286,7 +436,12 @@ func WriteBricksList(dir *paths.Path, bricks []Brick) error {
 }
 
 func Load(platform platform.Platform, path *paths.Path) (*BricksIndex, error) {
-	content, err := path.Join(bricksListFileName).Open()
+	file := path.Join(bricksListFileName)
+	if file.NotExist() {
+		slog.Info("bricks list not found, using an empty index", slog.String("path", file.String()))
+		return &BricksIndex{platform: platform}, nil
+	}
+	content, err := file.Open()
 	if err != nil {
 		return nil, err
 	}
@@ -301,54 +456,95 @@ func Load(platform platform.Platform, path *paths.Path) (*BricksIndex, error) {
 		if err != nil {
 			return nil, err
 		}
-		yamlIndex.Bricks[i].Source = "Arduino"
+		yamlIndex.Bricks[i].Source = BuiltIn
+		yamlIndex.Bricks[i].Namespace = namespace
 		yamlIndex.Bricks[i].FullPath = path
 		yamlIndex.Bricks[i].ReadmeFile = path.Join("docs", namespace, brickName, "README.md")
 		yamlIndex.Bricks[i].ExamplesPath = path.Join("examples", namespace, brickName)
 		yamlIndex.Bricks[i].DocsAPIPath = path.Join("api-docs", namespace, "app_bricks", brickName, "API.md")
-		yamlIndex.Bricks[i].RequireModel = yamlIndex.Bricks[i].isAiBrick(platform)
-
-		// Load main compose file and, if present, platform-specific compose files
-		var (
-			composePath     = path.Join("compose", namespace, brickName)
-			baseCompose     = composePath.Join("brick_compose.yaml")
-			specificCompose = composePath.Join(fmt.Sprintf("brick_compose.%s.yaml", platform.BoardName))
-		)
-		if platform.BoardName != "" && specificCompose.Exist() {
-			yamlIndex.Bricks[i].ComposeFile = specificCompose
-		} else if baseCompose.Exist() {
-			yamlIndex.Bricks[i].ComposeFile = baseCompose
-		}
-
-		// Extract ports from the compose file if it exists
-		if composeFile, ok := yamlIndex.Bricks[i].GetComposeFile(); ok {
-			if ports, err := composefile.ExtractPorts(composeFile); err == nil {
-				yamlIndex.Bricks[i].containerPorts = ports
-			} else {
-				slog.Warn("cannot extract ports from compose file, skipping", "brick_id", yamlIndex.Bricks[i].ID, "error", err)
-			}
-		}
-
-		// Resolve the board-specific model name, if any.
-		if platform.BoardName != "" {
-			idx := slices.IndexFunc(yamlIndex.Bricks[i].ModelByBoard, func(mb ModelsBoard) bool {
-				return mb.Platform == platform.BoardName
-			})
-			if idx != -1 {
-				yamlIndex.Bricks[i].ModelName = yamlIndex.Bricks[i].ModelByBoard[idx].Model
-			}
-		}
+		yamlIndex.Bricks[i].applyPlatform(platform, path.Join("compose", namespace, brickName))
 	}
 
 	yamlIndex.Bricks = slices.DeleteFunc(yamlIndex.Bricks, func(brick Brick) bool {
-		return platform.BoardName != "" &&
-			len(brick.SupportedBoards) != 0 &&
-			!slices.Contains(brick.SupportedBoards, platform.BoardName)
+		return !brick.SupportsBoard(platform)
 	})
 
 	return &BricksIndex{
 		BuiltInBricks: yamlIndex.Bricks,
+		platform:      platform,
 	}, nil
+}
+
+// LoadBrickDir loads the brick whose brick_config.yaml is in dir.
+func LoadBrickDir(platform platform.Platform, dir *paths.Path) (Brick, error) {
+	data, err := dir.Join(brickConfigFileName).ReadFile()
+	if err != nil {
+		return Brick{}, err
+	}
+	var brick Brick
+	if err := yaml.Unmarshal(data, &brick); err != nil {
+		return Brick{}, fmt.Errorf("invalid %s: %w", brickConfigFileName, err)
+	}
+	brick.FullPath = dir
+	brick.ReadmeFile = dir.Join("README.md")
+	brick.ExamplesPath = dir.Join("examples")
+	brick.DocsAPIPath = dir.Join("docs", "API.md")
+	brick.applyPlatform(platform, dir)
+	return brick, nil
+}
+
+// SupportsBoard reports whether the brick can run on the board of the platform.
+func (b Brick) SupportsBoard(platform platform.Platform) bool {
+	return supportsBoard(b.SupportedBoards, platform)
+}
+
+// applyPlatform sets the fields of the brick that depend on the platform. composeDir is
+// the folder holding its compose files.
+func (b *Brick) applyPlatform(platform platform.Platform, composeDir *paths.Path) {
+	b.resolveModel(platform)
+
+	// Load main compose file and, if present, platform-specific compose files
+	var (
+		baseCompose     = composeDir.Join("brick_compose.yaml")
+		specificCompose = composeDir.Join(fmt.Sprintf("brick_compose.%s.yaml", platform.BoardName))
+	)
+	if platform.BoardName != "" && specificCompose.Exist() {
+		b.ComposeFile = specificCompose
+	} else if baseCompose.Exist() {
+		b.ComposeFile = baseCompose
+	}
+
+	// Extract ports from the compose file if it exists
+	if composeFile, ok := b.GetComposeFile(); ok {
+		if ports, err := composefile.ExtractPorts(composeFile); err == nil {
+			b.containerPorts = ports
+		} else {
+			slog.Warn("cannot extract ports from compose file, skipping", "brick_id", b.ID, "error", err)
+		}
+	}
+}
+
+// resolveModel sets the fields of the brick about its model that depend on the platform.
+func (b *Brick) resolveModel(platform platform.Platform) {
+	b.RequireModel = b.IsAIBrick(platform)
+
+	// Resolve the board-specific model name, if any.
+	if platform.BoardName != "" {
+		idx := slices.IndexFunc(b.ModelByBoard, func(mb ModelsBoard) bool {
+			return mb.Platform == platform.BoardName
+		})
+		if idx != -1 {
+			b.ModelName = b.ModelByBoard[idx].Model
+		}
+	}
+}
+
+// supportsBoard reports whether a brick with the given supported boards can be used on the board
+// current board.
+func supportsBoard(supportedBoards []string, platform platform.Platform) bool {
+	return platform.BoardName == "" ||
+		len(supportedBoards) == 0 ||
+		slices.Contains(supportedBoards, platform.BoardName)
 }
 
 func ParseBrickID(brickID string) (namespace, name string, err error) {
@@ -357,4 +553,16 @@ func ParseBrickID(brickID string) (namespace, name string, err error) {
 		return "", "", errors.New("invalid ID")
 	}
 	return namespace, brickName, nil
+}
+
+// MatchesQuery reports whether every word of query is contained in the fields, ignoring case.
+// An empty query matches everything.
+func MatchesQuery(query string, fields ...string) bool {
+	text := strings.ToLower(strings.Join(fields, " "))
+	for _, term := range strings.Fields(strings.ToLower(query)) {
+		if !strings.Contains(text, term) {
+			return false
+		}
+	}
+	return true
 }

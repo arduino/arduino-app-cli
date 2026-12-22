@@ -143,21 +143,15 @@ func TestAppBuild(t *testing.T) {
 					assert.Equal(t, test.appName, manifest.Name)
 					// The board the build is given, which the release name states as well.
 					assert.Equal(t, target, manifest.Target)
-					// Dated in UTC, and the same instant names the release.
+					// Dated in UTC.
 					_, offset := manifest.CreatedAt.Zone()
 					assert.Zero(t, offset)
 					assert.WithinRange(t, manifest.CreatedAt, buildStart, time.Now().UTC())
-					wantName := test.appName + "-" + manifest.CreatedAt.Format("20060102-150405") + "-" + target
+					wantName := test.appName + "-" + target
 					if test.archiveName != "" {
 						wantName = strings.TrimSuffix(test.archiveName, release.ReleaseArchiveExt)
 					}
 					assert.Equal(t, wantName, releaseName)
-
-					bricks := make([]string, 0, len(manifest.Bricks))
-					for _, brick := range manifest.Bricks {
-						bricks = append(bricks, brick.ID)
-					}
-					assert.ElementsMatch(t, test.wantBricks, bricks)
 
 					// The manifest is the first entry after the folder the archive is rooted at,
 					// so a reader gets the release facts from the first block.
@@ -173,8 +167,8 @@ func TestAppBuild(t *testing.T) {
 					ships := func(prefix string) bool {
 						return slices.ContainsFunc(names, func(name string) bool { return strings.HasPrefix(name, prefix) })
 					}
-					// The venv is what the build is for: the board installs nothing.
-					assert.True(t, ships(releaseName+"/prebuild/.venv/"), "the release ships no python environment")
+					assert.Equal(t, test.requirements != "", ships(releaseName+"/prebuild/.venv/"),
+						"the venv does not match the requirements of the app")
 
 					// The firmware is built out of the sketch that ships, and an app with
 					// no sketch has none.

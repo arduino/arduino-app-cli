@@ -15,10 +15,11 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
+	"github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/jsonstream"
 	dockerClient "github.com/moby/moby/client"
 	"github.com/shirou/gopsutil/v4/disk"
 
@@ -39,15 +40,22 @@ func PullImages(ctx context.Context, docker dockerClient.APIClient, images []str
 	if progress == nil {
 		progress = func(string, int64, int64) {}
 	}
+	var imagesToPull []string
+	for _, image := range images {
+		present, err := HasImage(ctx, docker, image)
+		if err != nil {
+			return err
+		}
+		if !present {
+			imagesToPull = append(imagesToPull, image)
+		}
+	}
+	if len(imagesToPull) == 0 {
+		return nil
+	}
 	pulledImages, err := ListImages(ctx, docker)
 	if err != nil {
 		return err
-	}
-	imagesToPull := slices.DeleteFunc(slices.Clone(images), func(image string) bool {
-		return slices.Contains(pulledImages, image)
-	})
-	if len(imagesToPull) == 0 {
-		return nil
 	}
 
 	allLayers := make([]dockerImageLayer, 0, len(imagesToPull))
@@ -95,6 +103,18 @@ func PullImages(ctx context.Context, docker dockerClient.APIClient, images []str
 	return nil
 }
 
+// HasImage lets the engine resolve image references, including implicit latest tags.
+func HasImage(ctx context.Context, docker dockerClient.APIClient, image string) (bool, error) {
+	_, err := docker.ImageInspect(ctx, image)
+	if errors.Is(err, errdefs.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to inspect image %q: %w", image, err)
+	}
+	return true, nil
+}
+
 // ListImages reports every image the engine has, as name:version.
 func ListImages(ctx context.Context, docker dockerClient.APIClient) ([]string, error) {
 	images, err := docker.ImageList(ctx, dockerClient.ImageListOptions{})
@@ -108,6 +128,27 @@ func ListImages(ctx context.Context, docker dockerClient.APIClient) ([]string, e
 	}
 
 	return result, nil
+}
+
+// ImageID is the id of the image the reference names, empty if the engine does not have it.
+// Two references name the same image when they have the same id.
+func ImageID(ctx context.Context, docker dockerClient.APIClient, image string) (string, error) {
+	info, err := docker.ImageInspect(ctx, image)
+	if errors.Is(err, errdefs.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to inspect image %q: %w", image, err)
+	}
+	return info.ID, nil
+}
+
+// RemoveImageIfUnused removes the image unless a container, even a stopped one, uses it.
+func RemoveImageIfUnused(ctx context.Context, docker dockerClient.APIClient, image string) error {
+	if _, err := docker.ImageRemove(ctx, image, dockerClient.ImageRemoveOptions{PruneChildren: true}); err != nil {
+		return fmt.Errorf("failed to remove image %s: %w", image, err)
+	}
+	return nil
 }
 
 func RemoveImage(ctx context.Context, docker dockerClient.APIClient, imageName string) (int64, error) {
@@ -213,10 +254,15 @@ func pullImage(ctx context.Context, docker dockerClient.APIClient, imageName str
 				Current int64 `json:"current"`
 				Total   int64 `json:"total"`
 			} `json:"progressDetail"`
+			Error *jsonstream.Error `json:"errorDetail"`
 		}
 
 		var payload Payload
 		if err := json.Unmarshal(scanner.Bytes(), &payload); err == nil {
+			// Once the stream has started, the engine reports a failed pull here.
+			if payload.Error != nil {
+				return payload.Error
+			}
 			// Accumulate the downloaded bytes across all layers/images and report
 			// the global download progress.
 			downloaded := min(updateLayerProgress(layerProgress, payload.Status, payload.ID, payload.ProgressDetail.Current), totalBytes)
