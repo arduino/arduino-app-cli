@@ -38,7 +38,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # macOS: appbook and diskusage only, because the rest of pkg needs Docker, not available on macOS runners.
+        os: [ubuntu-latest, windows-latest, macos-latest]
 
     steps:
       - name: install dependencies [Linux]
@@ -56,4 +57,17 @@ jobs:
           go-version-file: go.mod
 
       - name: Run `pkg` tests
+        if: runner.os != 'macOS'
         run: go tool task test:pkg
+
+      - name: Run `pkg/appbook` and `pkg/x/diskusage` tests [macOS]
+        if: runner.os == 'macOS'
+        run: go test -race ./pkg/appbook/... ./pkg/x/diskusage/...
+
+      # Linux only, because wasm tests run in node, whatever the OS, and $(...) needs bash.
+      - name: Run `pkg/appbook` and `pkg/x/diskusage` tests in wasm
+        if: runner.os == 'Linux'
+        env:
+          GOOS: js
+          GOARCH: wasm
+        run: go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./pkg/appbook/... ./pkg/x/diskusage/...
