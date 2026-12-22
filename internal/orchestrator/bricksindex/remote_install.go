@@ -16,7 +16,6 @@ import (
 	"io"
 	"os"
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/arduino/go-paths-helper"
@@ -73,100 +72,6 @@ func ParseBrickVersion(version string) (*semver.Version, error) {
 		return nil, errors.New("missing version")
 	}
 	return semver.Parse(version)
-}
-
-// FindBrick returns the brick with the given id.
-func (idx *RemoteIndex) FindBrick(id string) (*RemoteBrick, error) {
-	bricks := idx.bricks()
-	for i := range bricks {
-		if bricks[i].ID == id {
-			return &bricks[i], nil
-		}
-	}
-	return nil, fmt.Errorf("%w: %s", ErrBrickNotFound, id)
-}
-
-// FindBrickRelease returns the brick with the given id and its release to install.
-// The release must support the board.
-func (idx *RemoteIndex) FindBrickRelease(id string, version *semver.Version, platform platform.Platform) (*RemoteBrick, *RemoteRelease, error) {
-	brick, err := idx.FindBrick(id)
-	if err != nil {
-		return nil, nil, err
-	}
-	if version != nil {
-		release, err := brick.FindRelease(version, platform)
-		if err != nil {
-			return nil, nil, err
-		}
-		return brick, release, nil
-	}
-	latest := brick.latestRelease()
-	if latest == nil {
-		return nil, nil, fmt.Errorf("%w: %s has no releases", ErrReleaseNotFound, id)
-	}
-	if !latest.SupportsBoard(platform) {
-		return nil, nil, fmt.Errorf("%w: the latest version of %s, %s, does not support %s", ErrUnsupportedBoard, id, latest.Version, platform.BoardName)
-	}
-	return brick, latest, nil
-}
-
-// latestRelease returns the release with the highest version, whatever the boards it supports,
-// or nil if the brick has no releases.
-func (b *RemoteBrick) latestRelease() *RemoteRelease {
-	var latest *RemoteRelease
-	for i := range b.Releases {
-		if r := &b.Releases[i]; latest == nil || r.Version.GreaterThan(latest.Version) {
-			latest = r
-		}
-	}
-	return latest
-}
-
-// FindRelease returns the release with the given version or, if version is nil,
-// the latest release that supports the board of platform.
-func (b *RemoteBrick) FindRelease(version *semver.Version, platform platform.Platform) (*RemoteRelease, error) {
-	if version == nil {
-		if latest := b.Latest(platform); latest != nil {
-			return latest, nil
-		}
-		return nil, fmt.Errorf("%w: no release of %s supports %s", ErrUnsupportedBoard, b.ID, platform.BoardName)
-	}
-	for i := range b.Releases {
-		r := &b.Releases[i]
-		if !r.Version.Equal(version) {
-			continue
-		}
-		if !r.SupportsBoard(platform) {
-			return nil, fmt.Errorf("%w: %s@%s does not support %s", ErrUnsupportedBoard, b.ID, version, platform.BoardName)
-		}
-		return r, nil
-	}
-	return nil, fmt.Errorf("%w: %s@%s", ErrReleaseNotFound, b.ID, version)
-}
-
-// Latest returns the release with the highest version that supports the board of platform,
-// or nil if there is none.
-func (b *RemoteBrick) Latest(platform platform.Platform) *RemoteRelease {
-	var latest *RemoteRelease
-	for i := range b.Releases {
-		r := &b.Releases[i]
-		if r.SupportsBoard(platform) && (latest == nil || r.Version.GreaterThan(latest.Version)) {
-			latest = r
-		}
-	}
-	return latest
-}
-
-// SupportedReleases returns the releases that support the board of platform, sorted by version.
-func (b *RemoteBrick) SupportedReleases(platform platform.Platform) []*RemoteRelease {
-	var res []*RemoteRelease
-	for i := range b.Releases {
-		if b.Releases[i].SupportsBoard(platform) {
-			res = append(res, &b.Releases[i])
-		}
-	}
-	slices.SortFunc(res, func(a, b *RemoteRelease) int { return a.Version.CompareTo(b.Version) })
-	return res
 }
 
 // splitBrickID returns the namespace and the name of the brick, checking that both can be used as folder names.

@@ -10,11 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"slices"
 
 	"github.com/arduino/go-paths-helper"
 	yaml "github.com/goccy/go-yaml"
-	semver "go.bug.st/relaxed-semver"
 
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
@@ -93,18 +91,6 @@ func LoadRelease(platform platform.Platform, dir, bricksDir *paths.Path) (*Brick
 	return index.WithInstalledBricks(bricksDir), nil
 }
 
-// findFrozenBrick returns the frozen config of the brick in the given version.
-func (b *BricksIndex) findFrozenBrick(id string, v *semver.Version) (Brick, bool) {
-	idx := slices.IndexFunc(b.frozenBricks, func(brick Brick) bool {
-		frozen, err := semver.Parse(brick.Version())
-		return brick.ID == id && err == nil && frozen.Equal(v)
-	})
-	if idx == -1 {
-		return Brick{}, false
-	}
-	return b.frozenBricks[idx], true
-}
-
 // loadFrozenBricks reads the configs frozen in dir. A missing file is a release without bricks
 // from the bricks index.
 func loadFrozenBricks(platform platform.Platform, dir *paths.Path) ([]Brick, error) {
@@ -140,26 +126,4 @@ func loadFrozenBricks(platform platform.Platform, dir *paths.Path) ([]Brick, err
 		}
 	}
 	return bricks, nil
-}
-
-// withInstalledFiles returns the config a release froze with the files of the brick, if the
-// version it is pinned to is installed. The config is the frozen one even if the installed
-// copy declares another: the release runs as the app it was built from.
-func (b *BricksIndex) withInstalledFiles(frozen Brick) Brick {
-	v, err := semver.Parse(frozen.Version())
-	if err != nil {
-		return frozen
-	}
-	installed, found := b.findInstalledVersion(frozen.ID, v)
-	if !found {
-		return frozen
-	}
-	frozen.FullPath = installed.FullPath
-	frozen.ComposeFile = installed.ComposeFile
-	frozen.ReadmeFile = installed.ReadmeFile
-	frozen.ExamplesPath = installed.ExamplesPath
-	frozen.DocsAPIPath = installed.DocsAPIPath
-	frozen.containerPorts = installed.containerPorts
-	frozen.Versions = installed.Versions
-	return frozen
 }

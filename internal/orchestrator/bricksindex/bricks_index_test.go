@@ -6,6 +6,7 @@
 package bricksindex
 
 import (
+	"fmt"
 	"os"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	semver "go.bug.st/relaxed-semver"
 
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/peripherals"
 	"github.com/arduino/arduino-app-cli/internal/platform"
@@ -1135,4 +1137,170 @@ func TestCheckAppBrick(t *testing.T) {
 			require.Equal(t, test.want, brick.Name+"@"+brick.Version())
 		})
 	}
+}
+
+func TestSearch(t *testing.T) {
+	release := func(version string, boards ...string) RemoteRelease {
+		return RemoteRelease{Version: semver.MustParse(version), SupportedBoards: boards}
+	}
+	index := &RemoteIndex{Bricks: []RemoteBrick{
+		{
+			ID: "sensorlab:air_quality", Name: "Air Quality Monitor", Namespace: "sensorlab", Author: "SensorLab",
+			Description: "Read air quality metrics from I2C sensors.",
+			Releases:    []RemoteRelease{release("0.3.1")},
+		},
+		{
+			ID: "acme:camera", Name: "Camera Brick", Namespace: "acme", Author: "ACME Corporation",
+			Description: "Capture frames from USB cameras.",
+			Releases:    []RemoteRelease{release("1.0.0"), release("1.1.0"), release("2.0.0", "ventunoq")},
+		},
+		{
+			ID: "acme:audio", Name: "Audio", Namespace: "acme", Author: "ACME Corporation",
+			Releases: []RemoteRelease{release("1.0.0", "ventunoq")},
+		},
+	}}
+
+	ids := func(bricks []*RemoteBrick) []string {
+		res := make([]string, 0, len(bricks))
+		for _, b := range bricks {
+			res = append(res, b.ID)
+		}
+		return res
+	}
+
+	unoq := platform.Platform{BoardName: "unoq"}
+	tests := []struct {
+		query    string
+		platform platform.Platform
+		want     []string
+	}{
+		{"", unoq, []string{"acme:camera", "sensorlab:air_quality"}},
+		{"", platform.Platform{BoardName: "ventunoq"}, []string{"acme:audio", "acme:camera", "sensorlab:air_quality"}},
+		{"", platform.Platform{}, []string{"acme:audio", "acme:camera", "sensorlab:air_quality"}},
+		{"CAMERA", unoq, []string{"acme:camera"}},
+		{"usb frames", unoq, []string{"acme:camera"}},
+		{"usb sensors", unoq, []string{}},
+		{"corporation", unoq, []string{"acme:camera"}},
+		{"i2c", unoq, []string{"sensorlab:air_quality"}},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%q board=%q", tt.query, tt.platform.BoardName), func(t *testing.T) {
+			require.Equal(t, tt.want, ids(index.Search(tt.query, tt.platform)))
+		})
+	}
+}
+
+func TestFindBrick(t *testing.T) {
+	bricksDir := paths.New(t.TempDir())
+	write := func(folder, config string) { writeInstalledBrick(t, bricksDir, folder, config) }
+	write("acme/camera/1.0.0", "id: acme:camera\nname: Camera 1.0\n")
+	write("acme/camera/1.2.0", "id: acme:camera\nname: Camera 1.2\n")
+	write("acme/camera/2.0.0", "id: acme:camera\nname: Camera 2.0\nsupported_boards: [other]\n")
+	write("acme/broken/1.0.0", "id: acme:other\n")
+	write("acme/local/1.0.0", "id: acme:local\nname: Installed local\n")
+	write("arduino/builtin/1.0.0", "id: arduino:builtin\nname: Installed built-in\n")
+	index := &BricksIndex{
+		platform:      platform.Platform{BoardName: "unoq"},
+		AppBricks:     []Brick{{ID: "acme:local", Name: "Local"}},
+		BuiltInBricks: []Brick{{ID: "arduino:builtin", Name: "Built-in"}},
+	}
+	index.WithInstalledBricks(bricksDir)
+
+	tests := []struct {
+		name, id, version string
+		want              string // name@version of the brick found, empty if not found
+	}{
+		{"unpinned is the latest installed that supports the board", "acme:camera", "", "Camera 1.2@1.2.0"},
+		{"pinned is that version", "acme:camera", "1.0.0", "Camera 1.0@1.0.0"},
+		{"the version is compared as semver", "acme:camera", "1.2", "Camera 1.2@1.2.0"},
+		{"a pinned version that is not installed does not fall back", "acme:camera", "1.1.0", ""},
+		{"a pinned version that does not support the board", "acme:camera", "2.0.0", ""},
+		{"an invalid installed brick", "acme:broken", "1.0.0", ""},
+		{"a brick that is not installed", "acme:audio", "1.0.0", ""},
+		// local > built-in > installed: a pinned version never reaches an installed copy.
+		{"an unpinned local brick", "acme:local", "", "Local@"},
+		{"a pinned local brick", "acme:local", "1.0.0", ""},
+		{"an unpinned built-in brick", "arduino:builtin", "", "Built-in@"},
+		{"a pinned built-in brick", "arduino:builtin", "1.0.0", ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			brick, found := index.FindBrick(test.id, test.version)
+			if test.want == "" {
+				require.False(t, found)
+				return
+			}
+			require.True(t, found)
+			var version string
+			if len(brick.Versions) > 0 {
+				version = brick.Versions[0].Version
+			}
+			require.Equal(t, test.want, brick.Name+"@"+version)
+		})
+	}
+}
+
+func TestFindBrickRelease(t *testing.T) {
+	release := func(version string, boards ...string) RemoteRelease {
+		return RemoteRelease{Version: semver.MustParse(version), SupportedBoards: boards}
+	}
+	index := &RemoteIndex{Bricks: []RemoteBrick{
+		{ID: "acme:camera", Releases: []RemoteRelease{release("1.10.0", "ventunoq"), release("1.2.0"), release("1.9.0", "unoq", "ventunoq")}},
+		{ID: "acme:audio", Releases: []RemoteRelease{release("1.0.0", "ventunoq")}},
+		{ID: "acme:empty"},
+	}}
+	unoq := platform.Platform{BoardName: "unoq"}
+
+	tests := []struct {
+		name     string
+		id       string
+		version  string
+		platform platform.Platform
+		want     string
+		wantErr  error
+	}{
+		{"latest release, compared as semver", "acme:camera", "", platform.Platform{BoardName: "ventunoq"}, "1.10.0", nil},
+		// An older release that supports the board is not chosen instead.
+		{"latest release not supported", "acme:camera", "", unoq, "", ErrUnsupportedBoard},
+		{"any board without a board name", "acme:camera", "", platform.Platform{}, "1.10.0", nil},
+		{"given version", "acme:camera", "1.2.0", unoq, "1.2.0", nil},
+		{"given version, compared as semver", "acme:camera", "1.2", unoq, "1.2.0", nil},
+		{"given version not supported", "acme:camera", "1.10.0", unoq, "", ErrUnsupportedBoard},
+		{"no release supported", "acme:audio", "", unoq, "", ErrUnsupportedBoard},
+		{"missing version", "acme:camera", "9.9.9", unoq, "", ErrReleaseNotFound},
+		{"no releases", "acme:empty", "", unoq, "", ErrReleaseNotFound},
+		{"missing brick", "acme:missing", "", unoq, "", ErrBrickNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var version *semver.Version
+			if tt.version != "" {
+				version = semver.MustParse(tt.version)
+			}
+			brick, release, err := index.FindBrickRelease(tt.id, version, tt.platform)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.Nil(t, brick)
+				require.Nil(t, release)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.id, brick.ID)
+			require.Equal(t, tt.want, release.Version.String())
+		})
+	}
+
+	// The resolution of the bricks of an app falls back to the latest release that supports the board.
+	camera, err := index.FindBrick("acme:camera")
+	require.NoError(t, err)
+	latestSupported, err := camera.FindRelease(nil, unoq)
+	require.NoError(t, err)
+	require.Equal(t, "1.9.0", latestSupported.Version.String())
+
+	releases := camera.SupportedReleases(unoq)
+	versions := make([]string, 0, len(releases))
+	for _, r := range releases {
+		versions = append(versions, r.Version.String())
+	}
+	require.Equal(t, []string{"1.2.0", "1.9.0"}, versions)
 }

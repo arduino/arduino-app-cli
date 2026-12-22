@@ -18,16 +18,13 @@ import (
 	"net/url"
 	"path"
 	"regexp"
-	"slices"
 	"time"
 
 	"github.com/arduino/go-paths-helper"
 	"github.com/codeclysm/extract/v4"
 	"go.bug.st/downloader/v3"
-	semver "go.bug.st/relaxed-semver"
 
 	"github.com/arduino/arduino-app-cli/internal/fatomic"
-	"github.com/arduino/arduino-app-cli/internal/platform"
 	"github.com/arduino/arduino-app-cli/internal/security"
 )
 
@@ -38,14 +35,6 @@ const RemoteIndexMaxAge = time.Hour
 var ErrIndexNotFound = errors.New("bricks index not found, run 'arduino-app-cli brick update-index' to download it")
 
 var validBrickIDPart = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-
-type RemoteIndex struct {
-	Bricks []RemoteBrick `json:"bricks"`
-
-	// dir is the folder of the saved index, nil if the index is not read from disk. When set,
-	// the index is read on every query, so an index updated after it is created is found too.
-	dir *paths.Path
-}
 
 // NewRemoteIndex returns an index that reads the index saved in dir on every query.
 // A missing or invalid saved index has no bricks.
@@ -69,46 +58,6 @@ func (idx *RemoteIndex) bricks() []RemoteBrick {
 		return nil
 	}
 	return saved.Bricks
-}
-
-// IsOrphan reports whether a brick installed from the index is no longer in it.
-// Without an index to compare with (missing, invalid or empty), no brick is an orphan.
-func (idx *RemoteIndex) IsOrphan(brick Brick) bool {
-	bricks := idx.bricks()
-	if len(bricks) == 0 {
-		return false
-	}
-	return !slices.ContainsFunc(bricks, func(b RemoteBrick) bool { return b.ID == brick.ID })
-}
-
-// RemoteBrick is a brick in the bricks index, with its releases.
-type RemoteBrick struct {
-	ID          string          `json:"id"`
-	Namespace   string          `json:"namespace"`
-	Author      string          `json:"author"`
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	RepoURL     string          `json:"brick_repo,omitempty"`
-	License     string          `json:"license,omitempty"`
-	Releases    []RemoteRelease `json:"releases"`
-}
-
-// RemoteRelease is a release of a brick in the bricks index.
-type RemoteRelease struct {
-	Version *semver.Version `json:"version"`
-	URL     string          `json:"url"`
-	// Hash is the SHA-256 of the archive, in hex.
-	Hash string `json:"hash"`
-	Size int64  `json:"size"`
-	// ReadmeURL is the web page of the README of the release, optional.
-	ReadmeURL string `json:"readme_url,omitempty"`
-	// SupportedBoards is empty when the release supports every board.
-	SupportedBoards []string `json:"supported_boards,omitempty"`
-}
-
-// SupportsBoard reports whether the release can be used on the board of platform.
-func (r RemoteRelease) SupportsBoard(platform platform.Platform) bool {
-	return supportsBoard(r.SupportedBoards, platform)
 }
 
 // LoadRemoteIndex reads the index saved in dir. It returns ErrIndexNotFound if it was never downloaded.
