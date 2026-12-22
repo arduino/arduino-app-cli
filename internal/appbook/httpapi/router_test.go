@@ -30,7 +30,7 @@ import (
 
 func TestRouter(t *testing.T) {
 	tmp := paths.New(t.TempDir())
-	cfg := config.New(tmp.Join("apps"), tmp.Join("data"), tmp.Join("assets"))
+	cfg := config.New(tmp.Join("apps"), tmp.Join("data"), config.RunnerVersion)
 	plat := platform.Platform{BoardName: "unoq"}
 	idProvider := appid.NewAppProvider(cfg, plat)
 	var hooks Hooks
@@ -139,7 +139,7 @@ func TestRouter(t *testing.T) {
 
 func TestRouterWithoutStatus(t *testing.T) {
 	tmp := paths.New(t.TempDir())
-	cfg := config.New(tmp.Join("apps"), tmp.Join("data"), tmp.Join("assets"))
+	cfg := config.New(tmp.Join("apps"), tmp.Join("data"), config.RunnerVersion)
 	plat := platform.Platform{BoardName: "unoq"}
 	idProvider := appid.NewAppProvider(cfg, plat)
 	_, err := appbook.CreateApp(appbook.CreateAppRequest{Name: "app1"}, &bricksindex.BricksIndex{}, idProvider, cfg)

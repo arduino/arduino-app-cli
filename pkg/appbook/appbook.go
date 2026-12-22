@@ -23,12 +23,14 @@ import (
 type Config struct {
 	// AppsDir holds the apps the user edits.
 	AppsDir string
-	// DataDir holds the examples, the installed releases, the default app and, in assets, the bricks catalog.
+	// DataDir holds the examples, the installed releases, the default app and, in assets/<Version>, the bricks catalog.
 	DataDir string
+	// Version is the version of the python runner whose bricks catalog is served, as on a board.
+	Version string
 }
 
 // New serves the app CRUD on the directories of cfg.
-// DataDir must hold assets/bricks-list.yaml. Relative directories are made absolute.
+// DataDir must hold assets/<Version>/bricks-list.yaml. Relative directories are made absolute.
 func New(cfg Config) (http.Handler, error) {
 	appsDir, err := absDir("AppsDir", cfg.AppsDir)
 	if err != nil {
@@ -38,7 +40,10 @@ func New(cfg Config) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := config.New(appsDir, dataDir, dataDir.Join("assets"))
+	if cfg.Version == "" {
+		return nil, fmt.Errorf("appbook: Version is empty")
+	}
+	c := config.New(appsDir, dataDir, cfg.Version)
 	plat := platform.Platform{}
 	bricksIndex, err := bricksindex.Load(plat, c.AssetDir())
 	if err != nil {

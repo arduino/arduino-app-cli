@@ -18,13 +18,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// testVersion is the runner version of the catalogs of the tests.
+const testVersion = "0.14.1"
+
 // The CRUD over HTTP, as a caller of the package sees it.
 func TestNew(t *testing.T) {
 	tmp := t.TempDir()
-	assets := filepath.Join(tmp, "data", "assets")
+	assets := filepath.Join(tmp, "data", "assets", testVersion)
 	require.NoError(t, os.MkdirAll(assets, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(assets, "bricks-list.yaml"), []byte("bricks: []\n"), 0o600))
-	router, err := New(Config{AppsDir: filepath.Join(tmp, "apps"), DataDir: filepath.Join(tmp, "data")})
+	router, err := New(Config{AppsDir: filepath.Join(tmp, "apps"), DataDir: filepath.Join(tmp, "data"), Version: testVersion})
 	require.NoError(t, err)
 	serve := func(method, path, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -61,13 +64,36 @@ func TestNewRejectsBadConfig(t *testing.T) {
 	require.ErrorContains(t, err, "AppsDir is empty")
 	_, err = New(Config{AppsDir: t.TempDir()})
 	require.ErrorContains(t, err, "DataDir is empty")
+	_, err = New(Config{AppsDir: t.TempDir(), DataDir: t.TempDir()})
+	require.ErrorContains(t, err, "Version is empty")
+}
+
+func TestNewReadsTheCatalogOfVersion(t *testing.T) {
+	tmp := t.TempDir()
+	writeCatalog := func(version, brickID string) {
+		dir := filepath.Join(tmp, "data", "assets", version)
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "bricks-list.yaml"),
+			[]byte("bricks:\n- id: "+brickID+"\n  name: "+brickID+"\n"), 0o600))
+	}
+	writeCatalog(testVersion, "arduino:current")
+	writeCatalog("0.0.1", "arduino:old")
+	router, err := New(Config{AppsDir: filepath.Join(tmp, "apps"), DataDir: filepath.Join(tmp, "data"), Version: testVersion})
+	require.NoError(t, err)
+	status := func(path string) int {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		return rec.Code
+	}
+	require.Equal(t, http.StatusOK, status("/v1/bricks/arduino:current"))
+	require.Equal(t, http.StatusNotFound, status("/v1/bricks/arduino:old"))
 }
 
 func TestNewRelativeDirs(t *testing.T) {
 	t.Chdir(t.TempDir())
-	require.NoError(t, os.MkdirAll(filepath.Join("data", "assets"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join("data", "assets", "bricks-list.yaml"), []byte("bricks: []\n"), 0o600))
-	router, err := New(Config{AppsDir: "apps", DataDir: "data"})
+	require.NoError(t, os.MkdirAll(filepath.Join("data", "assets", testVersion), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join("data", "assets", testVersion, "bricks-list.yaml"), []byte("bricks: []\n"), 0o600))
+	router, err := New(Config{AppsDir: "apps", DataDir: "data", Version: testVersion})
 	require.NoError(t, err)
 
 	rec := httptest.NewRecorder()
@@ -82,7 +108,7 @@ func TestNewRelativeDirs(t *testing.T) {
 
 func TestNewThirdPartyBricks(t *testing.T) {
 	tmp := t.TempDir()
-	assets := filepath.Join(tmp, "data", "assets")
+	assets := filepath.Join(tmp, "data", "assets", testVersion)
 	require.NoError(t, os.MkdirAll(assets, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(assets, "bricks-list.yaml"), []byte("bricks: []\n"), 0o600))
 	// A third-party brick installed in DataDir, as the daemon installs it.
@@ -91,7 +117,7 @@ func TestNewThirdPartyBricks(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(installed, "brick_config.yaml"),
 		[]byte("id: acme:weather\nname: Weather\nvariables:\n  - name: CITY\n    default_value: x\n"), 0o600))
 
-	router, err := New(Config{AppsDir: filepath.Join(tmp, "apps"), DataDir: filepath.Join(tmp, "data")})
+	router, err := New(Config{AppsDir: filepath.Join(tmp, "apps"), DataDir: filepath.Join(tmp, "data"), Version: testVersion})
 	require.NoError(t, err)
 	serve := func(method, path, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
