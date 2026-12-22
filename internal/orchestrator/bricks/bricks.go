@@ -523,7 +523,7 @@ func (s *Service) LocalBrickRename(appCurrent app.Editable, oldID, newID, newNam
 		return LocalBrickRenameResult{}, ErrBrickNotFound
 	}
 
-	if _, exist := s.bricksIndex.WithAppBricks(appCurrent.LocalBricks).FindBrickByID(newID); exist {
+	if slices.ContainsFunc(appCurrent.LocalBricks, func(b bricksindex.Brick) bool { return b.ID == newID }) {
 		return LocalBrickRenameResult{}, ErrBrickIDConflict
 	}
 

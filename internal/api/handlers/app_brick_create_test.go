@@ -245,7 +245,7 @@ func TestHandleAppLocalBrickCreate(t *testing.T) {
 		require.Equal(t, http.StatusConflict, w.Code)
 		var errResp models.ErrorResponse
 		require.NoError(t, json.NewDecoder(w.Body).Decode(&errResp))
-		require.Equal(t, "a brick with the same id 'my_test' already exists", errResp.Details)
+		require.Equal(t, "a local brick with the same id 'my_test' already exists", errResp.Details)
 		require.False(t, testAppDir.Join("bricks", "my_test").Exist())
 	})
 
