@@ -15,7 +15,6 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
-	"github.com/arduino/arduino-app-cli/internal/orchestrator/modelsindex"
 )
 
 func TestSearch(t *testing.T) {
@@ -34,7 +33,7 @@ func TestSearch(t *testing.T) {
 		{ID: "acme:weather", Namespace: "acme", Name: "Weather", Description: "forecast with pwm", RepoURL: "https://github.com/acme/weather", License: "MIT", Releases: []bricksindex.RemoteRelease{release("1.0.0"), release("1.2.0")}},
 		{ID: "acme:radio", Namespace: "acme", Name: "Radio", Description: "radio receiver", RepoURL: "https://github.com/acme/radio", License: "MPL-2.0", Releases: []bricksindex.RemoteRelease{release("0.1.0")}},
 	}}
-	svc := NewService(&modelsindex.ModelsIndex{}, bricksIndex.WithInstalledBricks(bricksDir), remoteIndex)
+	svc := NewService(NoModelLookup, bricksIndex.WithInstalledBricks(bricksDir), remoteIndex)
 
 	find := func(res BrickListResult, id string) *BrickListItem {
 		for i := range res.Bricks {

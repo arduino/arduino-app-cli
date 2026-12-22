@@ -58,6 +58,26 @@ type sseFlusher interface {
 	io.Writer
 }
 
+// SSELog is the data of a MessageEvent: a line of output.
+type SSELog struct {
+	Message string `json:"message"`
+}
+
+// SSEProgress is the data of a ProgressEvent: Current of Total bytes of Name.
+type SSEProgress struct {
+	Name     string  `json:"name"`
+	Total    int64   `json:"total"`
+	Current  int64   `json:"current"`
+	Progress float32 `json:"progress"`
+}
+
+// SSESender is the part of an SSEStream that sends events. An interface so a test can record the
+// events without an http.ResponseWriter and the stream's goroutine.
+type SSESender interface {
+	Send(event SSEEvent)
+	SendError(event SSEErrorData)
+}
+
 type SSEStream struct {
 	sseFlusher sseFlusher
 
@@ -71,10 +91,12 @@ type SSEStream struct {
 }
 
 func NewSSEStream(ctx context.Context, w http.ResponseWriter) (*SSEStream, error) {
-	// set the write deadline to avoid the connection to be closed by the server
-	err := w.(interface{ SetWriteDeadline(time.Time) error }).SetWriteDeadline(time.Time{})
-	if err != nil {
-		return nil, fmt.Errorf("failed to set write deadline: %w", err)
+	// set the write deadline to avoid the connection to be closed by the server. A writer of no
+	// net/http server, such as one of an in-process or wasm host, has no deadline to set.
+	if dw, ok := w.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		if err := dw.SetWriteDeadline(time.Time{}); err != nil {
+			return nil, fmt.Errorf("failed to set write deadline: %w", err)
+		}
 	}
 
 	flusher, ok := w.(sseFlusher)

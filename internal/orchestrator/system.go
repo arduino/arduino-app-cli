@@ -13,15 +13,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"slices"
 	"strings"
 
 	"github.com/arduino/arduino-cli/commands"
 	rpc "github.com/arduino/arduino-cli/rpc/cc/arduino/cli/commands/v1"
 	"github.com/arduino/go-paths-helper"
-	"github.com/compose-spec/compose-go/v2/loader"
-	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/cli/cli/command"
 	yaml "github.com/goccy/go-yaml"
 	"github.com/moby/moby/api/types/container"
@@ -31,6 +28,7 @@ import (
 
 	"github.com/arduino/arduino-app-cli/cmd/feedback"
 	"github.com/arduino/arduino-app-cli/internal/buildtag"
+	"github.com/arduino/arduino-app-cli/internal/composefile"
 	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
 	"github.com/arduino/arduino-app-cli/internal/fatomic"
 	"github.com/arduino/arduino-app-cli/internal/helpers"
@@ -183,7 +181,7 @@ func getAllSupportedBrickImages(bricksIndex *bricksindex.BricksIndex, servicesIn
 
 // extractImagesFromCompose returns the images of the compose file that are ours.
 func extractImagesFromCompose(composeFile *paths.Path) ([]string, error) {
-	images, err := composeImages(composeFile)
+	images, err := composefile.Images(composeFile)
 	if err != nil {
 		return nil, err
 	}
@@ -194,33 +192,6 @@ func extractImagesFromCompose(composeFile *paths.Path) ([]string, error) {
 		}
 		return false
 	}), nil
-}
-
-// composeImages returns all the images of the compose file.
-func composeImages(composeFile *paths.Path) ([]string, error) {
-	var result []string
-
-	content, err := composeFile.ReadFile()
-	if err != nil {
-		return nil, err
-	}
-	prj, err := loader.LoadWithContext(
-		context.Background(),
-		types.ConfigDetails{
-			WorkingDir:  composeFile.Parent().String(),
-			ConfigFiles: []types.ConfigFile{{Content: content}},
-			Environment: types.NewMapping(os.Environ()),
-		},
-		func(o *loader.Options) { o.SetProjectName("default", false) },
-		loader.WithSkipValidation, // avoid os.Getwd() in schema validation, which fails when CWD is missing (e.g. during .deb postinst)
-	)
-	if err != nil {
-		return nil, err
-	}
-	for _, v := range prj.Services {
-		result = append(result, v.Image)
-	}
-	return result, nil
 }
 
 // isOurImage states if an image is one of ours, past ones included: what to pull, and
@@ -379,7 +350,7 @@ func getReleaseImages(cfg config.Configuration) ([]string, error) {
 			errs = errors.Join(errs, fmt.Errorf("cannot load the release %s: %w", releasePath.Base(), err))
 			continue
 		}
-		releaseImages, err := composeImages(release.AppComposeFilePath())
+		releaseImages, err := composefile.Images(release.AppComposeFilePath())
 		if err != nil {
 			errs = errors.Join(errs, fmt.Errorf("cannot read the images of the release %s: %w", releasePath.Base(), err))
 			continue

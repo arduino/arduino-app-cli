@@ -14,11 +14,11 @@ import (
 	"time"
 
 	"github.com/shirou/gopsutil/v4/cpu"
-	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/mem"
 
 	"github.com/arduino/arduino-app-cli/internal/helpers"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
+	"github.com/arduino/arduino-app-cli/pkg/x/diskusage"
 )
 
 type SystemResource interface {
@@ -89,13 +89,14 @@ func SystemResources(ctx context.Context, cfg config.Configuration, resourceCfg 
 
 	diskPaths := []string{"/", "/tmp", cfg.AppsDir().Parent().String()}
 	for _, path := range diskPaths {
-		diskStats, err := disk.Usage(path)
-		if err != nil && !errors.Is(err, syscall.ENOENT) {
+		stat, err := diskusage.Get(path)
+		if errors.Is(err, syscall.ENOENT) {
+			continue
+		}
+		if err != nil {
 			return helpers.EmptyIter[SystemResource](), err
 		}
-		if diskStats != nil {
-			firstMessagesToSend = append(firstMessagesToSend, &SystemDiskResource{Path: path, Used: diskStats.Used, Total: diskStats.Total})
-		}
+		firstMessagesToSend = append(firstMessagesToSend, &SystemDiskResource{Path: path, Used: stat.Used, Total: stat.Total})
 	}
 
 	return func(yield func(SystemResource) bool) {
@@ -145,12 +146,12 @@ func SystemResources(ctx context.Context, cfg config.Configuration, resourceCfg 
 				}
 			case <-diskTicker.C:
 				for _, path := range diskPaths {
-					diskStats, err := disk.Usage(path)
+					stat, err := diskusage.Get(path)
 					if err != nil {
 						slog.Warn("Failed to get disk usage", "path", path, "error", err)
 						continue
 					}
-					if !yield(&SystemDiskResource{Path: path, Used: diskStats.Used, Total: diskStats.Total}) {
+					if !yield(&SystemDiskResource{Path: path, Used: stat.Used, Total: stat.Total}) {
 						return
 					}
 				}

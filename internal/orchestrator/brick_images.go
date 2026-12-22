@@ -21,6 +21,8 @@ import (
 	"go.bug.st/f"
 	semver "go.bug.st/relaxed-semver"
 
+	"github.com/arduino/arduino-app-cli/internal/appbook"
+	"github.com/arduino/arduino-app-cli/internal/composefile"
 	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
@@ -32,7 +34,7 @@ import (
 // BrickImages returns the images the brick runs on the board: the ones of its compose file and
 // of the services it requires.
 func BrickImages(brick bricksindex.Brick, servicesIndex *servicesindex.ServicesIndex) ([]string, error) {
-	images, err := brickComposeImages(brick)
+	images, err := brick.ComposeImages()
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +45,7 @@ func BrickImages(brick bricksindex.Brick, servicesIndex *servicesindex.ServicesI
 			continue
 		}
 		if composeFile, ok := service.GetComposeFile(); ok {
-			serviceImages, err := composeImages(composeFile)
+			serviceImages, err := composefile.Images(composeFile)
 			if err != nil {
 				return nil, fmt.Errorf("invalid compose file of the service %s: %w", r.ID, err)
 			}
@@ -51,18 +53,6 @@ func BrickImages(brick bricksindex.Brick, servicesIndex *servicesindex.ServicesI
 		}
 	}
 	return f.Uniq(images), nil
-}
-
-func brickComposeImages(brick bricksindex.Brick) ([]string, error) {
-	composeFile, ok := brick.GetComposeFile()
-	if !ok {
-		return nil, nil
-	}
-	images, err := composeImages(composeFile)
-	if err != nil {
-		return nil, fmt.Errorf("invalid compose file of the brick %s: %w", brick.ID, err)
-	}
-	return images, nil
 }
 
 // installedBrickImages returns the images of every installed version of the bricks installed
@@ -96,18 +86,41 @@ func InstallBrick(
 	onPullProgress func(label string, curr, total int64),
 ) (bricksindex.InstallResult, error) {
 	pull := func(b bricksindex.Brick) error {
-		images, err := BrickImages(b, servicesIndex)
-		if err != nil {
-			return err
-		}
-		return dockerhelper.PullImages(ctx, docker.Client(), images, onPullLine, onPullProgress)
+		return PullImagesOfBrick(ctx, docker, servicesIndex, b, onPullLine, onPullProgress)
 	}
 	return bricksindex.Install(ctx, downloadConfig, bricksDir, brick, release, platform, onDownload, pull)
 }
 
-// UninstallBrick uninstalls the brick as bricksindex.Uninstall does, then removes the images of the
-// uninstalled versions that nothing else on the board uses. An image that cannot be removed is
-// reported to warn and left on the board.
+// PullImagesOfBrick pulls the container images of a downloaded brick. A disk with no free space for
+// them wraps bricksindex.ErrInsufficientStorage.
+func PullImagesOfBrick(
+	ctx context.Context,
+	docker command.Cli,
+	servicesIndex *servicesindex.ServicesIndex,
+	b bricksindex.Brick,
+	onLine func(string),
+	onProgress func(label string, curr, total int64),
+) error {
+	images, err := BrickImages(b, servicesIndex)
+	if err != nil {
+		return err
+	}
+	err = dockerhelper.PullImages(ctx, docker.Client(), images, onLine, onProgress)
+	if errors.Is(err, dockerhelper.ErrOutOfSpace) {
+		return outOfSpace{err}
+	}
+	return err
+}
+
+// outOfSpace is a docker error for a full disk that is also a bricksindex.ErrInsufficientStorage,
+// with the message of docker alone.
+type outOfSpace struct{ error }
+
+func (e outOfSpace) Is(target error) bool { return target == bricksindex.ErrInsufficientStorage }
+func (e outOfSpace) Unwrap() error        { return e.error }
+
+// UninstallBrick uninstalls the brick as bricksindex.Uninstall does, unless a running app uses it,
+// then removes the images of the uninstalled versions that nothing else on the board uses.
 func UninstallBrick(
 	ctx context.Context,
 	docker command.Cli,
@@ -119,52 +132,52 @@ func UninstallBrick(
 	version *semver.Version,
 	warn func(string),
 ) (bricksindex.UninstallResult, error) {
+	if err := FailIfBrickInUse(ctx, docker, cfg, id, version); err != nil {
+		return bricksindex.UninstallResult{}, err
+	}
+	images, err := appbook.InstalledBrickImages(cfg, bricksIndex, id, version, warn)
+	if err != nil {
+		return bricksindex.UninstallResult{}, err
+	}
+	res, err := bricksindex.Uninstall(cfg.BricksDir(), id, version)
+	RemoveUnusedBrickImages(ctx, docker, cfg, bricksIndex, servicesIndex, modelsIndex, images, res.Versions, warn)
+	return res, err
+}
+
+// FailIfBrickInUse returns ErrBrickInUse if a running app uses an installed version of the brick:
+// the given one or, if version is nil, any of them.
+func FailIfBrickInUse(ctx context.Context, docker command.Cli, cfg config.Configuration, id string, version *semver.Version) error {
 	installed, err := bricksindex.ListInstalledVersions(cfg.BricksDir(), id, version)
 	if err != nil || len(installed) == 0 {
-		return bricksindex.UninstallResult{}, err
+		return err
 	}
-	if err := checkBrickNotInUse(ctx, docker.Client(), cfg.BricksDir(), id, version); err != nil {
-		return bricksindex.UninstallResult{}, err
-	}
+	return checkBrickNotInUse(ctx, docker.Client(), cfg.BricksDir(), id, version)
+}
 
-	imagesByVersion := installedBrickVersionsImages(bricksIndex, id, installed, warn)
-
-	res, err := bricksindex.Uninstall(cfg.BricksDir(), id, version)
+// RemoveUnusedBrickImages removes the images of the uninstalled versions, from appbook.InstalledBrickImages, that
+// nothing else on the board uses. An image that cannot be removed is reported to warn and left on
+// the board.
+func RemoveUnusedBrickImages(
+	ctx context.Context,
+	docker command.Cli,
+	cfg config.Configuration,
+	bricksIndex *bricksindex.BricksIndex,
+	servicesIndex *servicesindex.ServicesIndex,
+	modelsIndex *modelsindex.ModelsIndex,
+	imagesByVersion map[string][]string,
+	uninstalled []string,
+	warn func(string),
+) {
 	var images []string
-	for _, v := range res.Versions {
+	for _, v := range uninstalled {
 		images = append(images, imagesByVersion[v]...)
 	}
 	if len(images) > 0 {
 		removeUnusedImages(ctx, docker.Client(), cfg, bricksIndex, servicesIndex, modelsIndex, f.Uniq(images), warn)
 	}
-	return res, err
 }
 
-// installedBrickVersionsImages returns the images of the compose files of the given installed
-// versions of the brick, by version. The images of the required services are ours, and the
-// system cleanup removes them once nothing needs them.
-func installedBrickVersionsImages(bricksIndex *bricksindex.BricksIndex, id string, versions []*semver.Version, warn func(string)) map[string][]string {
-	// The versions are the names of the folders of the installed versions, as the installed bricks report them.
-	wanted := map[string]bool{}
-	for _, v := range versions {
-		wanted[v.String()] = true
-	}
-	res := map[string][]string{}
-	for _, brick := range bricksIndex.AllInstalledBricks() {
-		if brick.ID != id || !wanted[brick.Versions[0].Version] {
-			continue
-		}
-		images, err := brickComposeImages(brick)
-		if err != nil {
-			warn(fmt.Sprintf("the images of %s@%s are not removed: %v", id, brick.Versions[0].Version, err))
-			continue
-		}
-		res[brick.Versions[0].Version] = images
-	}
-	return res
-}
-
-var ErrBrickInUse = errors.New("brick in use")
+var ErrBrickInUse = bricksindex.ErrBrickInUse
 
 // checkBrickNotInUse returns ErrBrickInUse if a running app mounts the given version of the brick
 // or, if version is nil, any of its versions. The mounts tell the version an app started with,
