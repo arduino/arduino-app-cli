@@ -22,6 +22,7 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app/generator"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricks"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 )
 
@@ -157,8 +158,12 @@ func brickAddHandler(ctx context.Context, appRef, brickRef string) {
 	if version != "" {
 		req.Version = &version
 	}
-	if err := servicelocator.GetBrickService().BrickCreate(ctx, req, editable); err != nil {
+	err = servicelocator.GetBrickService().BrickCreate(ctx, req, editable)
+	switch {
+	case errors.Is(err, bricksindex.ErrInvalidAppBrick):
 		feedback.Fatal(fmt.Sprintf("Cannot add the brick: %s", err), feedback.ErrBadArgument)
+	case err != nil:
+		feedback.Fatal(fmt.Sprintf("Cannot add the brick: %s", err), feedback.ErrGeneric)
 	}
 
 	feedback.PrintResult(brickAddResult{Brick: brickID, Version: version})
@@ -217,8 +222,12 @@ func brickRemoveHandler(appRef, brickID string) {
 		feedback.Fatal(err.Error(), feedback.ErrBadArgument)
 	}
 
-	if err := servicelocator.GetBrickService().BrickDelete(editable, brickID); err != nil {
-		feedback.Fatal(fmt.Sprintf("Cannot remove the brick: %s", err), feedback.ErrBadArgument)
+	err = servicelocator.GetBrickService().BrickDelete(editable, brickID)
+	switch {
+	case errors.Is(err, bricks.ErrBrickNotFound):
+		feedback.Fatal(fmt.Sprintf("The app does not list the brick %q", brickID), feedback.ErrBadArgument)
+	case err != nil:
+		feedback.Fatal(fmt.Sprintf("Cannot remove the brick: %s", err), feedback.ErrGeneric)
 	}
 
 	feedback.PrintResult(brickRemoveResult{Brick: brickID})
