@@ -17,13 +17,13 @@ import (
 
 	"github.com/docker/cli/cli/command"
 	"github.com/moby/moby/client"
-	"github.com/shirou/gopsutil/v4/disk"
 
 	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
 	"github.com/arduino/arduino-app-cli/internal/helpers"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/modelsindex/custommodel"
 	"github.com/arduino/arduino-app-cli/internal/platform"
+	"github.com/arduino/arduino-app-cli/pkg/x/diskusage"
 
 	"github.com/arduino/go-paths-helper"
 	"github.com/goccy/go-yaml"
@@ -621,15 +621,15 @@ var (
 )
 
 func hasSufficientDiskSpace(path *paths.Path, requiredBytes uint64) error {
-	diskStats, err := disk.Usage(path.String())
-	if err != nil && !errors.Is(err, syscall.ENOENT) {
+	stat, err := diskusage.Get(path.String())
+	if errors.Is(err, syscall.ENOENT) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	if diskStats != nil {
-		if requiredBytes > diskStats.Free {
-			return fmt.Errorf("%w: model needs %d bytes, %d bytes free", ErrInsufficientStorage, requiredBytes, diskStats.Free)
-		}
-		return nil
+	if requiredBytes > stat.Free {
+		return fmt.Errorf("%w: model needs %d bytes, %d bytes free", ErrInsufficientStorage, requiredBytes, stat.Free)
 	}
 	return nil
 }

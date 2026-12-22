@@ -20,13 +20,13 @@ import (
 	"strings"
 
 	"github.com/arduino/go-paths-helper"
-	"github.com/shirou/gopsutil/v4/disk"
 	"go.bug.st/downloader/v3"
 	semver "go.bug.st/relaxed-semver"
 
 	"github.com/arduino/arduino-app-cli/internal/fatomic"
 	"github.com/arduino/arduino-app-cli/internal/helpers"
 	"github.com/arduino/arduino-app-cli/internal/platform"
+	"github.com/arduino/arduino-app-cli/pkg/x/diskusage"
 )
 
 const (
@@ -272,12 +272,12 @@ func Install(ctx context.Context, config downloader.Config, bricksDir *paths.Pat
 
 // checkFreeSpace returns ErrInsufficientStorage if the filesystem of dir has less than required bytes free.
 func checkFreeSpace(dir *paths.Path, required uint64) error {
-	usage, err := disk.Usage(dir.String())
+	stat, err := diskusage.Get(dir.String())
 	if err != nil {
 		return fmt.Errorf("reading free disk space: %w", err)
 	}
-	if required > usage.Free {
-		return fmt.Errorf("%w: %d bytes needed, %d bytes free", ErrInsufficientStorage, required, usage.Free)
+	if required > stat.Free {
+		return fmt.Errorf("%w: %d bytes needed, %d bytes free", ErrInsufficientStorage, required, stat.Free)
 	}
 	return nil
 }
