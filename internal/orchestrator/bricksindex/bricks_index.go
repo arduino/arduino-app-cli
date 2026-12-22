@@ -295,6 +295,19 @@ func (b Brick) GetComposeFile() (*paths.Path, bool) {
 	return b.ComposeFile, true
 }
 
+// ComposeImages returns the images of the compose file of the brick, if it has one.
+func (b Brick) ComposeImages() ([]string, error) {
+	composeFile, ok := b.GetComposeFile()
+	if !ok {
+		return nil, nil
+	}
+	images, err := composefile.Images(composeFile)
+	if err != nil {
+		return nil, fmt.Errorf("invalid compose file of the brick %s: %w", b.ID, err)
+	}
+	return images, nil
+}
+
 func (b Brick) GetVariable(name string) (BrickVariable, bool) {
 	idx := slices.IndexFunc(b.Variables, func(variable BrickVariable) bool {
 		return variable.Name == name

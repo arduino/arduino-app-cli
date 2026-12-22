@@ -185,17 +185,6 @@ func (r InstallEIModelRequest) Validate() error {
 	return nil
 }
 
-type sseProgress struct {
-	Name     string  `json:"name"`
-	Total    int64   `json:"total"`
-	Current  int64   `json:"current"`
-	Progress float32 `json:"progress"`
-}
-
-type sseLog struct {
-	Message string `json:"message"`
-}
-
 // HandleInstallModel installs a model from the internal model list. HandleDownloadModel
 // downloads a model that no entry declares.
 func HandleInstallModel(dockerClient command.Cli, modelsIndex *modelsindex.ModelsIndex, plat platform.Platform) http.HandlerFunc {
@@ -269,30 +258,23 @@ func HandleDownloadModel(dockerClient command.Cli, modelsIndex *modelsindex.Mode
 	}
 }
 
-// sseSender is the part of render.SSEStream a download needs. An interface so a test can
-// read the events back without an http.ResponseWriter and the stream's goroutine.
-type sseSender interface {
-	Send(event render.SSEEvent)
-	SendError(event render.SSEErrorData)
-}
-
 // downloadStream sends a handler's download events as SSE. After the stream opens, a
 // failure is an event, not an HTTP status.
 type downloadStream struct {
-	sse sseSender
+	sse render.SSESender
 }
 
 func (d *downloadStream) publish(e modelsindex.StreamMessage) {
 	switch e.GetType() {
 	case modelsindex.InfoType:
-		d.sse.Send(render.SSEEvent{Type: render.MessageEvent, Data: sseLog{Message: e.GetData()}})
+		d.sse.Send(render.SSEEvent{Type: render.MessageEvent, Data: render.SSELog{Message: e.GetData()}})
 	case modelsindex.ProgressType:
 		p := e.GetProgress()
 		var progress float32
 		if p.Total > 0 {
 			progress = float32(p.Current) / float32(p.Total) * 100
 		}
-		d.sse.Send(render.SSEEvent{Type: render.ProgressEvent, Data: sseProgress{
+		d.sse.Send(render.SSEEvent{Type: render.ProgressEvent, Data: render.SSEProgress{
 			Name: p.Name, Current: p.Current, Total: p.Total, Progress: progress,
 		}})
 	case modelsindex.ErrorType:
@@ -302,7 +284,7 @@ func (d *downloadStream) publish(e modelsindex.StreamMessage) {
 			d.sse.SendError(render.SSEErrorData{Code: render.InternalServiceErr, Message: e.GetError()})
 		}
 	case modelsindex.DoneType:
-		d.sse.Send(render.SSEEvent{Type: render.MessageEvent, Data: sseLog{Message: e.GetDone()}})
+		d.sse.Send(render.SSEEvent{Type: render.MessageEvent, Data: render.SSELog{Message: e.GetDone()}})
 	}
 }
 

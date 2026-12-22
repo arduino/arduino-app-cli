@@ -54,6 +54,20 @@ type RequiredRuntime struct {
 	Group string
 }
 
+// New is the configuration of the app CRUD only: its directories, the catalog of the runner
+// version in assets/<runnerVersion> as on a board, and the bricks index published by Arduino.
+func New(appsDir, dataDir *paths.Path, runnerVersion string) Configuration {
+	bricksIndexURL, _ := url.Parse(defaultBricksIndexURL) // a constant, always valid
+	return Configuration{
+		appsDir:       appsDir,
+		dataDir:       dataDir,
+		releasesDir:   dataDir.Join("releases"),
+		assetDir:      dataDir.Join("assets", runnerVersion),
+		RunnerVersion: runnerVersion,
+		BricksIndex:   bricksindex.NewSignedIndexResource(bricksIndexURL),
+	}
+}
+
 func NewFromEnv() (Configuration, error) {
 	appsDir := paths.New(os.Getenv("ARDUINO_APP_CLI__APPS_DIR"))
 	if appsDir == nil {

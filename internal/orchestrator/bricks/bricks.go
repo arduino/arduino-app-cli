@@ -20,13 +20,12 @@ import (
 	"go.bug.st/f"
 	semver "go.bug.st/relaxed-semver"
 
-	apimodels "github.com/arduino/arduino-app-cli/internal/api/models"
 	"github.com/arduino/arduino-app-cli/internal/fatomic"
+	"github.com/arduino/arduino-app-cli/internal/modelid"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
-	"github.com/arduino/arduino-app-cli/internal/orchestrator/modelsindex"
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
@@ -42,19 +41,33 @@ var (
 	ErrVersionNotUpdatable = errors.New("the version of a brick cannot be updated, add the brick again with the new version")
 )
 
+// ModelLookup finds the AI models a brick can use.
+type ModelLookup struct {
+	// CompatibleWithBrick lists the models the brick can use, with their plain ids.
+	CompatibleWithBrick func(ctx context.Context, brickID string) ([]AIModel, error)
+	// ModelForBrick returns the id of the model, and false if the brick cannot use it.
+	ModelForBrick func(ctx context.Context, modelID, brickID string) (string, bool, error)
+}
+
+// NoModelLookup has no model: a brick lists none and cannot set one.
+var NoModelLookup = ModelLookup{
+	CompatibleWithBrick: func(context.Context, string) ([]AIModel, error) { return nil, nil },
+	ModelForBrick:       func(context.Context, string, string) (string, bool, error) { return "", false, nil },
+}
+
 type Service struct {
-	modelsIndex *modelsindex.ModelsIndex
+	models      ModelLookup
 	bricksIndex *bricksindex.BricksIndex
 	remoteIndex *bricksindex.RemoteIndex
 }
 
 func NewService(
-	modelsIndex *modelsindex.ModelsIndex,
+	models ModelLookup,
 	bricksIndex *bricksindex.BricksIndex,
 	remoteIndex *bricksindex.RemoteIndex,
 ) *Service {
 	return &Service{
-		modelsIndex: modelsIndex,
+		models:      models,
 		bricksIndex: bricksIndex,
 		remoteIndex: remoteIndex,
 	}
@@ -200,7 +213,7 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 			Source:          brick.Source,
 			Version:         brick.Version(),
 			RequireModel:    brick.RequireModel,
-			ModelID:         apimodels.EncodeModelID(cmp.Or(brickInstance.Model, brick.ModelName)),
+			ModelID:         modelid.Encode(cmp.Or(brickInstance.Model, brick.ModelName)),
 			Variables:       variablesMap,
 			ConfigVariables: configVariables,
 			// Deprecated: always empty here, a container run is too expensive for a list. Use AppBrickInstanceDetails.
@@ -212,18 +225,14 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 }
 
 // compatibleModels lists the models the brick can use, with the ids encoded.
-func compatibleModels(ctx context.Context, models *modelsindex.Lookup, brickID string) []AIModel {
-	matches, err := models.ByBrick(ctx, brickID)
+func compatibleModels(ctx context.Context, models ModelLookup, brickID string) []AIModel {
+	matches, err := models.CompatibleWithBrick(ctx, brickID)
 	if err != nil {
 		slog.Warn("cannot get models info, brick compatibility list may be incomplete", "brick", brickID, "err", err)
 	}
-	return f.Map(matches, func(m modelsindex.AIModelLite) AIModel {
-		return AIModel{
-			ID:   apimodels.EncodeModelID(m.ID),
-			Name: m.Name,
-			// TODO: deprecated field, remove in future versions
-			Description: m.Description,
-		}
+	return f.Map(matches, func(m AIModel) AIModel {
+		m.ID = modelid.Encode(m.ID)
+		return m
 	})
 }
 
@@ -289,8 +298,8 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 		RequireModel:     brick.RequireModel,
 		Variables:        variables,
 		ConfigVariables:  configVariables,
-		ModelID:          apimodels.EncodeModelID(cmp.Or(brickInstance.Model, brick.ModelName)),
-		CompatibleModels: compatibleModels(ctx, s.modelsIndex.NewLookup(), brick.ID),
+		ModelID:          modelid.Encode(cmp.Or(brickInstance.Model, brick.ModelName)),
+		CompatibleModels: compatibleModels(ctx, s.models, brick.ID),
 		Readme:           readme,
 	}, nil
 }
@@ -408,7 +417,7 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 		ApiDocsPath:               apiDocsPath,
 		CodeExamples:              codeExamples,
 		UsedByApps:                usedByApps,
-		CompatibleModels:          compatibleModels(ctx, s.modelsIndex.NewLookup(), brick.ID),
+		CompatibleModels:          compatibleModels(ctx, s.models, brick.ID),
 		ConfigVariables:           configVariables,
 		AIFrameworksCompatibility: brick.AIFrameworksCompatibility,
 		Source:                    brick.Source,
@@ -578,14 +587,14 @@ func (s *Service) BrickCreate(
 	}
 
 	if req.Model != nil {
-		model, err := s.modelsIndex.NewLookup().ModelForBrick(ctx, *req.Model, req.ID)
+		model, found, err := s.models.ModelForBrick(ctx, *req.Model, req.ID)
 		if err != nil {
 			return fmt.Errorf("checking model %s: %w", *req.Model, err)
 		}
-		if model == nil {
+		if !found {
 			return fmt.Errorf("model %s does not exsist", *req.Model)
 		}
-		brickInstance.Model = model.ID
+		brickInstance.Model = model
 	}
 	brickInstance.Variables = req.Variables
 
@@ -644,14 +653,14 @@ func (s *Service) BrickUpdate(
 		if isRelease {
 			return fmt.Errorf("%w: the model of a release is frozen", ErrReleaseSecretsOnly)
 		}
-		model, err := s.modelsIndex.NewLookup().ModelForBrick(ctx, *req.Model, req.ID)
+		model, found, err := s.models.ModelForBrick(ctx, *req.Model, req.ID)
 		if err != nil {
 			return fmt.Errorf("checking model %s: %w", *req.Model, err)
 		}
-		if model == nil {
+		if !found {
 			return fmt.Errorf("model %s is not supported by brick %q", *req.Model, req.ID)
 		}
-		brickModel = model.ID
+		brickModel = model
 	}
 
 	secretValues := make(map[string]string)

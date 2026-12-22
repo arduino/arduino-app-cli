@@ -19,6 +19,9 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/fatomic"
 )
 
+// ErrBrickInUse is returned when a running app uses the brick to uninstall.
+var ErrBrickInUse = errors.New("brick in use")
+
 type UninstallResult struct {
 	// Versions are the uninstalled versions, empty if the brick was not installed.
 	Versions []string

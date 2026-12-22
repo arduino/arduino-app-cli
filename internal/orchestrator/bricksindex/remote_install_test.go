@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -376,4 +377,13 @@ func TestInstallFailures(t *testing.T) {
 			require.Empty(t, entries)
 		})
 	}
+}
+
+// A brick is installed only if it fits.
+func TestCheckFreeSpace(t *testing.T) {
+	dir := paths.New(t.TempDir())
+
+	require.NoError(t, checkFreeSpace(dir, 1))
+	require.ErrorIs(t, checkFreeSpace(dir, math.MaxUint64), ErrInsufficientStorage)
+	require.ErrorContains(t, checkFreeSpace(dir.Join("missing"), 1), "reading free disk space")
 }

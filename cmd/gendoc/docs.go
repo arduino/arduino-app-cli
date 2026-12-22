@@ -21,6 +21,7 @@ import (
 
 	"github.com/arduino/arduino-app-cli/internal/api/handlers"
 	"github.com/arduino/arduino-app-cli/internal/api/models"
+	"github.com/arduino/arduino-app-cli/internal/appbook/httpapi"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricks"
@@ -511,7 +512,7 @@ func (g *Generator) InitOperations() {
 			OperationId: "cloneApp",
 			Method:      http.MethodPost,
 			Path:        "/v1/apps/{id}/clone",
-			Request:     handlers.CloneRequest{},
+			Request:     httpapi.CloneRequest{},
 			Parameters: (*struct {
 				ID string `path:"id" description:"application identifier."`
 			})(nil),
@@ -835,7 +836,7 @@ Contains a JSON object with the details of an error.
 			OperationId: "editApp",
 			Method:      http.MethodPatch,
 			Path:        "/v1/apps/{id}",
-			Request:     handlers.EditRequest{},
+			Request:     httpapi.EditRequest{},
 			Parameters: (*struct {
 				ID string `path:"id" description:"application identifier."`
 			})(nil),
@@ -998,7 +999,7 @@ Contains a JSON object with the details of an error.
 			OperationId: "createApp",
 			Method:      http.MethodPost,
 			Path:        "/v1/apps",
-			Request:     handlers.CreateAppRequest{},
+			Request:     httpapi.CreateAppRequest{},
 			Parameters: (*struct {
 				SkipSketch bool `query:"skip-sketch" description:"If true, the app will not be created with the sketch part."`
 			})(nil),
@@ -1028,7 +1029,7 @@ Contains a JSON object with the details of an error.
 			})(nil),
 			CustomSuccessResponse: &CustomResponseDef{
 				ContentType:   "application/json",
-				DataStructure: handlers.AppListResponse{},
+				DataStructure: httpapi.AppListResponse{},
 				Description:   "Successful response",
 				StatusCode:    http.StatusOK,
 			},
@@ -1149,7 +1150,7 @@ The request is idempotent: a version already installed is not downloaded again, 
 			})(nil),
 			CustomSuccessResponse: &CustomResponseDef{
 				ContentType:   "application/json",
-				DataStructure: handlers.BrickUninstallResponse{},
+				DataStructure: httpapi.BrickUninstallResponse{},
 				Description:   "The brick is uninstalled",
 				StatusCode:    http.StatusOK,
 			},
@@ -1168,7 +1169,7 @@ A failure returns 500, and the versions field lists the versions removed before 
 				{StatusCode: http.StatusConflict, Reference: "#/components/responses/Conflict"},
 				{
 					StatusCode:    http.StatusInternalServerError,
-					DataStructure: handlers.BrickUninstallErrorResponse{},
+					DataStructure: httpapi.BrickUninstallErrorResponse{},
 					Description:   "The uninstall failed, possibly after some versions were removed",
 				},
 			},
@@ -1583,10 +1584,10 @@ also when 'error' events were received.
 			Parameters: (*struct {
 				ID string `path:"appID" description:"application identifier."`
 			})(nil),
-			Request: handlers.AppLocalBrickCreateRequest{},
+			Request: httpapi.AppLocalBrickCreateRequest{},
 			CustomSuccessResponse: &CustomResponseDef{
 				ContentType:   "application/json",
-				DataStructure: handlers.AppLocalBrickCreateResponse{},
+				DataStructure: httpapi.AppLocalBrickCreateResponse{},
 				Description:   "Successful response",
 				StatusCode:    http.StatusCreated,
 			},
@@ -1699,7 +1700,7 @@ also when 'error' events were received.
 				ID      string `path:"appID" description:"application identifier."`
 				BrickID string `path:"brickID" description:"brick identifier."`
 			})(nil),
-			Request: handlers.AppLocalBrickRenameRequest{},
+			Request: httpapi.AppLocalBrickRenameRequest{},
 			CustomSuccessResponse: &CustomResponseDef{
 				ContentType:   "application/json",
 				DataStructure: bricks.LocalBrickRenameResult{},

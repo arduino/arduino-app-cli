@@ -16,13 +16,17 @@ import (
 	"github.com/docker/cli/cli/command"
 	"github.com/jub0bs/cors"
 	"github.com/spf13/cobra"
+	semver "go.bug.st/relaxed-semver"
 
 	"github.com/arduino/arduino-app-cli/cmd/arduino-app-cli/internal/servicelocator"
 	"github.com/arduino/arduino-app-cli/internal/api"
+	"github.com/arduino/arduino-app-cli/internal/appbook"
+	"github.com/arduino/arduino-app-cli/internal/appbook/httpapi"
 	"github.com/arduino/arduino-app-cli/internal/buildtag"
 	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
 	"github.com/arduino/arduino-app-cli/internal/httprecover"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/pipewire"
@@ -125,7 +129,45 @@ func httpHandler(ctx context.Context, cfg config.Configuration, daemonPort, vers
 		ResponseHeaders: []string{},
 	}
 
+	appbookRoutes := func(mux *http.ServeMux) {
+		httpapi.Register(mux,
+			servicelocator.GetAppIDProvider(),
+			servicelocator.GetBricksIndex(),
+			servicelocator.GetBrickService(),
+			cfg,
+			servicelocator.GetPlatform(),
+			bricksindex.DownloadConfig("arduino-app-cli/"+version),
+			httpapi.Hooks{
+				AppsStatus: func(ctx context.Context) (map[string]appbook.Status, error) {
+					return orchestrator.AppsStatus(ctx, servicelocator.GetDockerClient())
+				},
+				AppStatus: func(ctx context.Context, a app.ArduinoApp) appbook.Status {
+					return orchestrator.AppStatus(ctx, servicelocator.GetDockerClient(), a)
+				},
+				CheckAppNotRunning: func(ctx context.Context, a app.ArduinoApp) error {
+					return orchestrator.CheckAppNotRunning(ctx, servicelocator.GetDockerClient(), a)
+				},
+				DestroyApp: func(ctx context.Context, a app.ArduinoApp) error {
+					// The containers go at best effort: the files are deleted anyway.
+					_ = orchestrator.StopAndDestroyApp(ctx, servicelocator.GetDockerClient(), servicelocator.GetPlatform(), a, cfg, nil)
+					return nil
+				},
+				PullBrickImages: func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error {
+					return orchestrator.PullImagesOfBrick(ctx, servicelocator.GetDockerClient(), servicelocator.GetServicesIndex(), b, onLine, onProgress)
+				},
+				CheckBrickNotInUse: func(ctx context.Context, id string, version *semver.Version) error {
+					return orchestrator.FailIfBrickInUse(ctx, servicelocator.GetDockerClient(), cfg, id, version)
+				},
+
+				RemoveBrickImages: func(ctx context.Context, imagesByVersion map[string][]string, uninstalled []string, warn func(string)) {
+					orchestrator.RemoveUnusedBrickImages(ctx, servicelocator.GetDockerClient(), cfg, servicelocator.GetBricksIndex(),
+						servicelocator.GetServicesIndex(), servicelocator.GetModelsIndex(), imagesByVersion, uninstalled, warn)
+				},
+			},
+		)
+	}
 	apiSrv := api.NewHTTPRouter(
+		appbookRoutes,
 		servicelocator.GetDockerClient(),
 		version,
 		func() *update.Manager {
@@ -141,7 +183,6 @@ func httpHandler(ctx context.Context, cfg config.Configuration, daemonPort, vers
 		servicelocator.GetModelsIndex(),
 		servicelocator.GetBricksIndex(),
 		servicelocator.GetServicesIndex(),
-		servicelocator.GetBrickService(),
 		servicelocator.GetAppIDProvider(),
 		servicelocator.GetPlatform(),
 		cfg,

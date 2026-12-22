@@ -21,9 +21,9 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/jsonstream"
 	dockerClient "github.com/moby/moby/client"
-	"github.com/shirou/gopsutil/v4/disk"
 
 	"github.com/arduino/arduino-app-cli/internal/helpers"
+	"github.com/arduino/arduino-app-cli/pkg/x/diskusage"
 )
 
 // ErrOutOfSpace is what a download the board has no room for answers.
@@ -190,12 +190,12 @@ func dockerFreeSpace(ctx context.Context, docker dockerClient.APIClient) (uint64
 	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
 		return 0, fmt.Errorf("%w: %s is not a directory of this host", errEngineNotLocal, root)
 	}
-	usage, err := disk.Usage(root)
+	stat, err := diskusage.Get(root)
 	if err != nil {
 		return 0, err
 	}
 
-	return usage.Free, nil
+	return stat.Free, nil
 }
 
 // updateLayerProgress records the bytes downloaded so far for a single layer

@@ -51,3 +51,29 @@ func ExtractPorts(composeFile *paths.Path) ([]string, error) {
 	}
 	return ports, nil
 }
+
+// Images returns the images of every service declared in the given compose file.
+func Images(composeFile *paths.Path) ([]string, error) {
+	content, err := composeFile.ReadFile()
+	if err != nil {
+		return nil, err
+	}
+	prj, err := loader.LoadWithContext(
+		context.Background(),
+		types.ConfigDetails{
+			WorkingDir:  composeFile.Parent().String(),
+			ConfigFiles: []types.ConfigFile{{Content: content}},
+			Environment: types.NewMapping(os.Environ()),
+		},
+		func(o *loader.Options) { o.SetProjectName("default", false) },
+		loader.WithSkipValidation, // avoid os.Getwd() in schema validation, which fails when CWD is missing (e.g. during .deb postinst)
+	)
+	if err != nil {
+		return nil, err
+	}
+	var result []string
+	for _, v := range prj.Services {
+		result = append(result, v.Image)
+	}
+	return result, nil
+}
