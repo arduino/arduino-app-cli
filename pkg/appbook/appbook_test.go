@@ -60,6 +60,11 @@ func TestNew(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Body.String(), `"name":"app2"`)
 
+	// The first default app writes a file that is not there yet.
+	rec = serve("PATCH", "/v1/apps/"+renamed.ID, `{"default":true}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), `"default":true`)
+
 	rec = serve("DELETE", "/v1/apps/"+renamed.ID, "")
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.NoDirExists(t, filepath.Join(tmp, "apps", "app2"))
