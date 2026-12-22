@@ -152,3 +152,34 @@ func TestRouterWithoutStatus(t *testing.T) {
 	require.Contains(t, rec.Body.String(), `"name":"app1"`)
 	require.NotContains(t, rec.Body.String(), `"status"`)
 }
+
+// The details take the status of the app from AppStatus, the list from AppsStatus: an app whose
+// containers make no status is missing from AppsStatus but has a status in its details.
+func TestRouterAppStatus(t *testing.T) {
+	tmp := paths.New(t.TempDir())
+	cfg := config.New(tmp.Join("apps"), tmp.Join("data"), config.RunnerVersion)
+	plat := platform.Platform{BoardName: "unoq"}
+	idProvider := appid.NewAppProvider(cfg, plat)
+	_, err := appbook.CreateApp(appbook.CreateAppRequest{Name: "app1"}, &bricksindex.BricksIndex{}, idProvider, cfg)
+	require.NoError(t, err)
+	hooks := NoHooks
+	hooks.AppsStatus = func(context.Context) (map[string]appbook.Status, error) { return map[string]appbook.Status{}, nil }
+	hooks.AppStatus = func(context.Context, app.ArduinoApp) appbook.Status { return appbook.StatusStopped }
+	router := NewRouter(idProvider, &bricksindex.BricksIndex{}, bricks.NewService(bricks.NoModelLookup, &bricksindex.BricksIndex{}, nil), cfg, plat, downloader.Config{}, hooks)
+	id := f.Must(idProvider.ParseID("user:app1")).String()
+
+	for _, req := range []*http.Request{
+		httptest.NewRequest("GET", "/v1/apps/"+id, nil),
+		httptest.NewRequest("PATCH", "/v1/apps/"+id, strings.NewReader(`{"description":"d"}`)),
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), `"status":"stopped"`)
+	}
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/apps", nil))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), `"status":"uninitialized"`)
+}

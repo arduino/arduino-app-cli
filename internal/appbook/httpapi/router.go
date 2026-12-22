@@ -37,7 +37,7 @@ func NewRouter(
 
 	mux.Handle("GET /v1/apps", HandleAppList(idProvider, bricksIndex, cfg, platform, hooks.AppsStatus))
 	mux.Handle("POST /v1/apps", HandleAppCreate(bricksIndex, idProvider, cfg))
-	mux.Handle("GET /v1/apps/{appID}", HandleAppDetails(bricksIndex, idProvider, cfg, hooks.AppsStatus))
+	mux.Handle("GET /v1/apps/{appID}", HandleAppDetails(bricksIndex, idProvider, cfg, hooks))
 	mux.Handle("PATCH /v1/apps/{appID}", HandleAppDetailsEdits(bricksIndex, idProvider, cfg, hooks))
 	mux.Handle("DELETE /v1/apps/{appID}", HandleAppDelete(idProvider, hooks.BeforeDelete))
 	mux.Handle("POST /v1/apps/{appID}/clone", HandleAppClone(idProvider, cfg))

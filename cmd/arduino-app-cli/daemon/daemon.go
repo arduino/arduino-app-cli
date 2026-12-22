@@ -140,6 +140,9 @@ func httpHandler(ctx context.Context, cfg config.Configuration, daemonPort, vers
 			AppsStatus: func(ctx context.Context) (map[string]appbook.Status, error) {
 				return orchestrator.AppsStatus(ctx, servicelocator.GetDockerClient())
 			},
+			AppStatus: func(ctx context.Context, a app.ArduinoApp) appbook.Status {
+				return orchestrator.AppStatus(ctx, servicelocator.GetDockerClient(), a)
+			},
 			BeforeEdit: func(ctx context.Context, req orchestrator.AppEditRequest, a app.ArduinoApp) error {
 				// The containers keep the old app path in their labels: a running app cannot be renamed.
 				if req.Name == nil {

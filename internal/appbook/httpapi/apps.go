@@ -29,7 +29,9 @@ import (
 // Hooks run before the CRUD: they read and stop what runs the apps.
 // A nil status map means the status is unknown.
 type Hooks struct {
-	AppsStatus   func(ctx context.Context) (map[string]appbook.Status, error)
+	AppsStatus func(ctx context.Context) (map[string]appbook.Status, error)
+	// AppStatus is the status of one app in its details. Nil takes it from AppsStatus.
+	AppStatus    func(ctx context.Context, a app.ArduinoApp) appbook.Status
 	BeforeEdit   func(ctx context.Context, req appbook.AppEditRequest, a app.ArduinoApp) error
 	BeforeDelete func(ctx context.Context, a app.ArduinoApp) error
 	// PrepareBrick runs on a downloaded brick before it is installed. Nil only downloads it.
@@ -94,18 +96,28 @@ func HandleAppList(
 	}
 }
 
+// detailsStatus is the status of a in its details.
+func (h Hooks) detailsStatus(a app.ArduinoApp) func(context.Context) (map[string]appbook.Status, error) {
+	if h.AppStatus == nil {
+		return h.AppsStatus
+	}
+	return func(ctx context.Context) (map[string]appbook.Status, error) {
+		return map[string]appbook.Status{a.FullPath.String(): h.AppStatus(ctx, a)}, nil
+	}
+}
+
 func HandleAppDetails(
 	bricksIndex *bricksindex.BricksIndex,
 	idProvider *appid.Provider,
 	cfg config.Configuration,
-	appsStatus func(context.Context) (map[string]appbook.Status, error),
+	hooks Hooks,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, a, ok := loadApp(w, r, idProvider)
 		if !ok {
 			return
 		}
-		res, err := appbook.AppDetails(r.Context(), a, appsStatus, bricksIndex, idProvider, cfg)
+		res, err := appbook.AppDetails(r.Context(), a, hooks.detailsStatus(a), bricksIndex, idProvider, cfg)
 		if err != nil {
 			slog.Error("Unable to parse the app.yaml", slog.String("error", err.Error()))
 			render.EncodeResponse(w, http.StatusInternalServerError, render.ErrorResponse{Details: "unable to find the app"})
@@ -177,7 +189,7 @@ func HandleAppDetailsEdits(
 			return
 		}
 
-		res, err := appbook.AppDetails(r.Context(), appToEdit, hooks.AppsStatus, bricksIndex, idProvider, cfg)
+		res, err := appbook.AppDetails(r.Context(), appToEdit, hooks.detailsStatus(appToEdit), bricksIndex, idProvider, cfg)
 		if err != nil {
 			slog.Error("Unable to parse the app.yaml", slog.String("error", err.Error()))
 			render.EncodeResponse(w, http.StatusInternalServerError, render.ErrorResponse{Details: "unable to find the app"})

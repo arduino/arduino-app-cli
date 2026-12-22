@@ -492,14 +492,19 @@ func AppDetails(
 	cfg config.Configuration,
 ) (AppDetailedInfo, error) {
 	return appbook.AppDetails(ctx, userApp, func(ctx context.Context) (map[string]Status, error) {
-		status := StatusStopped
-		if app, err := getAppStatus(ctx, docker.Client(), userApp); err != nil {
-			slog.Warn("unable to get app status", slog.String("error", err.Error()), slog.String("path", userApp.FullPath.String()))
-		} else {
-			status = app.Status
-		}
-		return map[string]Status{userApp.FullPath.String(): status}, nil
+		return map[string]Status{userApp.FullPath.String(): AppStatus(ctx, docker, userApp)}, nil
 	}, bricksIndex, idProvider, cfg)
+}
+
+// AppStatus is the status of the app in its details: stopped if it cannot be read, such as for
+// containers in states that make no app status.
+func AppStatus(ctx context.Context, docker command.Cli, a app.ArduinoApp) Status {
+	info, err := getAppStatus(ctx, docker.Client(), a)
+	if err != nil {
+		slog.Warn("unable to get app status", slog.String("error", err.Error()), slog.String("path", a.FullPath.String()))
+		return StatusStopped
+	}
+	return info.Status
 }
 
 // CheckAppNotRunning returns ErrAppRunning if the app runs, starts or stops.
