@@ -43,16 +43,16 @@ var (
 
 // ModelLookup finds the AI models a brick can use.
 type ModelLookup struct {
-	// ForBrick lists the models the brick can use, with their plain ids.
-	ForBrick func(ctx context.Context, brickID string) ([]AIModel, error)
+	// CompatibleWithBrick lists the models the brick can use, with their plain ids.
+	CompatibleWithBrick func(ctx context.Context, brickID string) ([]AIModel, error)
 	// ModelForBrick returns the id of the model, and false if the brick cannot use it.
 	ModelForBrick func(ctx context.Context, modelID, brickID string) (string, bool, error)
 }
 
 // NoModelLookup has no model: a brick lists none and cannot set one.
 var NoModelLookup = ModelLookup{
-	ForBrick:      func(context.Context, string) ([]AIModel, error) { return nil, nil },
-	ModelForBrick: func(context.Context, string, string) (string, bool, error) { return "", false, nil },
+	CompatibleWithBrick: func(context.Context, string) ([]AIModel, error) { return nil, nil },
+	ModelForBrick:       func(context.Context, string, string) (string, bool, error) { return "", false, nil },
 }
 
 type Service struct {
@@ -226,7 +226,7 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 
 // compatibleModels lists the models the brick can use, with the ids encoded.
 func compatibleModels(ctx context.Context, models ModelLookup, brickID string) []AIModel {
-	matches, err := models.ForBrick(ctx, brickID)
+	matches, err := models.CompatibleWithBrick(ctx, brickID)
 	if err != nil {
 		slog.Warn("cannot get models info, brick compatibility list may be incomplete", "brick", brickID, "err", err)
 	}

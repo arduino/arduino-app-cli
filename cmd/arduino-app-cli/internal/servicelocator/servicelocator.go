@@ -73,7 +73,7 @@ var (
 		// The models come from the models index, which runs containers to read their status.
 		return bricks.NewService(
 			bricks.ModelLookup{
-				ForBrick: func(ctx context.Context, brickID string) ([]bricks.AIModel, error) {
+				CompatibleWithBrick: func(ctx context.Context, brickID string) ([]bricks.AIModel, error) {
 					matches, err := GetModelsIndex().NewLookup().ByBrick(ctx, brickID)
 					return f.Map(matches, func(m modelsindex.AIModelLite) bricks.AIModel {
 						return bricks.AIModel{ID: m.ID, Name: m.Name, Description: m.Description}

@@ -1519,7 +1519,7 @@ func TestAppBrickInstancesLocalSource(t *testing.T) {
 // modelsOf reads the models of a brick from the models index, as the service locator does.
 func modelsOf(idx *modelsindex.ModelsIndex) ModelLookup {
 	return ModelLookup{
-		ForBrick: func(ctx context.Context, brickID string) ([]AIModel, error) {
+		CompatibleWithBrick: func(ctx context.Context, brickID string) ([]AIModel, error) {
 			matches, err := idx.NewLookup().ByBrick(ctx, brickID)
 			return f.Map(matches, func(m modelsindex.AIModelLite) AIModel {
 				return AIModel{ID: m.ID, Name: m.Name, Description: m.Description}
