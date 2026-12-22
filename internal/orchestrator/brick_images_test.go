@@ -77,31 +77,6 @@ func TestCheckBrickNotInUse(t *testing.T) {
 	require.NotErrorIs(t, err, ErrBrickInUse)
 }
 
-func TestInstalledBrickVersionsImages(t *testing.T) {
-	bricksDir := paths.New(t.TempDir())
-	for version, image := range map[string]string{"1.0.0": "ghcr.io/acme/camera:1.0.0", "1.2.0": "ghcr.io/acme/camera:1.2.0"} {
-		srcDir := bricksDir.Join("acme", "camera", version, "src", "acme", "camera")
-		require.NoError(t, srcDir.MkdirAll())
-		require.NoError(t, srcDir.Join("brick_config.yaml").WriteFile([]byte("id: acme:camera\n")))
-		require.NoError(t, srcDir.Join("brick_compose.yaml").WriteFile([]byte("services:\n  camera:\n    image: "+image+"\n")))
-	}
-	bricksIndex := (&bricksindex.BricksIndex{}).WithInstalledBricks(bricksDir)
-	images := func(version *semver.Version) map[string][]string {
-		versions, err := bricksindex.ListInstalledVersions(bricksDir, "acme:camera", version)
-		require.NoError(t, err)
-		return installedBrickVersionsImages(bricksIndex, "acme:camera", versions, func(msg string) {
-			t.Errorf("unexpected warning: %s", msg)
-		})
-	}
-
-	// The version is compared as semver: 1.2 is the version installed in the folder 1.2.0.
-	require.Equal(t, map[string][]string{"1.2.0": {"ghcr.io/acme/camera:1.2.0"}}, images(semver.MustParse("1.2")))
-	require.Equal(t, map[string][]string{
-		"1.0.0": {"ghcr.io/acme/camera:1.0.0"},
-		"1.2.0": {"ghcr.io/acme/camera:1.2.0"},
-	}, images(nil))
-}
-
 func TestUninstallBrickNotInstalled(t *testing.T) {
 	tmp := paths.New(t.TempDir())
 	t.Setenv("ARDUINO_APP_CLI__DATA_DIR", tmp.Join("data").String())

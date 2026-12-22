@@ -153,16 +153,14 @@ func httpHandler(ctx context.Context, cfg config.Configuration, daemonPort, vers
 					return nil
 				},
 				PullBrickImages: func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error {
-					return orchestrator.PullBrickImages(ctx, servicelocator.GetDockerClient(), servicelocator.GetServicesIndex(), b, onLine, onProgress)
+					return orchestrator.PullImagesOfBrick(ctx, servicelocator.GetDockerClient(), servicelocator.GetServicesIndex(), b, onLine, onProgress)
 				},
 				CheckBrickNotInUse: func(ctx context.Context, id string, version *semver.Version) error {
-					return orchestrator.CheckBrickNotInUse(ctx, servicelocator.GetDockerClient(), cfg, id, version)
+					return orchestrator.FailIfBrickInUse(ctx, servicelocator.GetDockerClient(), cfg, id, version)
 				},
-				ReadBrickImages: func(_ context.Context, id string, version *semver.Version, warn func(string)) (map[string][]string, error) {
-					return orchestrator.ReadBrickImages(cfg, servicelocator.GetBricksIndex(), id, version, warn)
-				},
+
 				RemoveBrickImages: func(ctx context.Context, imagesByVersion map[string][]string, uninstalled []string, warn func(string)) {
-					orchestrator.RemoveBrickImages(ctx, servicelocator.GetDockerClient(), cfg, servicelocator.GetBricksIndex(),
+					orchestrator.RemoveUnusedBrickImages(ctx, servicelocator.GetDockerClient(), cfg, servicelocator.GetBricksIndex(),
 						servicelocator.GetServicesIndex(), servicelocator.GetModelsIndex(), imagesByVersion, uninstalled, warn)
 				},
 			},

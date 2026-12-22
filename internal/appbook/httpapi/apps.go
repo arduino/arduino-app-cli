@@ -32,10 +32,8 @@ type Hooks struct {
 	PullBrickImages func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error
 	// CheckBrickNotInUse returns bricksindex.ErrBrickInUse if a running app uses the brick.
 	CheckBrickNotInUse func(ctx context.Context, id string, version *semver.Version) error
-	// ReadBrickImages returns the images of the installed versions of a brick, by version, before
-	// their files are deleted.
-	ReadBrickImages func(ctx context.Context, id string, version *semver.Version, warn func(string)) (map[string][]string, error)
-	// RemoveBrickImages removes the images of the uninstalled versions that nothing else uses.
+	// RemoveBrickImages removes the images of the uninstalled versions, read before their files
+	// were deleted, that nothing else uses.
 	RemoveBrickImages func(ctx context.Context, imagesByVersion map[string][]string, uninstalled []string, warn func(string))
 }
 
@@ -47,10 +45,7 @@ var NoHooks = Hooks{
 	DestroyApp:         func(context.Context, app.ArduinoApp) error { return nil },
 	PullBrickImages:    func(context.Context, bricksindex.Brick, func(string), func(string, int64, int64)) error { return nil },
 	CheckBrickNotInUse: func(context.Context, string, *semver.Version) error { return nil },
-	ReadBrickImages: func(context.Context, string, *semver.Version, func(string)) (map[string][]string, error) {
-		return nil, nil
-	},
-	RemoveBrickImages: func(context.Context, map[string][]string, []string, func(string)) {},
+	RemoveBrickImages:  func(context.Context, map[string][]string, []string, func(string)) {},
 }
 
 // mustBeComplete panics on a nil hook.

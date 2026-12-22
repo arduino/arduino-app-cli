@@ -33,7 +33,7 @@ func uninstallBrick(t *testing.T, cfg config.Configuration, hooks Hooks, target 
 	bricksIndex := (&bricksindex.BricksIndex{
 		BuiltInBricks: []bricksindex.Brick{{ID: "arduino:camera"}},
 	}).WithInstalledBricks(cfg.BricksDir())
-	HandleUninstallBrick(cfg, bricksIndex, hooks.CheckBrickNotInUse, hooks.ReadBrickImages, hooks.RemoveBrickImages)(rec, req)
+	HandleUninstallBrick(cfg, bricksIndex, hooks.CheckBrickNotInUse, hooks.RemoveBrickImages)(rec, req)
 	return rec
 }
 
@@ -115,11 +115,12 @@ func TestHandleUninstallBrick(t *testing.T) {
 
 	t.Run("hook warnings", func(t *testing.T) {
 		cfg := installed(t, "1.0.0", "1.1.0")
+		src := cfg.BricksDir().Join("acme", "camera", "1.0.0", "src", "acme", "camera")
+		require.NoError(t, src.MkdirAll())
+		require.NoError(t, src.Join("brick_config.yaml").WriteFile([]byte("id: acme:camera\n")))
+		require.NoError(t, src.Join("brick_compose.yaml").WriteFile([]byte("services:\n  camera:\n    image: acme/camera:1.0.0\n")))
 		images := map[string][]string{"1.0.0": {"acme/camera:1.0.0"}}
 		hooks := NoHooks
-		hooks.ReadBrickImages = func(context.Context, string, *semver.Version, func(string)) (map[string][]string, error) {
-			return images, nil
-		}
 		var gotImages map[string][]string
 		var uninstalled []string
 		hooks.RemoveBrickImages = func(_ context.Context, imagesByVersion map[string][]string, versions []string, warn func(string)) {
@@ -128,7 +129,7 @@ func TestHandleUninstallBrick(t *testing.T) {
 		}
 		rec := uninstallBrick(t, cfg, hooks, "/v1/bricks/acme:camera?version=1.0.0")
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Equal(t, images, gotImages, "RemoveBrickImages gets the images of ReadBrickImages")
+		assert.Equal(t, images, gotImages, "RemoveBrickImages gets the images read before the uninstall")
 		assert.Equal(t, []string{"1.0.0"}, uninstalled, "RemoveBrickImages runs on the versions uninstalled")
 		assert.JSONEq(t, `{"id":"acme:camera","versions":["1.0.0"],"warnings":["image acme/camera:1.0.0 not removed"]}`, rec.Body.String())
 	})

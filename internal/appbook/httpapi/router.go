@@ -51,7 +51,7 @@ func Register(
 	mux.Handle("GET /v1/bricks", HandleBrickList(brickService, platform, cfg, downloadConfig))
 	mux.Handle("GET /v1/bricks/{brickID}", HandleBrickDetails(brickService, idProvider, cfg, platform))
 	mux.Handle("PUT /v1/bricks/{brickID}", HandleInstallBrick(cfg, platform, downloadConfig, hooks.PullBrickImages))
-	mux.Handle("DELETE /v1/bricks/{brickID}", HandleUninstallBrick(cfg, bricksIndex, hooks.CheckBrickNotInUse, hooks.ReadBrickImages, hooks.RemoveBrickImages))
+	mux.Handle("DELETE /v1/bricks/{brickID}", HandleUninstallBrick(cfg, bricksIndex, hooks.CheckBrickNotInUse, hooks.RemoveBrickImages))
 
 	mux.Handle("GET /v1/apps", HandleAppList(idProvider, bricksIndex, cfg, platform, hooks.AppsStatus))
 	mux.Handle("POST /v1/apps", HandleAppCreate(bricksIndex, idProvider, cfg))

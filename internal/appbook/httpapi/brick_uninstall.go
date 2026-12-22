@@ -14,6 +14,7 @@ import (
 
 	semver "go.bug.st/relaxed-semver"
 
+	"github.com/arduino/arduino-app-cli/internal/appbook"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/render"
@@ -35,12 +36,12 @@ type BrickUninstallErrorResponse struct {
 
 // HandleUninstallBrick uninstalls a third-party brick: the version of the version query parameter
 // or, without it, every installed version. A brick that checkNotInUse rejects stays; the images of
-// readImages are given to removeImages with the versions uninstalled. Both report to warn.
+// the installed versions are read first, and given to removeImages with the versions uninstalled.
+// Both report to warn.
 func HandleUninstallBrick(
 	cfg config.Configuration,
 	bricksIndex *bricksindex.BricksIndex,
 	checkNotInUse func(ctx context.Context, id string, version *semver.Version) error,
-	readImages func(ctx context.Context, id string, version *semver.Version, warn func(string)) (map[string][]string, error),
 	removeImages func(ctx context.Context, imagesByVersion map[string][]string, uninstalled []string, warn func(string)),
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +70,7 @@ func HandleUninstallBrick(
 		var images map[string][]string
 		err := checkNotInUse(r.Context(), id, version)
 		if err == nil {
-			images, err = readImages(r.Context(), id, version, warn)
+			images, err = appbook.InstalledBrickImages(cfg, bricksIndex, id, version, warn)
 		}
 		if err == nil {
 			res, err = bricksindex.Uninstall(cfg.BricksDir(), id, version)
