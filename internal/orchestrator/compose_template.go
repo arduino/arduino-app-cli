@@ -8,8 +8,6 @@ package orchestrator
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -420,18 +418,12 @@ func frozenCompose(composeFile *paths.Path, lookup func(string) (string, bool)) 
 	return data, nil
 }
 
-// frozenLookup answers a ${VAR} of a file the resolve step freezes. A value goes in with
-// its $ escaped.
+// frozenLookup answers a ${VAR} of a file the resolve step freezes. An app value goes in as it
+// is, an environment value with its $ escaped.
 func frozenLookup(cfg config.Configuration, appEnv types.Mapping) func(string) (string, bool) {
 	return func(name string) (string, bool) {
-		reference := "${" + name + "}"
 		if value, set := appEnv[name]; set {
-			// A secret is in appEnv as a reference to itself: it is read from app.yaml
-			// by the render step only, so it must stay a reference here.
-			if value == reference {
-				return reference, true
-			}
-			return strings.ReplaceAll(value, "$", "$$"), true
+			return value, true
 		}
 		// The registry is a fact of the cli: only the configuration reads its environment.
 		if name == "DOCKER_REGISTRY_BASE" {
@@ -551,9 +543,9 @@ const thirdPartyBricksVar = "THIRD_PARTY_BRICKS_PATH"
 const thirdPartyBricksRef = "${" + thirdPartyBricksVar + "}"
 
 // thirdPartyBrickMount binds the Python package of an installed third-party brick into the app
-// container, in a folder of its own. The brick is imported by its name. The source is relative to
-// the folder the bricks are installed in, which the render answers on the board the app runs on:
-// a release does not ship the brick.
+// container, in the folder of its namespace. The brick is imported as <namespace>.<name>. The source
+// is relative to the folder the bricks are installed in, which the render answers on the board the
+// app runs on: a release does not ship the brick.
 func thirdPartyBrickMount(brick *bricksindex.Brick, bricksDir *paths.Path) (volume, error) {
 	source, err := thirdPartyBrickRef(brick.FullPath, bricksDir)
 	if err != nil {
@@ -573,14 +565,13 @@ func thirdPartyBrickMount(brick *bricksindex.Brick, bricksDir *paths.Path) (volu
 }
 
 // thirdPartyBrickTarget is where the Python package of an installed brick is mounted in the app
-// container: a folder of its own, named after a hash of the brick id.
+// container: <namespace>/<name> in the folder the app imports the third-party bricks from.
 func thirdPartyBrickTarget(id string) (string, error) {
 	namespace, name, err := bricksindex.ParseBrickID(id)
 	if err != nil {
 		return "", fmt.Errorf("brick %s: %w", id, err)
 	}
-	hash := sha256.Sum256([]byte(namespace + "/" + name))
-	return thirdPartyBricksDir + "/" + hex.EncodeToString(hash[:4]) + "/" + name, nil
+	return thirdPartyBricksDir + "/" + namespace + "/" + name, nil
 }
 
 // thirdPartyBrickRef is a path inside the folder the third-party bricks are installed in, as a

@@ -237,7 +237,7 @@ handlers:
 
 	localBrick := bricksindex.Brick{ID: "local:my_brick", Source: bricksindex.Local}
 	// A brick from the bricks index, installed in the version the app pins it to.
-	helloDir := cfg.BricksDir().Join("acme", "hello", "1.0.0", "src", "hello")
+	helloDir := cfg.BricksDir().Join("acme", "hello", "1.0.0", "src", "acme", "hello")
 	require.NoError(t, helloDir.MkdirAll())
 	require.NoError(t, helloDir.Join("brick_config.yaml").WriteFile([]byte(
 		"id: acme:hello\nname: Hello\nvariables:\n  - name: GREETING\n    default_value: hi\n")))
@@ -315,7 +315,7 @@ func TestPinReleaseBricks(t *testing.T) {
 	// Both versions are installed, so that nothing is downloaded, with the boards the index lists.
 	installBrick := func(t *testing.T, id, version, boards string) {
 		namespace, name, _ := strings.Cut(id, ":")
-		dir := cfg.BricksDir().Join(namespace, name, version, "src", name)
+		dir := cfg.BricksDir().Join(namespace, name, version, "src", namespace, name)
 		require.NoError(t, dir.MkdirAll())
 		require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte("id: "+id+"\nname: "+name+"\nsupported_boards: "+boards+"\n")))
 	}
@@ -550,7 +550,7 @@ func TestRemoveBuildBricks(t *testing.T) {
 	install := func(t *testing.T, id, version string) *paths.Path {
 		namespace, name, _ := strings.Cut(id, ":")
 		dir := bricksDir.Join(namespace, name, version)
-		require.NoError(t, dir.Join("src", name).MkdirAll())
+		require.NoError(t, dir.Join("src", namespace, name).MkdirAll())
 		return dir
 	}
 
@@ -573,7 +573,7 @@ func TestRemoveBuildBricks(t *testing.T) {
 		running := []container.Summary{{
 			Labels: map[string]string{DockerAppPathLabel: "/apps/demo"},
 			State:  container.StateRunning,
-			Mounts: []container.MountPoint{{Source: used.Join("src", "camera").String()}},
+			Mounts: []container.MountPoint{{Source: used.Join("src", "acme", "camera").String()}},
 		}}
 		removeBuildBricks(t.Context(), &fakeContainerClient{containers: running}, bricksDir, []app.Brick{{ID: "acme:camera", Version: "1.0.0"}})
 		assert.True(t, used.Exist())
@@ -608,6 +608,8 @@ func TestInstallReleaseRefusesBadArchives(t *testing.T) {
 		{name: "no manifest", entries: validApp, wantErr: ErrBadRequest, wantMsg: "no release manifest"},
 		{name: "other board", entries: append([]releaseEntry{manifest("ventunoq")}, validApp...), wantErr: ErrBadRequest, wantMsg: "built for ventunoq"},
 		{name: "already installed", entries: append([]releaseEntry{manifest("unoq")}, validApp...), installed: true, wantErr: ErrAppAlreadyExists},
+		// The archive holds no manifest: only a check before extracting can say it is installed.
+		{name: "already installed, refused before extracting", entries: validApp, installed: true, wantErr: ErrAppAlreadyExists},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -662,6 +664,29 @@ func TestReadReleaseName(t *testing.T) {
 		require.NoError(t, archive.WriteFile([]byte("not a gzip")))
 		_, err := readReleaseName(archive)
 		require.ErrorIs(t, err, ErrBadRequest)
+	})
+
+	t.Run("empty file", func(t *testing.T) {
+		archive := paths.New(t.TempDir()).Join("release.tar.gz")
+		require.NoError(t, archive.WriteFile(nil))
+		_, err := readReleaseName(archive)
+		require.ErrorIs(t, err, ErrBadRequest)
+	})
+
+	t.Run("truncated", func(t *testing.T) {
+		archive := writeTestReleaseArchive(t, releaseEntry{name: "my-release/app.yaml", content: strings.Repeat("x", 4096)})
+		content, err := archive.ReadFile()
+		require.NoError(t, err)
+		require.NoError(t, archive.WriteFile(content[:20]))
+		_, err = readReleaseName(archive)
+		require.ErrorIs(t, err, ErrBadRequest)
+	})
+
+	t.Run("a read failure is not a bad request", func(t *testing.T) {
+		// A folder opens, but cannot be read as a file.
+		_, err := readReleaseName(paths.New(t.TempDir()))
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, ErrBadRequest)
 	})
 }
 

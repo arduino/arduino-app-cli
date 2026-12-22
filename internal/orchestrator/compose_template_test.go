@@ -25,7 +25,7 @@ import (
 func TestComposeTemplateMountsThirdPartyBricks(t *testing.T) {
 	cfg := setTestOrchestratorConfig(t)
 	bricksDir := cfg.BricksDir()
-	brickDir := bricksDir.Join("acme", "camera", "1.0.0", "src", "camera")
+	brickDir := bricksDir.Join("acme", "camera", "1.0.0", "src", "acme", "camera")
 	require.NoError(t, brickDir.MkdirAll())
 	require.NoError(t, brickDir.Join("brick_config.yaml").WriteFile([]byte("id: acme:camera\nname: Camera\n")))
 
@@ -60,8 +60,8 @@ func TestComposeTemplateMountsThirdPartyBricks(t *testing.T) {
 	// The source is answered on the board the app runs on, as a release does not ship the brick.
 	require.Equal(t, []any{map[string]any{
 		"type":   "bind",
-		"source": "${THIRD_PARTY_BRICKS_PATH}/acme/camera/1.0.0/src/camera",
-		"target": "/opt/third-party-bricks/bfdeb4ac/camera",
+		"source": "${THIRD_PARTY_BRICKS_PATH}/acme/camera/1.0.0/src/acme/camera",
+		"target": "/opt/third-party-bricks/acme/camera",
 		"bind":   map[string]any{"create_host_path": false},
 	}}, brickMounts)
 
@@ -89,7 +89,8 @@ func TestFrozenLookup(t *testing.T) {
 	t.Setenv("LOG_LEVEL", "debug")
 
 	lookup := frozenLookup(cfg, types.Mapping{
-		"MODEL_PROMPT": "cost is 5$ a day",
+		// Compose syntax, as appEnvironment writes it.
+		"MODEL_PROMPT": "cost is 5$$ a day",
 		// A secret is in appEnv as a reference to itself.
 		"API_KEY": "${API_KEY}",
 	})
@@ -101,7 +102,7 @@ func TestFrozenLookup(t *testing.T) {
 		wantSet  bool
 	}{
 		{
-			name:     "an app value goes in with its $ escaped",
+			name:     "an app value goes in as it is",
 			variable: "MODEL_PROMPT",
 			want:     "cost is 5$$ a day",
 			wantSet:  true,
@@ -172,7 +173,7 @@ func TestFrozenComposeIncludes(t *testing.T) {
 	require.NoError(t, assetCompose.Parent().MkdirAll())
 	require.NoError(t, assetCompose.WriteFile(compose))
 
-	thirdPartyCompose := cfg.BricksDir().Join("acme", "camera", "1.0.0", "src", "camera", "brick_compose.yaml")
+	thirdPartyCompose := cfg.BricksDir().Join("acme", "camera", "1.0.0", "src", "acme", "camera", "brick_compose.yaml")
 	require.NoError(t, thirdPartyCompose.Parent().MkdirAll())
 	require.NoError(t, thirdPartyCompose.WriteFile(compose))
 
@@ -198,7 +199,7 @@ func TestFrozenComposeIncludes(t *testing.T) {
 	assert.Equal(t, []composeInclude{
 		{Path: "compose/compose/arduino/asset_brick/brick_compose.yaml"},
 		// An installed brick is copied apart from the app, and its relative paths stay in its folder.
-		{Path: "compose/third-party-bricks/acme/camera/1.0.0/src/camera/brick_compose.yaml", ProjectDirectory: "${THIRD_PARTY_BRICKS_PATH}/acme/camera/1.0.0/src/camera"},
+		{Path: "compose/third-party-bricks/acme/camera/1.0.0/src/acme/camera/brick_compose.yaml", ProjectDirectory: "${THIRD_PARTY_BRICKS_PATH}/acme/camera/1.0.0/src/acme/camera"},
 		{Path: "compose/bricks/local_brick/brick_compose.yaml", ProjectDirectory: "${APP_HOME}/bricks/local_brick"},
 		{Path: "compose/bricks/a/nested_brick/brick_compose.yaml", ProjectDirectory: "${APP_HOME}/bricks/a/nested_brick"},
 		{Path: "compose/bricks/b/nested_brick/brick_compose.yaml", ProjectDirectory: "${APP_HOME}/bricks/b/nested_brick"},

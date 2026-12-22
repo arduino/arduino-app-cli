@@ -22,6 +22,15 @@ not BuildKit: BuildKit-only Dockerfile syntax, such as `RUN --mount` or heredocs
 A release build refuses an app with such a brick. A start with `--no-prepare` does not
 build: it uses the image of the last build, and fails if there is none.
 
+## Bricks of an App
+
+The `app brick` commands change the Bricks that an App lists in its `app.yaml`. Only `app brick config` changes a release, and only its secret variables.
+
+- `app brick new APP NAME` creates the files of a local Brick in the `bricks/` folder of the App. The id of the Brick is the name in lower case, with `_` in place of each group of other characters, e.g. `My Sensor` gives `my_sensor`. The name cannot contain `.` or `:`. The command does not add the Brick to the App.
+- `app brick add APP BRICK_ID[@VERSION]` adds a local, built-in or third-party Brick to the App. Only a third-party Brick can be pinned to a version. A third-party Brick is not installed: `app start` installs it.
+- `app brick remove APP BRICK_ID` removes the Brick from the `app.yaml` of the App. The folder of a local Brick stays, so `app brick add` can add it again.
+- `app brick config APP BRICK_ID` sets the variables and the model of a Brick that the App lists.
+
 ## Third-party Bricks in Apps
 
 An App can use third-party Bricks from the bricks index, listed in its `app.yaml` as described in the [App specification](app-specification.md#third-party-bricks).
@@ -30,7 +39,7 @@ An App can use third-party Bricks from the bricks index, listed in its `app.yaml
 
 - `app start` installs the Bricks that are not installed yet, from the bricks index saved on the board. It never updates the index: it fails if the index was never downloaded, or if it does not list a Brick or its version yet. See [Bricks index](#bricks-index) for when the index is updated.
 - `app start --no-prepare` never accesses the network: it fails if a Brick is not installed.
-- The Python code of the App imports a third-party Brick by its name, e.g. `import weather`: `app start` mounts the Python package of each Brick in the App container.
+- The Python code of the App imports a third-party Brick by its namespace and name, e.g. `from acme.weather import Weather` for the Brick `acme:weather`: `app start` mounts the Python package of each Brick in the App container.
 - Releases do not ship third-party Bricks: building a release pins each unpinned one, in the `app.yaml` of the release, to the latest installed version if it supports the target board, and otherwise to the latest version in the bricks index that supports it, which the build installs. A pinned version must support the target board, otherwise the build fails. Preparing the release on the board (`app install`, `app start`, or the prepare endpoint of the API) installs the pinned versions that are missing, and fails if the bricks index no longer lists one of them; `app start --no-prepare` fails if one is not installed.
 
 ### Bricks index

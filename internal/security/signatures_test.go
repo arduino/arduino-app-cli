@@ -24,7 +24,7 @@ func TestVerifyArduinoDetachedSignature(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, signer)
 	require.True(t, res)
-	require.Equal(t, uint64(0x75cca05a0db873b3), signer.PrimaryKey.KeyId)
+	require.Equal(t, uint64(0xbf8d89202785153c), signer.PrimaryKey.KeyId)
 
 	res, signer, err = VerifyArduinoDetachedSignature(invalidIndexPath, packageSignaturePath)
 	require.False(t, res)
@@ -37,8 +37,9 @@ func TestVerifyArduinoDetachedSignatureTampered(t *testing.T) {
 	require.NoError(t, err)
 	tampered := paths.New(t.TempDir()).Join("brick-index.json")
 
-	// Replace a checksum present in the index to simulate tampering
-	require.NoError(t, tampered.WriteFile(bytes.Replace(data, []byte("3dc06a4233b57484fd5ef7b3661fe0e396f697c354709eab0b144bd7a10fe8bf"), []byte("1111111111111111111111111111111111111111111111111111111111111111"), 1)))
+	// Add a brick to the index to simulate tampering
+	require.True(t, bytes.Contains(data, []byte(`"bricks": []`)))
+	require.NoError(t, tampered.WriteFile(bytes.Replace(data, []byte(`"bricks": []`), []byte(`"bricks": [{"id": "evil"}]`), 1)))
 
 	res, signer, err := VerifyArduinoDetachedSignature(tampered, packageSignaturePath)
 	require.False(t, res)
@@ -53,7 +54,7 @@ func TestVerifyDetachedSignature(t *testing.T) {
 	res, signer, err := VerifyDetachedSignature(packageIndexPath, packageSignaturePath, keyPath)
 	require.NoError(t, err)
 	require.True(t, res)
-	require.Equal(t, uint64(0x75cca05a0db873b3), signer.PrimaryKey.KeyId)
+	require.Equal(t, uint64(0xbf8d89202785153c), signer.PrimaryKey.KeyId)
 
 	res, _, err = VerifyDetachedSignature(packageIndexPath, packageSignaturePath, keyPath.Parent().Join("missing.gpg"))
 	require.False(t, res)
