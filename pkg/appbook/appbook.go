@@ -64,6 +64,14 @@ func New(cfg Config) (http.Handler, error) {
 		bricks.NewService(bricks.NoModelLookup, bricksIndex, remoteIndex),
 		c,
 		plat,
+		// FIXME: in the browser (GOOS=js) a third-party brick cannot be installed. A download is a
+		// fetch, and the browser reads its response only if it has Access-Control-Allow-Origin:
+		// - the brick archives are GitHub release assets, and neither github.com (302) nor
+		//   release-assets.githubusercontent.com (200) sends that header;
+		// - the bricks index on downloads.arduino.cc sends "*", but the User-Agent header asks
+		//   for a preflight, and OPTIONS there answers 403.
+		// It needs the archives mirrored on a host that sends the header, or a proxy of the host
+		// app. Native App Lab has no CORS: there the install works.
 		bricksindex.DownloadConfig("arduino-app-cli-appbook"),
 		httpapi.NoHooks,
 	), nil
