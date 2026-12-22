@@ -11,12 +11,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 
 	"github.com/arduino/arduino-app-cli/internal/api/models"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app/generator"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
-	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/render"
 )
 
@@ -35,7 +33,7 @@ func HandleAppLocalBrickCreate(idProvider *appid.Provider) http.HandlerFunc {
 			render.EncodeResponse(w, http.StatusPreconditionFailed, models.ErrorResponse{Details: "invalid app id"})
 			return
 		}
-		a, ok := loadEditableApp(w, appId)
+		app, ok := loadEditableApp(w, appId)
 		if !ok {
 			return
 		}
@@ -57,15 +55,10 @@ func HandleAppLocalBrickCreate(idProvider *appid.Provider) http.HandlerFunc {
 			return
 		}
 
-		if slices.ContainsFunc(a.LocalBricks, func(b bricksindex.Brick) bool { return b.ID == id }) {
-			render.EncodeResponse(w, http.StatusConflict, models.ErrorResponse{Details: fmt.Sprintf("a local brick with the same id '%s' already exists", id)})
-			return
-		}
-
-		err = generator.GenerateLocalBrick(a.GetBricksPath(), id, req.Name)
+		err = generator.GenerateLocalBrick(app, id, req.Name)
 		if err != nil {
 			if errors.Is(err, generator.ErrBrickAlreadyExists) {
-				render.EncodeResponse(w, http.StatusConflict, models.ErrorResponse{Details: fmt.Sprintf("a brick with the same id '%s' already exists", id)})
+				render.EncodeResponse(w, http.StatusConflict, models.ErrorResponse{Details: fmt.Sprintf("a local brick with the same id '%s' already exists", id)})
 				return
 			}
 			slog.Error("Failed to generate local brick", slog.String("error", err.Error()))

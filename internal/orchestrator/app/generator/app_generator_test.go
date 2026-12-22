@@ -134,7 +134,7 @@ func TestGenerateAppBrick(t *testing.T) {
 
 		a := f.Must(app.Load(appDir))
 
-		err = GenerateLocalBrick(a.GetBricksPath(), "my-brick", "a-brick-name")
+		err = GenerateLocalBrick(f.Must(a.GetAsEditable()), "my-brick", "a-brick-name")
 		require.NoError(t, err)
 		if os.Getenv("UPDATE_GOLDEN") == "true" {
 			t.Logf("UPDATE_GOLDEN=true: updating  golden files in %s", "testdata/app-with-brick.golden")
@@ -145,13 +145,31 @@ func TestGenerateAppBrick(t *testing.T) {
 		}
 	})
 
-	t.Run("conflict if the folder already exist", func(t *testing.T) {
-		tmpDir := paths.New(t.TempDir())
-		err := tmpDir.Join("my-brick").MkdirAll()
-		require.NoError(t, err)
+	newEditableApp := func(t *testing.T) app.Editable {
+		t.Helper()
+		appDir := paths.New(t.TempDir())
+		require.NoError(t, GenerateApp(appDir, app.AppDescriptor{Name: "an-app-with-brick"}, true))
+		a := f.Must(app.Load(appDir))
+		return f.Must(a.GetAsEditable())
+	}
 
-		err = GenerateLocalBrick(tmpDir, "my-brick", "a-brick-name")
+	t.Run("conflict if the folder already exist", func(t *testing.T) {
+		a := newEditableApp(t)
+		require.NoError(t, a.GetBricksPath().Join("my-brick").MkdirAll())
+
+		err := GenerateLocalBrick(a, "my-brick", "a-brick-name")
 		require.ErrorIs(t, err, ErrBrickAlreadyExists)
+	})
+
+	t.Run("conflict if a local brick in another folder has the same id", func(t *testing.T) {
+		a := newEditableApp(t)
+		require.NoError(t, GenerateLocalBrick(a, "original", "original"))
+		require.NoError(t, a.GetBricksPath().Join("original", "brick_config.yaml").WriteFile([]byte("id: changed\nname: Changed\n")))
+		reloaded := f.Must(app.Load(a.FullPath))
+
+		err := GenerateLocalBrick(f.Must(reloaded.GetAsEditable()), "changed", "changed")
+		require.ErrorIs(t, err, ErrBrickAlreadyExists)
+		require.False(t, a.GetBricksPath().Join("changed").Exist())
 	})
 }
 
