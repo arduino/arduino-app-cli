@@ -58,6 +58,26 @@ type sseFlusher interface {
 	io.Writer
 }
 
+// SSELog is the data of a MessageEvent: a line of output.
+type SSELog struct {
+	Message string `json:"message"`
+}
+
+// SSEProgress is the data of a ProgressEvent: Current of Total bytes of Name.
+type SSEProgress struct {
+	Name     string  `json:"name"`
+	Total    int64   `json:"total"`
+	Current  int64   `json:"current"`
+	Progress float32 `json:"progress"`
+}
+
+// SSESender is the part of an SSEStream that sends events. An interface so a test can record the
+// events without an http.ResponseWriter and the stream's goroutine.
+type SSESender interface {
+	Send(event SSEEvent)
+	SendError(event SSEErrorData)
+}
+
 type SSEStream struct {
 	sseFlusher sseFlusher
 

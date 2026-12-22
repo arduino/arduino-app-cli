@@ -52,7 +52,7 @@ func TestDownloadStream(t *testing.T) {
 		stream.publish(modelsindex.NewInfoMessage("Downloading to: /models/llamacpp", nil))
 
 		require.Equal(t, []string{"message"}, sse.types())
-		assert.Equal(t, sseLog{Message: "Downloading to: /models/llamacpp"}, sse.events[0].Data)
+		assert.Equal(t, render.SSELog{Message: "Downloading to: /models/llamacpp"}, sse.events[0].Data)
 	})
 
 	t.Run("a progress line reports the file name and a percentage", func(t *testing.T) {
@@ -64,7 +64,7 @@ func TestDownloadStream(t *testing.T) {
 		}))
 
 		require.Equal(t, []string{"progress"}, sse.types())
-		assert.Equal(t, sseProgress{
+		assert.Equal(t, render.SSEProgress{
 			Name: "a-model-Q4_0.gguf", Current: 50, Total: 200, Progress: 25,
 		}, sse.events[0].Data)
 	})
@@ -80,7 +80,7 @@ func TestDownloadStream(t *testing.T) {
 		}))
 
 		require.Equal(t, []string{"progress"}, sse.types())
-		assert.Equal(t, float32(0), sse.events[0].Data.(sseProgress).Progress)
+		assert.Equal(t, float32(0), sse.events[0].Data.(render.SSEProgress).Progress)
 	})
 
 	t.Run("an error line is sent as an event", func(t *testing.T) {
@@ -112,7 +112,7 @@ func TestDownloadStream(t *testing.T) {
 		stream.publish(modelsindex.NewDoneMessage("download complete"))
 
 		require.Equal(t, []string{"message"}, sse.types())
-		assert.Equal(t, sseLog{Message: "download complete"}, sse.events[0].Data)
+		assert.Equal(t, render.SSELog{Message: "download complete"}, sse.events[0].Data)
 	})
 
 	t.Run("a full models directory carries its own code", func(t *testing.T) {

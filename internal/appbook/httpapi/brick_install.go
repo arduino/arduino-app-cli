@@ -108,28 +108,11 @@ func HandleInstallBrick(
 // brickInstallStream sends the events of a brick install as SSE, in the shape of the events of
 // the model installs. After the stream opens, a failure is an event, not an HTTP status.
 type brickInstallStream struct {
-	sse sseSender
-}
-
-// sseSender is the part of render.SSEStream a stream needs. An interface so a test can record the events.
-type sseSender interface {
-	Send(event render.SSEEvent)
-	SendError(event render.SSEErrorData)
-}
-
-type sseLog struct {
-	Message string `json:"message"`
-}
-
-type sseProgress struct {
-	Name     string  `json:"name"`
-	Total    int64   `json:"total"`
-	Current  int64   `json:"current"`
-	Progress float32 `json:"progress"`
+	sse render.SSESender
 }
 
 func (s *brickInstallStream) message(msg string) {
-	s.sse.Send(render.SSEEvent{Type: render.MessageEvent, Data: sseLog{Message: msg}})
+	s.sse.Send(render.SSEEvent{Type: render.MessageEvent, Data: render.SSELog{Message: msg}})
 }
 
 func (s *brickInstallStream) progress(name string, current, total int64) {
@@ -137,7 +120,7 @@ func (s *brickInstallStream) progress(name string, current, total int64) {
 	if total > 0 {
 		progress = float32(current) / float32(total) * 100
 	}
-	s.sse.Send(render.SSEEvent{Type: render.ProgressEvent, Data: sseProgress{
+	s.sse.Send(render.SSEEvent{Type: render.ProgressEvent, Data: render.SSEProgress{
 		Name: name, Current: current, Total: total, Progress: progress,
 	}})
 }

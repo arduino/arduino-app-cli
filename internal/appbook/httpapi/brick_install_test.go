@@ -308,14 +308,14 @@ func TestBrickInstallStream(t *testing.T) {
 		sse := &fakeSSE{}
 		(&brickInstallStream{sse: sse}).progress("acme:camera@1.0.0", 50, 200)
 		require.Equal(t, []string{"progress"}, sse.types())
-		assert.Equal(t, sseProgress{Name: "acme:camera@1.0.0", Current: 50, Total: 200, Progress: 25}, sse.events[0].Data)
+		assert.Equal(t, render.SSEProgress{Name: "acme:camera@1.0.0", Current: 50, Total: 200, Progress: 25}, sse.events[0].Data)
 	})
 
 	t.Run("progress with no total reports no percentage", func(t *testing.T) {
 		sse := &fakeSSE{}
 		(&brickInstallStream{sse: sse}).progress("Pulling image 1/1 (camera)", 50, 0)
 		require.Equal(t, []string{"progress"}, sse.types())
-		assert.Equal(t, float32(0), sse.events[0].Data.(sseProgress).Progress)
+		assert.Equal(t, float32(0), sse.events[0].Data.(render.SSEProgress).Progress)
 	})
 
 	t.Run("a full disk carries its own code", func(t *testing.T) {
