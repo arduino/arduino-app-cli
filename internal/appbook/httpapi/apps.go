@@ -15,23 +15,39 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 )
 
-// Hooks run before the CRUD: they read and stop what runs the apps.
-// A nil status map means the status is unknown.
+// Hooks are what appbook cannot do on every platform: the work of docker on a board. Every hook is
+// required: NoHooks is the set with no docker.
 type Hooks struct {
+	// AppsStatus returns the status of every app by its path. A nil map means the status is unknown.
 	AppsStatus func(ctx context.Context) (map[string]appbook.Status, error)
-	// AppStatus is the status of one app in its details. Nil takes it from AppsStatus.
-	AppStatus    func(ctx context.Context, a app.ArduinoApp) appbook.Status
-	BeforeEdit   func(ctx context.Context, req appbook.AppEditRequest, a app.ArduinoApp) error
-	BeforeDelete func(ctx context.Context, a app.ArduinoApp) error
-	// PrepareBrick runs on a downloaded brick before it is installed. Nil only downloads it.
-	PrepareBrick func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error
-	// UninstallBrick replaces the removal of the folders of a brick. Nil only removes them.
-	UninstallBrick func(ctx context.Context, id string, version *semver.Version, warn func(string)) (bricksindex.UninstallResult, error)
+	// AppStatus returns the status of one app, for its details. An empty status is unknown.
+	AppStatus func(ctx context.Context, a app.ArduinoApp) appbook.Status
+	// CheckAppNotRunning returns appbook.ErrAppRunning if the app runs: a running app cannot be renamed.
+	CheckAppNotRunning func(ctx context.Context, a app.ArduinoApp) error
+	// DestroyApp stops the app and removes what runs it, before its files are deleted.
+	DestroyApp func(ctx context.Context, a app.ArduinoApp) error
+	// PullBrickImages pulls the images of a downloaded brick before it is installed, and streams
+	// the pull to onLine and onProgress.
+	PullBrickImages func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error
+	// CheckBrickNotInUse returns bricksindex.ErrBrickInUse if a running app uses the brick.
+	CheckBrickNotInUse func(ctx context.Context, id string, version *semver.Version) error
+	// ReadBrickImages returns the images of the installed versions of a brick, by version, before
+	// their files are deleted.
+	ReadBrickImages func(ctx context.Context, id string, version *semver.Version, warn func(string)) (map[string][]string, error)
+	// RemoveBrickImages removes the images of the uninstalled versions that nothing else uses.
+	RemoveBrickImages func(ctx context.Context, imagesByVersion map[string][]string, uninstalled []string, warn func(string))
 }
 
-// NoHooks do nothing: the apps have no status.
+// NoHooks do nothing: the apps have no status, and no image is pulled or removed.
 var NoHooks = Hooks{
-	AppsStatus:   func(context.Context) (map[string]appbook.Status, error) { return nil, nil },
-	BeforeEdit:   func(context.Context, appbook.AppEditRequest, app.ArduinoApp) error { return nil },
-	BeforeDelete: func(context.Context, app.ArduinoApp) error { return nil },
+	AppsStatus:         func(context.Context) (map[string]appbook.Status, error) { return nil, nil },
+	AppStatus:          func(context.Context, app.ArduinoApp) appbook.Status { return "" },
+	CheckAppNotRunning: func(context.Context, app.ArduinoApp) error { return nil },
+	DestroyApp:         func(context.Context, app.ArduinoApp) error { return nil },
+	PullBrickImages:    func(context.Context, bricksindex.Brick, func(string), func(string, int64, int64)) error { return nil },
+	CheckBrickNotInUse: func(context.Context, string, *semver.Version) error { return nil },
+	ReadBrickImages: func(context.Context, string, *semver.Version, func(string)) (map[string][]string, error) {
+		return nil, nil
+	},
+	RemoveBrickImages: func(context.Context, map[string][]string, []string, func(string)) {},
 }

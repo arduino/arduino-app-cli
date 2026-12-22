@@ -34,17 +34,29 @@ func TestRouter(t *testing.T) {
 	plat := platform.Platform{BoardName: "unoq"}
 	idProvider := appid.NewAppProvider(cfg, plat)
 	var hooks Hooks
-	router := NewRouter(idProvider, &bricksindex.BricksIndex{}, bricks.NewService(bricks.NoModelLookup, &bricksindex.BricksIndex{}, nil), cfg, plat, downloader.Config{}, Hooks{
-		AppsStatus: func(ctx context.Context) (map[string]appbook.Status, error) {
-			return hooks.AppsStatus(ctx)
-		},
-		BeforeEdit: func(ctx context.Context, req appbook.AppEditRequest, a app.ArduinoApp) error {
-			return hooks.BeforeEdit(ctx, req, a)
-		},
-		BeforeDelete: func(ctx context.Context, a app.ArduinoApp) error {
-			return hooks.BeforeDelete(ctx, a)
-		},
-	})
+	routerHooks := NoHooks
+	routerHooks.AppsStatus = func(ctx context.Context) (map[string]appbook.Status, error) {
+		return hooks.AppsStatus(ctx)
+	}
+	routerHooks.AppStatus = func(ctx context.Context, a app.ArduinoApp) appbook.Status {
+		status, err := hooks.AppsStatus(ctx)
+		switch {
+		case err != nil:
+			return appbook.StatusStopped
+		case status == nil:
+			return ""
+		case status[a.FullPath.String()] == "":
+			return appbook.StatusUninitialized
+		}
+		return status[a.FullPath.String()]
+	}
+	routerHooks.CheckAppNotRunning = func(ctx context.Context, a app.ArduinoApp) error {
+		return hooks.CheckAppNotRunning(ctx, a)
+	}
+	routerHooks.DestroyApp = func(ctx context.Context, a app.ArduinoApp) error {
+		return hooks.DestroyApp(ctx, a)
+	}
+	router := NewRouter(idProvider, &bricksindex.BricksIndex{}, bricks.NewService(bricks.NoModelLookup, &bricksindex.BricksIndex{}, nil), cfg, plat, downloader.Config{}, routerHooks)
 	serve := func(method, path, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
@@ -105,32 +117,32 @@ func TestRouter(t *testing.T) {
 	})
 
 	t.Run("an invalid name is rejected before the hook", func(t *testing.T) {
-		hooks.BeforeEdit = func(context.Context, appbook.AppEditRequest, app.ArduinoApp) error { return errors.New("docker down") }
+		hooks.CheckAppNotRunning = func(context.Context, app.ArduinoApp) error { return errors.New("docker down") }
 		rec := serve("PATCH", appPath, `{"name":"!!!"}`)
 		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	})
 
 	t.Run("a hook error stops the edit", func(t *testing.T) {
-		hooks.BeforeEdit = func(context.Context, appbook.AppEditRequest, app.ArduinoApp) error { return appbook.ErrAppRunning }
+		hooks.CheckAppNotRunning = func(context.Context, app.ArduinoApp) error { return appbook.ErrAppRunning }
 		rec := serve("PATCH", appPath, `{"name":"app2"}`)
 		require.Equal(t, http.StatusConflict, rec.Code)
 		require.True(t, app1.Exist())
 	})
 
-	hooks.BeforeEdit = func(context.Context, appbook.AppEditRequest, app.ArduinoApp) error { return nil }
+	hooks.CheckAppNotRunning = func(context.Context, app.ArduinoApp) error { return nil }
 	rec = serve("PATCH", appPath, `{"description":"edited"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), `"description":"edited"`)
 
 	t.Run("a hook error stops the delete", func(t *testing.T) {
-		hooks.BeforeDelete = func(context.Context, app.ArduinoApp) error { return errors.New("busy") }
+		hooks.DestroyApp = func(context.Context, app.ArduinoApp) error { return errors.New("busy") }
 		rec := serve("DELETE", "/v1/apps/"+created.ID, "")
 		require.Equal(t, http.StatusInternalServerError, rec.Code)
 		require.True(t, app1.Exist())
 	})
 
 	var deleted bool
-	hooks.BeforeDelete = func(context.Context, app.ArduinoApp) error { deleted = true; return nil }
+	hooks.DestroyApp = func(context.Context, app.ArduinoApp) error { deleted = true; return nil }
 	rec = serve("DELETE", "/v1/apps/"+created.ID, "")
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.True(t, deleted)

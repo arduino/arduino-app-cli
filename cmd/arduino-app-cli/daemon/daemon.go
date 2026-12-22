@@ -144,24 +144,26 @@ func httpHandler(ctx context.Context, cfg config.Configuration, daemonPort, vers
 				AppStatus: func(ctx context.Context, a app.ArduinoApp) appbook.Status {
 					return orchestrator.AppStatus(ctx, servicelocator.GetDockerClient(), a)
 				},
-				BeforeEdit: func(ctx context.Context, req orchestrator.AppEditRequest, a app.ArduinoApp) error {
-					// The containers keep the old app path in their labels: a running app cannot be renamed.
-					if req.Name == nil {
-						return nil
-					}
+				CheckAppNotRunning: func(ctx context.Context, a app.ArduinoApp) error {
 					return orchestrator.CheckAppNotRunning(ctx, servicelocator.GetDockerClient(), a)
 				},
-				BeforeDelete: func(ctx context.Context, a app.ArduinoApp) error {
+				DestroyApp: func(ctx context.Context, a app.ArduinoApp) error {
 					// The containers go at best effort: the files are deleted anyway.
 					_ = orchestrator.StopAndDestroyApp(ctx, servicelocator.GetDockerClient(), servicelocator.GetPlatform(), a, cfg, nil)
 					return nil
 				},
-				// On a board a brick is installed with the container images it needs.
-				PrepareBrick: orchestrator.PullBrickImages(servicelocator.GetDockerClient(), servicelocator.GetServicesIndex()),
-				// On a board a brick used by a running app stays, and its images go with it.
-				UninstallBrick: func(ctx context.Context, id string, version *semver.Version, warn func(string)) (bricksindex.UninstallResult, error) {
-					return orchestrator.UninstallBrick(ctx, servicelocator.GetDockerClient(), cfg, servicelocator.GetBricksIndex(),
-						servicelocator.GetServicesIndex(), servicelocator.GetModelsIndex(), id, version, warn)
+				PullBrickImages: func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error {
+					return orchestrator.PullBrickImages(ctx, servicelocator.GetDockerClient(), servicelocator.GetServicesIndex(), b, onLine, onProgress)
+				},
+				CheckBrickNotInUse: func(ctx context.Context, id string, version *semver.Version) error {
+					return orchestrator.CheckBrickNotInUse(ctx, servicelocator.GetDockerClient(), cfg, id, version)
+				},
+				ReadBrickImages: func(_ context.Context, id string, version *semver.Version, warn func(string)) (map[string][]string, error) {
+					return orchestrator.ReadBrickImages(cfg, servicelocator.GetBricksIndex(), id, version, warn)
+				},
+				RemoveBrickImages: func(ctx context.Context, imagesByVersion map[string][]string, uninstalled []string, warn func(string)) {
+					orchestrator.RemoveBrickImages(ctx, servicelocator.GetDockerClient(), cfg, servicelocator.GetBricksIndex(),
+						servicelocator.GetServicesIndex(), servicelocator.GetModelsIndex(), imagesByVersion, uninstalled, warn)
 				},
 			},
 		)

@@ -29,14 +29,13 @@ type brickInstalled struct {
 
 // HandleInstallBrick installs a release of a third-party brick from the bricks index: the one of
 // the version query parameter or, without it, the latest one. It must support the board.
-// prepare runs on the downloaded brick before it is installed, such as the pull of its container
-// images; a disk with no free space wraps bricksindex.ErrInsufficientStorage. A nil prepare only
-// downloads the brick: it can be configured, and it is prepared where the app runs.
+// pullImages runs on the downloaded brick before it is installed; a disk with no free space wraps
+// bricksindex.ErrInsufficientStorage.
 func HandleInstallBrick(
 	cfg config.Configuration,
 	plat platform.Platform,
 	downloadConfig downloader.Config,
-	prepare func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error,
+	pullImages func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("brickID")
@@ -90,12 +89,9 @@ func HandleInstallBrick(
 		if warning != "" {
 			stream.message(warning)
 		}
-		var prepareBrick func(bricksindex.Brick) error
-		if prepare != nil {
-			prepareBrick = func(b bricksindex.Brick) error { return prepare(r.Context(), b, stream.message, stream.progress) }
-		}
+		pull := func(b bricksindex.Brick) error { return pullImages(r.Context(), b, stream.message, stream.progress) }
 		installed, err := bricksindex.Install(r.Context(), downloadConfig, cfg.BricksDir(), brick, release, plat,
-			func(downloaded, total int64) { stream.progress(ref, downloaded, total) }, prepareBrick)
+			func(downloaded, total int64) { stream.progress(ref, downloaded, total) }, pull)
 		if err != nil {
 			slog.Error("unable to install brick", "brick", ref, "error", err)
 			stream.sendError(err)

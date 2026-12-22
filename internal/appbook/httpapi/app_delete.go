@@ -18,7 +18,7 @@ import (
 
 func HandleAppDelete(
 	idProvider *appid.Provider,
-	beforeDelete func(context.Context, app.ArduinoApp) error,
+	destroyApp func(context.Context, app.ArduinoApp) error,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := idProvider.IDFromBase64(r.PathValue("appID"))
@@ -38,7 +38,7 @@ func HandleAppDelete(
 			return
 		}
 
-		err = beforeDelete(r.Context(), app)
+		err = destroyApp(r.Context(), app)
 		if err == nil {
 			err = appbook.DeleteApp(app)
 		}

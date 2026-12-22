@@ -141,22 +141,21 @@ func HandleAppDetailsEdits(
 }
 
 // editApp validates the request before the hook, so that a bad name stays 400 when the hook
-// cannot run.
+// cannot run. A running app cannot be renamed.
 func editApp(ctx context.Context, hooks Hooks, req appbook.AppEditRequest, a *app.ArduinoApp, cfg config.Configuration) error {
 	if err := req.Validate(); err != nil {
 		return err
 	}
-	if err := hooks.BeforeEdit(ctx, req, *a); err != nil {
-		return err
+	if req.Name != nil {
+		if err := hooks.CheckAppNotRunning(ctx, *a); err != nil {
+			return err
+		}
 	}
 	return appbook.EditApp(req, a, cfg)
 }
 
 // detailsStatus is the status of a in its details.
 func (h Hooks) detailsStatus(a app.ArduinoApp) func(context.Context) (map[string]appbook.Status, error) {
-	if h.AppStatus == nil {
-		return h.AppsStatus
-	}
 	return func(ctx context.Context) (map[string]appbook.Status, error) {
 		return map[string]appbook.Status{a.FullPath.String(): h.AppStatus(ctx, a)}, nil
 	}

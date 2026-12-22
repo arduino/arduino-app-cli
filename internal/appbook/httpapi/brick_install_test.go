@@ -73,15 +73,15 @@ func brickTestConfig(t *testing.T, index []byte, indexURL string) config.Configu
 
 func installBrick(t *testing.T, cfg config.Configuration, target string) *httptest.ResponseRecorder {
 	t.Helper()
-	return installBrickPrepared(t, cfg, target, nil)
+	return installBrickPulling(t, cfg, target, NoHooks.PullBrickImages)
 }
 
-func installBrickPrepared(t *testing.T, cfg config.Configuration, target string, prepare func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error) *httptest.ResponseRecorder {
+func installBrickPulling(t *testing.T, cfg config.Configuration, target string, before func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, target, nil)
 	req.SetPathValue("brickID", strings.TrimPrefix(strings.SplitN(target, "?", 2)[0], "/v1/bricks/"))
-	HandleInstallBrick(cfg, platform.Platform{BoardName: testBoard}, bricksindex.DownloadConfig("test"), prepare)(sseRecorder{rec}, req)
+	HandleInstallBrick(cfg, platform.Platform{BoardName: testBoard}, bricksindex.DownloadConfig("test"), before)(sseRecorder{rec}, req)
 	return rec
 }
 
@@ -264,7 +264,7 @@ func TestHandleInstallBrickDownloadAndPrepare(t *testing.T) {
 	t.Cleanup(srv.Close)
 	index := brickIndexJSON(t, srv.URL+"/camera.zip", hex.EncodeToString(hash[:]), len(archive))
 
-	t.Run("without prepare the brick is only downloaded", func(t *testing.T) {
+	t.Run("with NoHooks the brick is only downloaded", func(t *testing.T) {
 		cfg := brickTestConfig(t, index, "")
 		rec := installBrick(t, cfg, "/v1/bricks/acme:camera")
 		events := sseEvents(t, rec.Body.String())
@@ -273,28 +273,28 @@ func TestHandleInstallBrickDownloadAndPrepare(t *testing.T) {
 		assert.FileExists(t, cfg.BricksDir().Join("acme", "camera", "1.1.0", "src", "acme", "camera", "brick_config.yaml").String())
 	})
 
-	t.Run("prepare runs on the downloaded brick and streams its events", func(t *testing.T) {
+	t.Run("PullBrickImages runs on the downloaded brick and streams its events", func(t *testing.T) {
 		cfg := brickTestConfig(t, index, "")
-		var prepared string
-		prepare := func(_ context.Context, b bricksindex.Brick, onLine func(string), onProgress func(string, int64, int64)) error {
-			prepared = b.ID
+		var pulled string
+		before := func(_ context.Context, b bricksindex.Brick, onLine func(string), onProgress func(string, int64, int64)) error {
+			pulled = b.ID
 			onLine("pulling")
 			onProgress("Pulling image 1/1 (camera)", 1, 2)
 			return nil
 		}
-		rec := installBrickPrepared(t, cfg, "/v1/bricks/acme:camera", prepare)
+		rec := installBrickPulling(t, cfg, "/v1/bricks/acme:camera", before)
 		events := sseEvents(t, rec.Body.String())
-		assert.Equal(t, "acme:camera", prepared)
+		assert.Equal(t, "acme:camera", pulled)
 		assert.Contains(t, eventTypes(events), "message")
 		assert.Equal(t, "done", events[len(events)-1].Type)
 	})
 
-	t.Run("a failed prepare installs nothing", func(t *testing.T) {
+	t.Run("a failed pull installs nothing", func(t *testing.T) {
 		cfg := brickTestConfig(t, index, "")
-		prepare := func(context.Context, bricksindex.Brick, func(string), func(string, int64, int64)) error {
+		before := func(context.Context, bricksindex.Brick, func(string), func(string, int64, int64)) error {
 			return fmt.Errorf("%w: no space for the images", bricksindex.ErrInsufficientStorage)
 		}
-		rec := installBrickPrepared(t, cfg, "/v1/bricks/acme:camera", prepare)
+		rec := installBrickPulling(t, cfg, "/v1/bricks/acme:camera", before)
 		events := sseEvents(t, rec.Body.String())
 		last := events[len(events)-1]
 		assert.Equal(t, "error", last.Type)

@@ -24,8 +24,8 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 )
 
-// uninstallBrick calls the route with the uninstall hook, nil to only remove the folders.
-func uninstallBrick(t *testing.T, cfg config.Configuration, hook func(ctx context.Context, id string, version *semver.Version, warn func(string)) (bricksindex.UninstallResult, error), target string) *httptest.ResponseRecorder {
+// uninstallBrick calls the route with the hooks.
+func uninstallBrick(t *testing.T, cfg config.Configuration, hooks Hooks, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodDelete, target, nil)
@@ -33,7 +33,7 @@ func uninstallBrick(t *testing.T, cfg config.Configuration, hook func(ctx contex
 	bricksIndex := (&bricksindex.BricksIndex{
 		BuiltInBricks: []bricksindex.Brick{{ID: "arduino:camera"}},
 	}).WithInstalledBricks(cfg.BricksDir())
-	HandleUninstallBrick(cfg, bricksIndex, hook)(rec, req)
+	HandleUninstallBrick(cfg, bricksIndex, hooks.CheckBrickNotInUse, hooks.ReadBrickImages, hooks.RemoveBrickImages)(rec, req)
 	return rec
 }
 
@@ -63,7 +63,7 @@ func TestHandleUninstallBrick(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := uninstallBrick(t, installed(t, "1.0.0"), nil, tt.target)
+			rec := uninstallBrick(t, installed(t, "1.0.0"), NoHooks, tt.target)
 			assert.Equal(t, tt.wantStatus, rec.Code)
 			assert.Contains(t, rec.Body.String(), tt.wantBody)
 		})
@@ -71,7 +71,7 @@ func TestHandleUninstallBrick(t *testing.T) {
 
 	t.Run("every version", func(t *testing.T) {
 		cfg := installed(t, "1.0.0", "1.1.0")
-		rec := uninstallBrick(t, cfg, nil, "/v1/bricks/acme:camera")
+		rec := uninstallBrick(t, cfg, NoHooks, "/v1/bricks/acme:camera")
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.JSONEq(t, `{"id":"acme:camera","versions":["1.0.0","1.1.0"],"warnings":[]}`, rec.Body.String())
 		assert.True(t, cfg.BricksDir().Join("acme").NotExist())
@@ -79,7 +79,7 @@ func TestHandleUninstallBrick(t *testing.T) {
 
 	t.Run("one version, compared as semver", func(t *testing.T) {
 		cfg := installed(t, "1.0.0", "1.1.0")
-		rec := uninstallBrick(t, cfg, nil, "/v1/bricks/acme:camera?version=1.1")
+		rec := uninstallBrick(t, cfg, NoHooks, "/v1/bricks/acme:camera?version=1.1")
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.JSONEq(t, `{"id":"acme:camera","versions":["1.1.0"],"warnings":[]}`, rec.Body.String())
 		assert.True(t, cfg.BricksDir().Join("acme", "camera", "1.0.0").Exist())
@@ -87,8 +87,9 @@ func TestHandleUninstallBrick(t *testing.T) {
 
 	t.Run("used by a running app", func(t *testing.T) {
 		cfg := installed(t, "1.0.0")
-		inUse := func(context.Context, string, *semver.Version, func(string)) (bricksindex.UninstallResult, error) {
-			return bricksindex.UninstallResult{}, fmt.Errorf("%w: acme:camera@1.0.0 is used by the app at /apps/demo, stop the app first", bricksindex.ErrBrickInUse)
+		inUse := NoHooks
+		inUse.CheckBrickNotInUse = func(context.Context, string, *semver.Version) error {
+			return fmt.Errorf("%w: acme:camera@1.0.0 is used by the app at /apps/demo, stop the app first", bricksindex.ErrBrickInUse)
 		}
 		rec := uninstallBrick(t, cfg, inUse, "/v1/bricks/acme:camera")
 		assert.Equal(t, http.StatusConflict, rec.Code)
@@ -98,8 +99,9 @@ func TestHandleUninstallBrick(t *testing.T) {
 
 	t.Run("hook failure", func(t *testing.T) {
 		cfg := installed(t, "1.0.0")
-		failing := func(context.Context, string, *semver.Version, func(string)) (bricksindex.UninstallResult, error) {
-			return bricksindex.UninstallResult{}, errors.New("docker unreachable")
+		failing := NoHooks
+		failing.CheckBrickNotInUse = func(context.Context, string, *semver.Version) error {
+			return errors.New("docker unreachable")
 		}
 		rec := uninstallBrick(t, cfg, failing, "/v1/bricks/acme:camera")
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
@@ -112,13 +114,22 @@ func TestHandleUninstallBrick(t *testing.T) {
 	})
 
 	t.Run("hook warnings", func(t *testing.T) {
-		cfg := installed(t, "1.0.0")
-		warning := func(_ context.Context, id string, version *semver.Version, warn func(string)) (bricksindex.UninstallResult, error) {
-			warn("image acme/camera:1.0.0 not removed")
-			return bricksindex.Uninstall(cfg.BricksDir(), id, version)
+		cfg := installed(t, "1.0.0", "1.1.0")
+		images := map[string][]string{"1.0.0": {"acme/camera:1.0.0"}}
+		hooks := NoHooks
+		hooks.ReadBrickImages = func(context.Context, string, *semver.Version, func(string)) (map[string][]string, error) {
+			return images, nil
 		}
-		rec := uninstallBrick(t, cfg, warning, "/v1/bricks/acme:camera")
+		var gotImages map[string][]string
+		var uninstalled []string
+		hooks.RemoveBrickImages = func(_ context.Context, imagesByVersion map[string][]string, versions []string, warn func(string)) {
+			gotImages, uninstalled = imagesByVersion, versions
+			warn("image acme/camera:1.0.0 not removed")
+		}
+		rec := uninstallBrick(t, cfg, hooks, "/v1/bricks/acme:camera?version=1.0.0")
 		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, images, gotImages, "RemoveBrickImages gets the images of ReadBrickImages")
+		assert.Equal(t, []string{"1.0.0"}, uninstalled, "RemoveBrickImages runs on the versions uninstalled")
 		assert.JSONEq(t, `{"id":"acme:camera","versions":["1.0.0"],"warnings":["image acme/camera:1.0.0 not removed"]}`, rec.Body.String())
 	})
 
@@ -133,7 +144,7 @@ func TestHandleUninstallBrick(t *testing.T) {
 		require.NoError(t, locked.Chmod(0o555))
 		t.Cleanup(func() { _ = locked.Chmod(0o755) })
 
-		rec := uninstallBrick(t, cfg, nil, "/v1/bricks/acme:camera")
+		rec := uninstallBrick(t, cfg, NoHooks, "/v1/bricks/acme:camera")
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
 		var res BrickUninstallErrorResponse
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))

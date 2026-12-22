@@ -34,19 +34,15 @@ type BrickUninstallErrorResponse struct {
 }
 
 // HandleUninstallBrick uninstalls a third-party brick: the version of the version query parameter
-// or, without it, every installed version. uninstall replaces the removal of the brick folders,
-// such as to check first that no running app uses the brick (bricksindex.ErrBrickInUse) and to
-// remove its container images after, reported to warn. A nil uninstall only removes the folders.
+// or, without it, every installed version. A brick that checkNotInUse rejects stays; the images of
+// readImages are given to removeImages with the versions uninstalled. Both report to warn.
 func HandleUninstallBrick(
 	cfg config.Configuration,
 	bricksIndex *bricksindex.BricksIndex,
-	uninstall func(ctx context.Context, id string, version *semver.Version, warn func(string)) (bricksindex.UninstallResult, error),
+	checkNotInUse func(ctx context.Context, id string, version *semver.Version) error,
+	readImages func(ctx context.Context, id string, version *semver.Version, warn func(string)) (map[string][]string, error),
+	removeImages func(ctx context.Context, imagesByVersion map[string][]string, uninstalled []string, warn func(string)),
 ) http.HandlerFunc {
-	if uninstall == nil {
-		uninstall = func(_ context.Context, id string, version *semver.Version, _ func(string)) (bricksindex.UninstallResult, error) {
-			return bricksindex.Uninstall(cfg.BricksDir(), id, version)
-		}
-	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("brickID")
 		if err := bricksindex.ValidateBrickID(id); err != nil {
@@ -68,7 +64,17 @@ func HandleUninstallBrick(
 		}
 
 		warnings := []string{}
-		res, err := uninstall(r.Context(), id, version, func(msg string) { warnings = append(warnings, msg) })
+		warn := func(msg string) { warnings = append(warnings, msg) }
+		var res bricksindex.UninstallResult
+		var images map[string][]string
+		err := checkNotInUse(r.Context(), id, version)
+		if err == nil {
+			images, err = readImages(r.Context(), id, version, warn)
+		}
+		if err == nil {
+			res, err = bricksindex.Uninstall(cfg.BricksDir(), id, version)
+			removeImages(r.Context(), images, res.Versions, warn)
+		}
 		if errors.Is(err, bricksindex.ErrBrickInUse) {
 			render.EncodeResponse(w, http.StatusConflict, render.ErrorResponse{Details: err.Error()})
 			return

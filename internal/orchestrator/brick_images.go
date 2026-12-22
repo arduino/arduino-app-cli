@@ -95,28 +95,31 @@ func InstallBrick(
 	onPullLine func(string),
 	onPullProgress func(label string, curr, total int64),
 ) (bricksindex.InstallResult, error) {
-	pull := PullBrickImages(docker, servicesIndex)
-	prepare := func(b bricksindex.Brick) error { return pull(ctx, b, onPullLine, onPullProgress) }
-	return bricksindex.Install(ctx, downloadConfig, bricksDir, brick, release, platform, onDownload, prepare)
+	pull := func(b bricksindex.Brick) error {
+		return PullBrickImages(ctx, docker, servicesIndex, b, onPullLine, onPullProgress)
+	}
+	return bricksindex.Install(ctx, downloadConfig, bricksDir, brick, release, platform, onDownload, pull)
 }
 
-// PullBrickImages returns the preparation of a downloaded brick on a board: the pull of its
-// container images. A disk with no free space for them wraps bricksindex.ErrInsufficientStorage.
+// PullBrickImages pulls the container images of a downloaded brick. A disk with no free space for
+// them wraps bricksindex.ErrInsufficientStorage.
 func PullBrickImages(
+	ctx context.Context,
 	docker command.Cli,
 	servicesIndex *servicesindex.ServicesIndex,
-) func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error {
-	return func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error {
-		images, err := BrickImages(b, servicesIndex)
-		if err != nil {
-			return err
-		}
-		err = dockerhelper.PullImages(ctx, docker.Client(), images, onLine, onProgress)
-		if errors.Is(err, dockerhelper.ErrOutOfSpace) {
-			return outOfSpace{err}
-		}
+	b bricksindex.Brick,
+	onLine func(string),
+	onProgress func(label string, curr, total int64),
+) error {
+	images, err := BrickImages(b, servicesIndex)
+	if err != nil {
 		return err
 	}
+	err = dockerhelper.PullImages(ctx, docker.Client(), images, onLine, onProgress)
+	if errors.Is(err, dockerhelper.ErrOutOfSpace) {
+		return outOfSpace{err}
+	}
+	return err
 }
 
 // outOfSpace is a docker error for a full disk that is also a bricksindex.ErrInsufficientStorage,
@@ -126,9 +129,8 @@ type outOfSpace struct{ error }
 func (e outOfSpace) Is(target error) bool { return target == bricksindex.ErrInsufficientStorage }
 func (e outOfSpace) Unwrap() error        { return e.error }
 
-// UninstallBrick uninstalls the brick as bricksindex.Uninstall does, then removes the images of the
-// uninstalled versions that nothing else on the board uses. An image that cannot be removed is
-// reported to warn and left on the board.
+// UninstallBrick uninstalls the brick as bricksindex.Uninstall does, unless a running app uses it,
+// then removes the images of the uninstalled versions that nothing else on the board uses.
 func UninstallBrick(
 	ctx context.Context,
 	docker command.Cli,
@@ -140,25 +142,59 @@ func UninstallBrick(
 	version *semver.Version,
 	warn func(string),
 ) (bricksindex.UninstallResult, error) {
+	if err := CheckBrickNotInUse(ctx, docker, cfg, id, version); err != nil {
+		return bricksindex.UninstallResult{}, err
+	}
+	images, err := ReadBrickImages(cfg, bricksIndex, id, version, warn)
+	if err != nil {
+		return bricksindex.UninstallResult{}, err
+	}
+	res, err := bricksindex.Uninstall(cfg.BricksDir(), id, version)
+	RemoveBrickImages(ctx, docker, cfg, bricksIndex, servicesIndex, modelsIndex, images, res.Versions, warn)
+	return res, err
+}
+
+// CheckBrickNotInUse returns ErrBrickInUse if a running app uses an installed version of the brick:
+// the given one or, if version is nil, any of them.
+func CheckBrickNotInUse(ctx context.Context, docker command.Cli, cfg config.Configuration, id string, version *semver.Version) error {
 	installed, err := bricksindex.ListInstalledVersions(cfg.BricksDir(), id, version)
 	if err != nil || len(installed) == 0 {
-		return bricksindex.UninstallResult{}, err
+		return err
 	}
-	if err := checkBrickNotInUse(ctx, docker.Client(), cfg.BricksDir(), id, version); err != nil {
-		return bricksindex.UninstallResult{}, err
+	return checkBrickNotInUse(ctx, docker.Client(), cfg.BricksDir(), id, version)
+}
+
+// ReadBrickImages returns the images of the installed versions of the brick, by version: the given
+// one or, if version is nil, all of them. A version whose images cannot be read is reported to warn.
+func ReadBrickImages(cfg config.Configuration, bricksIndex *bricksindex.BricksIndex, id string, version *semver.Version, warn func(string)) (map[string][]string, error) {
+	installed, err := bricksindex.ListInstalledVersions(cfg.BricksDir(), id, version)
+	if err != nil || len(installed) == 0 {
+		return nil, err
 	}
+	return installedBrickVersionsImages(bricksIndex, id, installed, warn), nil
+}
 
-	imagesByVersion := installedBrickVersionsImages(bricksIndex, id, installed, warn)
-
-	res, err := bricksindex.Uninstall(cfg.BricksDir(), id, version)
+// RemoveBrickImages removes the images of the uninstalled versions, from ReadBrickImages, that
+// nothing else on the board uses. An image that cannot be removed is reported to warn and left on
+// the board.
+func RemoveBrickImages(
+	ctx context.Context,
+	docker command.Cli,
+	cfg config.Configuration,
+	bricksIndex *bricksindex.BricksIndex,
+	servicesIndex *servicesindex.ServicesIndex,
+	modelsIndex *modelsindex.ModelsIndex,
+	imagesByVersion map[string][]string,
+	uninstalled []string,
+	warn func(string),
+) {
 	var images []string
-	for _, v := range res.Versions {
+	for _, v := range uninstalled {
 		images = append(images, imagesByVersion[v]...)
 	}
 	if len(images) > 0 {
 		removeUnusedImages(ctx, docker.Client(), cfg, bricksIndex, servicesIndex, modelsIndex, f.Uniq(images), warn)
 	}
-	return res, err
 }
 
 // installedBrickVersionsImages returns the images of the compose files of the given installed
