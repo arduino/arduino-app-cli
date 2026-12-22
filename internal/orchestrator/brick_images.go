@@ -113,11 +113,18 @@ func PullBrickImages(
 		}
 		err = dockerhelper.PullImages(ctx, docker.Client(), images, onLine, onProgress)
 		if errors.Is(err, dockerhelper.ErrOutOfSpace) {
-			return fmt.Errorf("%w: %w", bricksindex.ErrInsufficientStorage, err)
+			return outOfSpace{err}
 		}
 		return err
 	}
 }
+
+// outOfSpace is a docker error for a full disk that is also a bricksindex.ErrInsufficientStorage,
+// with the message of docker alone.
+type outOfSpace struct{ error }
+
+func (e outOfSpace) Is(target error) bool { return target == bricksindex.ErrInsufficientStorage }
+func (e outOfSpace) Unwrap() error        { return e.error }
 
 // UninstallBrick uninstalls the brick as bricksindex.Uninstall does, then removes the images of the
 // uninstalled versions that nothing else on the board uses. An image that cannot be removed is

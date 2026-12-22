@@ -7,6 +7,7 @@ package orchestrator
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/arduino/go-paths-helper"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	semver "go.bug.st/relaxed-semver"
 
+	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/servicesindex"
@@ -125,4 +127,12 @@ func TestUninstallBrickNotInstalled(t *testing.T) {
 
 	_, err = uninstall("camera", nil)
 	require.ErrorContains(t, err, "invalid brick id")
+}
+
+// A full disk on a pull is an ErrInsufficientStorage, with the message of docker alone.
+func TestOutOfSpace(t *testing.T) {
+	err := outOfSpace{fmt.Errorf("pulling image: %w", dockerhelper.ErrOutOfSpace)}
+	require.ErrorIs(t, err, bricksindex.ErrInsufficientStorage)
+	require.ErrorIs(t, err, dockerhelper.ErrOutOfSpace)
+	require.Equal(t, "pulling image: "+dockerhelper.ErrOutOfSpace.Error(), err.Error())
 }
