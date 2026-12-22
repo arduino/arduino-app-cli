@@ -32,6 +32,8 @@ func NewRouter(
 	mux.Handle("GET /v1/examples", HandleExamples(cfg, bricksIndex, idProvider))
 	mux.Handle("GET /v1/bricks", HandleBrickList(brickService, platform, cfg, downloadConfig))
 	mux.Handle("GET /v1/bricks/{brickID}", HandleBrickDetails(brickService, idProvider, cfg, platform))
+	mux.Handle("PUT /v1/bricks/{brickID}", HandleInstallBrick(cfg, platform, downloadConfig, hooks.PrepareBrick))
+	mux.Handle("DELETE /v1/bricks/{brickID}", HandleUninstallBrick(cfg, bricksIndex, hooks.UninstallBrick))
 
 	mux.Handle("GET /v1/apps", HandleAppList(idProvider, bricksIndex, cfg, platform, hooks.AppsStatus))
 	mux.Handle("POST /v1/apps", HandleAppCreate(bricksIndex, idProvider, cfg))
@@ -46,5 +48,7 @@ func NewRouter(
 	mux.Handle("PUT /v1/apps/{appID}/bricks/{brickID}", HandleBrickCreate(brickService, idProvider))
 	mux.Handle("PATCH /v1/apps/{appID}/bricks/{brickID}", HandleBrickUpdates(brickService, idProvider))
 	mux.Handle("DELETE /v1/apps/{appID}/bricks/{brickID}", HandleBrickDelete(brickService, idProvider))
+	mux.Handle("POST /v1/apps/{appID}/bricks", HandleAppLocalBrickCreate(idProvider))
+	mux.Handle("POST /v1/apps/{appID}/bricks/{brickID}/rename", HandleAppLocalBrickRename(brickService, idProvider))
 	return mux
 }

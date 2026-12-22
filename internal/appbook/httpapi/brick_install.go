@@ -3,24 +3,20 @@
 // SPDX-FileCopyrightText: Arduino s.r.l. and/or its affiliated companies
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package handlers
+package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 
-	"github.com/docker/cli/cli/command"
 	"go.bug.st/downloader/v3"
 	semver "go.bug.st/relaxed-semver"
 
-	"github.com/arduino/arduino-app-cli/internal/api/models"
-	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
-	"github.com/arduino/arduino-app-cli/internal/orchestrator"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
-	"github.com/arduino/arduino-app-cli/internal/orchestrator/servicesindex"
 	"github.com/arduino/arduino-app-cli/internal/platform"
 	"github.com/arduino/arduino-app-cli/internal/render"
 )
@@ -33,18 +29,26 @@ type brickInstalled struct {
 
 // HandleInstallBrick installs a release of a third-party brick from the bricks index: the one of
 // the version query parameter or, without it, the latest one. It must support the board.
-func HandleInstallBrick(dockerClient command.Cli, cfg config.Configuration, servicesIndex *servicesindex.ServicesIndex, plat platform.Platform, downloadConfig downloader.Config) http.HandlerFunc {
+// prepare runs on the downloaded brick before it is installed, such as the pull of its container
+// images; a disk with no free space wraps bricksindex.ErrInsufficientStorage. A nil prepare only
+// downloads the brick: it can be configured, and it is prepared where the app runs.
+func HandleInstallBrick(
+	cfg config.Configuration,
+	plat platform.Platform,
+	downloadConfig downloader.Config,
+	prepare func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error,
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("brickID")
 		if err := bricksindex.ValidateBrickID(id); err != nil {
-			render.EncodeResponse(w, http.StatusBadRequest, models.ErrorResponse{Details: err.Error()})
+			render.EncodeResponse(w, http.StatusBadRequest, render.ErrorResponse{Details: err.Error()})
 			return
 		}
 		var version *semver.Version
 		if query := r.URL.Query(); query.Has("version") {
 			v, err := bricksindex.ParseBrickVersion(query.Get("version"))
 			if err != nil {
-				render.EncodeResponse(w, http.StatusBadRequest, models.ErrorResponse{Details: fmt.Sprintf("invalid version: %v", err)})
+				render.EncodeResponse(w, http.StatusBadRequest, render.ErrorResponse{Details: fmt.Sprintf("invalid version: %v", err)})
 				return
 			}
 			version = v
@@ -57,7 +61,7 @@ func HandleInstallBrick(dockerClient command.Cli, cfg config.Configuration, serv
 			func(msg string) { warning = msg })
 		if err != nil {
 			slog.Error("bricks index not available", "error", err)
-			render.EncodeResponse(w, http.StatusServiceUnavailable, models.ErrorResponse{Details: fmt.Sprintf("bricks index not available: %v", err)})
+			render.EncodeResponse(w, http.StatusServiceUnavailable, render.ErrorResponse{Details: fmt.Sprintf("bricks index not available: %v", err)})
 			return
 		}
 		brick, release, err := index.FindBrickRelease(id, version, plat)
@@ -69,14 +73,14 @@ func HandleInstallBrick(dockerClient command.Cli, cfg config.Configuration, serv
 			case errors.Is(err, bricksindex.ErrUnsupportedBoard):
 				status = http.StatusBadRequest
 			}
-			render.EncodeResponse(w, status, models.ErrorResponse{Details: err.Error()})
+			render.EncodeResponse(w, status, render.ErrorResponse{Details: err.Error()})
 			return
 		}
 
 		sseStream, err := render.NewSSEStream(r.Context(), w)
 		if err != nil {
 			slog.Error("unable to create SSE stream", slog.String("error", err.Error()))
-			render.EncodeResponse(w, http.StatusInternalServerError, models.ErrorResponse{Details: "unable to create SSE stream"})
+			render.EncodeResponse(w, http.StatusInternalServerError, render.ErrorResponse{Details: "unable to create SSE stream"})
 			return
 		}
 		defer sseStream.Close()
@@ -86,8 +90,12 @@ func HandleInstallBrick(dockerClient command.Cli, cfg config.Configuration, serv
 		if warning != "" {
 			stream.message(warning)
 		}
-		installed, err := orchestrator.InstallBrick(r.Context(), dockerClient, downloadConfig, cfg.BricksDir(), servicesIndex, brick, release, plat,
-			func(downloaded, total int64) { stream.progress(ref, downloaded, total) }, stream.message, stream.progress)
+		var prepareBrick func(bricksindex.Brick) error
+		if prepare != nil {
+			prepareBrick = func(b bricksindex.Brick) error { return prepare(r.Context(), b, stream.message, stream.progress) }
+		}
+		installed, err := bricksindex.Install(r.Context(), downloadConfig, cfg.BricksDir(), brick, release, plat,
+			func(downloaded, total int64) { stream.progress(ref, downloaded, total) }, prepareBrick)
 		if err != nil {
 			slog.Error("unable to install brick", "brick", ref, "error", err)
 			stream.sendError(err)
@@ -107,6 +115,23 @@ type brickInstallStream struct {
 	sse sseSender
 }
 
+// sseSender is the part of render.SSEStream a stream needs. An interface so a test can record the events.
+type sseSender interface {
+	Send(event render.SSEEvent)
+	SendError(event render.SSEErrorData)
+}
+
+type sseLog struct {
+	Message string `json:"message"`
+}
+
+type sseProgress struct {
+	Name     string  `json:"name"`
+	Total    int64   `json:"total"`
+	Current  int64   `json:"current"`
+	Progress float32 `json:"progress"`
+}
+
 func (s *brickInstallStream) message(msg string) {
 	s.sse.Send(render.SSEEvent{Type: render.MessageEvent, Data: sseLog{Message: msg}})
 }
@@ -122,7 +147,7 @@ func (s *brickInstallStream) progress(name string, current, total int64) {
 }
 
 func (s *brickInstallStream) sendError(err error) {
-	if errors.Is(err, bricksindex.ErrInsufficientStorage) || errors.Is(err, dockerhelper.ErrOutOfSpace) {
+	if errors.Is(err, bricksindex.ErrInsufficientStorage) {
 		s.sse.SendError(render.SSEErrorData{Code: "insufficient_storage", Message: err.Error()})
 		return
 	}

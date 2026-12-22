@@ -95,14 +95,28 @@ func InstallBrick(
 	onPullLine func(string),
 	onPullProgress func(label string, curr, total int64),
 ) (bricksindex.InstallResult, error) {
-	pull := func(b bricksindex.Brick) error {
+	pull := PullBrickImages(docker, servicesIndex)
+	prepare := func(b bricksindex.Brick) error { return pull(ctx, b, onPullLine, onPullProgress) }
+	return bricksindex.Install(ctx, downloadConfig, bricksDir, brick, release, platform, onDownload, prepare)
+}
+
+// PullBrickImages returns the preparation of a downloaded brick on a board: the pull of its
+// container images. A disk with no free space for them wraps bricksindex.ErrInsufficientStorage.
+func PullBrickImages(
+	docker command.Cli,
+	servicesIndex *servicesindex.ServicesIndex,
+) func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error {
+	return func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error {
 		images, err := BrickImages(b, servicesIndex)
 		if err != nil {
 			return err
 		}
-		return dockerhelper.PullImages(ctx, docker.Client(), images, onPullLine, onPullProgress)
+		err = dockerhelper.PullImages(ctx, docker.Client(), images, onLine, onProgress)
+		if errors.Is(err, dockerhelper.ErrOutOfSpace) {
+			return fmt.Errorf("%w: %w", bricksindex.ErrInsufficientStorage, err)
+		}
+		return err
 	}
-	return bricksindex.Install(ctx, downloadConfig, bricksDir, brick, release, platform, onDownload, pull)
 }
 
 // UninstallBrick uninstalls the brick as bricksindex.Uninstall does, then removes the images of the
@@ -164,7 +178,7 @@ func installedBrickVersionsImages(bricksIndex *bricksindex.BricksIndex, id strin
 	return res
 }
 
-var ErrBrickInUse = errors.New("brick in use")
+var ErrBrickInUse = bricksindex.ErrBrickInUse
 
 // checkBrickNotInUse returns ErrBrickInUse if a running app mounts the given version of the brick
 // or, if version is nil, any of its versions. The mounts tell the version an app started with,

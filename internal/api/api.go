@@ -12,7 +12,6 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/api/handlers"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
-	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricks"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/modelsindex"
@@ -39,7 +38,6 @@ func NewHTTPRouter(
 	modelsIndex *modelsindex.ModelsIndex,
 	bricksIndex *bricksindex.BricksIndex,
 	servicesIndex *servicesindex.ServicesIndex,
-	brickService *bricks.Service,
 	idProvider *appid.Provider,
 	platform platform.Platform,
 	cfg config.Configuration,
@@ -50,8 +48,6 @@ func NewHTTPRouter(
 	mux.Handle("GET /debug/", http.DefaultServeMux) // pprof endpoints
 
 	mux.Handle("GET /v1/version", handlers.HandlerVersion(version))
-	mux.Handle("PUT /v1/bricks/{brickID}", handlers.HandleInstallBrick(dockerClient, cfg, servicesIndex, platform, bricksindex.DownloadConfig("arduino-app-cli/"+version)))
-	mux.Handle("DELETE /v1/bricks/{brickID}", handlers.HandleUninstallBrick(dockerClient, cfg, bricksIndex, servicesIndex, modelsIndex))
 
 	mux.Handle("GET /v1/properties", handlers.HandlePropertyKeys(cfg))
 	mux.Handle("GET /v1/properties/{key}", handlers.HandlePropertyGet(cfg))
@@ -85,9 +81,6 @@ func NewHTTPRouter(
 	mux.Handle("PUT /v1/apps/{appID}/sketch/libraries/{libRef}", handlers.HandleSketchAddLibrary(idProvider))
 	mux.Handle("DELETE /v1/apps/{appID}/sketch/libraries/{libRef}", handlers.HandleSketchRemoveLibrary(idProvider))
 	mux.Handle("GET /v1/apps/{appID}/sketch/libraries", handlers.HandleSketchListLibraries(idProvider))
-
-	mux.Handle("POST /v1/apps/{appID}/bricks", handlers.HandleAppLocalBrickCreate(idProvider))
-	mux.Handle("POST /v1/apps/{appID}/bricks/{brickID}/rename", handlers.HandleAppLocalBrickRename(brickService, idProvider))
 
 	mux.Handle("GET /v1/docs/", http.StripPrefix("/v1/docs/", handlers.DocsServer(docsFS)))
 

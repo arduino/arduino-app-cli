@@ -3,11 +3,12 @@
 // SPDX-FileCopyrightText: Arduino s.r.l. and/or its affiliated companies
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package handlers
+package httpapi
 
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -23,7 +24,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/platform"
@@ -73,11 +73,39 @@ func brickTestConfig(t *testing.T, index []byte, indexURL string) config.Configu
 
 func installBrick(t *testing.T, cfg config.Configuration, target string) *httptest.ResponseRecorder {
 	t.Helper()
+	return installBrickPrepared(t, cfg, target, nil)
+}
+
+func installBrickPrepared(t *testing.T, cfg config.Configuration, target string, prepare func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error) *httptest.ResponseRecorder {
+	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, target, nil)
 	req.SetPathValue("brickID", strings.TrimPrefix(strings.SplitN(target, "?", 2)[0], "/v1/bricks/"))
-	HandleInstallBrick(nil, cfg, nil, platform.Platform{BoardName: testBoard}, bricksindex.DownloadConfig("test"))(sseRecorder{rec}, req)
+	HandleInstallBrick(cfg, platform.Platform{BoardName: testBoard}, bricksindex.DownloadConfig("test"), prepare)(sseRecorder{rec}, req)
 	return rec
+}
+
+// sseRecorder is a ResponseRecorder that render.NewSSEStream accepts: it wants a writer
+// it can set a write deadline on, which the recorder alone does not provide.
+type sseRecorder struct{ *httptest.ResponseRecorder }
+
+func (sseRecorder) SetWriteDeadline(time.Time) error { return nil }
+
+// fakeSSE records what a stream published, in order.
+type fakeSSE struct {
+	events []render.SSEEvent
+	errors []render.SSEErrorData
+}
+
+func (f *fakeSSE) Send(event render.SSEEvent)          { f.events = append(f.events, event) }
+func (f *fakeSSE) SendError(event render.SSEErrorData) { f.errors = append(f.errors, event) }
+
+func (f *fakeSSE) types() []string {
+	types := make([]string, 0, len(f.events))
+	for _, e := range f.events {
+		types = append(types, string(e.Type))
+	}
+	return types
 }
 
 type sseTestEvent struct {
@@ -219,6 +247,62 @@ func TestHandleInstallBrickFailure(t *testing.T) {
 	assert.NoDirExists(t, cfg.BricksDir().Join("acme", "camera", "1.1.0").String())
 }
 
+func TestHandleInstallBrickDownloadAndPrepare(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	f, err := zw.Create("src/acme/camera/brick_config.yaml")
+	require.NoError(t, err)
+	_, err = f.Write([]byte("id: acme:camera\nname: Camera\n"))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	archive := buf.Bytes()
+	hash := sha256.Sum256(archive)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprint(len(archive)))
+		_, _ = w.Write(archive)
+	}))
+	t.Cleanup(srv.Close)
+	index := brickIndexJSON(t, srv.URL+"/camera.zip", hex.EncodeToString(hash[:]), len(archive))
+
+	t.Run("without prepare the brick is only downloaded", func(t *testing.T) {
+		cfg := brickTestConfig(t, index, "")
+		rec := installBrick(t, cfg, "/v1/bricks/acme:camera")
+		events := sseEvents(t, rec.Body.String())
+		require.Equal(t, "done", events[len(events)-1].Type, rec.Body.String())
+		assert.JSONEq(t, `{"id":"acme:camera","version":"1.1.0","already_installed":false}`, events[len(events)-1].Data)
+		assert.FileExists(t, cfg.BricksDir().Join("acme", "camera", "1.1.0", "src", "acme", "camera", "brick_config.yaml").String())
+	})
+
+	t.Run("prepare runs on the downloaded brick and streams its events", func(t *testing.T) {
+		cfg := brickTestConfig(t, index, "")
+		var prepared string
+		prepare := func(_ context.Context, b bricksindex.Brick, onLine func(string), onProgress func(string, int64, int64)) error {
+			prepared = b.ID
+			onLine("pulling")
+			onProgress("Pulling image 1/1 (camera)", 1, 2)
+			return nil
+		}
+		rec := installBrickPrepared(t, cfg, "/v1/bricks/acme:camera", prepare)
+		events := sseEvents(t, rec.Body.String())
+		assert.Equal(t, "acme:camera", prepared)
+		assert.Contains(t, eventTypes(events), "message")
+		assert.Equal(t, "done", events[len(events)-1].Type)
+	})
+
+	t.Run("a failed prepare installs nothing", func(t *testing.T) {
+		cfg := brickTestConfig(t, index, "")
+		prepare := func(context.Context, bricksindex.Brick, func(string), func(string, int64, int64)) error {
+			return fmt.Errorf("%w: no space for the images", bricksindex.ErrInsufficientStorage)
+		}
+		rec := installBrickPrepared(t, cfg, "/v1/bricks/acme:camera", prepare)
+		events := sseEvents(t, rec.Body.String())
+		last := events[len(events)-1]
+		assert.Equal(t, "error", last.Type)
+		assert.Contains(t, last.Data, "insufficient_storage")
+		assert.NoDirExists(t, cfg.BricksDir().Join("acme", "camera", "1.1.0").String())
+	})
+}
+
 func TestBrickInstallStream(t *testing.T) {
 	t.Run("progress reports a percentage", func(t *testing.T) {
 		sse := &fakeSSE{}
@@ -237,7 +321,7 @@ func TestBrickInstallStream(t *testing.T) {
 	t.Run("a full disk carries its own code", func(t *testing.T) {
 		for _, err := range []error{
 			fmt.Errorf("downloading brick acme:camera@1.0.0: %w", bricksindex.ErrInsufficientStorage),
-			fmt.Errorf("installing brick acme:camera@1.0.0: %w", dockerhelper.ErrOutOfSpace),
+			fmt.Errorf("installing brick acme:camera@1.0.0: %w", fmt.Errorf("%w: no space for the images", bricksindex.ErrInsufficientStorage)),
 		} {
 			sse := &fakeSSE{}
 			(&brickInstallStream{sse: sse}).sendError(err)

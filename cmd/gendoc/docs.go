@@ -1150,7 +1150,7 @@ The request is idempotent: a version already installed is not downloaded again, 
 			})(nil),
 			CustomSuccessResponse: &CustomResponseDef{
 				ContentType:   "application/json",
-				DataStructure: handlers.BrickUninstallResponse{},
+				DataStructure: httpapi.BrickUninstallResponse{},
 				Description:   "The brick is uninstalled",
 				StatusCode:    http.StatusOK,
 			},
@@ -1169,7 +1169,7 @@ A failure returns 500, and the versions field lists the versions removed before 
 				{StatusCode: http.StatusConflict, Reference: "#/components/responses/Conflict"},
 				{
 					StatusCode:    http.StatusInternalServerError,
-					DataStructure: handlers.BrickUninstallErrorResponse{},
+					DataStructure: httpapi.BrickUninstallErrorResponse{},
 					Description:   "The uninstall failed, possibly after some versions were removed",
 				},
 			},
@@ -1584,10 +1584,10 @@ also when 'error' events were received.
 			Parameters: (*struct {
 				ID string `path:"appID" description:"application identifier."`
 			})(nil),
-			Request: handlers.AppLocalBrickCreateRequest{},
+			Request: httpapi.AppLocalBrickCreateRequest{},
 			CustomSuccessResponse: &CustomResponseDef{
 				ContentType:   "application/json",
-				DataStructure: handlers.AppLocalBrickCreateResponse{},
+				DataStructure: httpapi.AppLocalBrickCreateResponse{},
 				Description:   "Successful response",
 				StatusCode:    http.StatusCreated,
 			},
@@ -1700,7 +1700,7 @@ also when 'error' events were received.
 				ID      string `path:"appID" description:"application identifier."`
 				BrickID string `path:"brickID" description:"brick identifier."`
 			})(nil),
-			Request: handlers.AppLocalBrickRenameRequest{},
+			Request: httpapi.AppLocalBrickRenameRequest{},
 			CustomSuccessResponse: &CustomResponseDef{
 				ContentType:   "application/json",
 				DataStructure: bricks.LocalBrickRenameResult{},

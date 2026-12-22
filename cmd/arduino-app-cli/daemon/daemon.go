@@ -16,6 +16,7 @@ import (
 	"github.com/docker/cli/cli/command"
 	"github.com/jub0bs/cors"
 	"github.com/spf13/cobra"
+	semver "go.bug.st/relaxed-semver"
 
 	"github.com/arduino/arduino-app-cli/cmd/arduino-app-cli/internal/servicelocator"
 	"github.com/arduino/arduino-app-cli/internal/api"
@@ -151,6 +152,13 @@ func httpHandler(ctx context.Context, cfg config.Configuration, daemonPort, vers
 				_ = orchestrator.StopAndDestroyApp(ctx, servicelocator.GetDockerClient(), servicelocator.GetPlatform(), a, cfg, nil)
 				return nil
 			},
+			// On a board a brick is installed with the container images it needs.
+			PrepareBrick: orchestrator.PullBrickImages(servicelocator.GetDockerClient(), servicelocator.GetServicesIndex()),
+			// On a board a brick used by a running app stays, and its images go with it.
+			UninstallBrick: func(ctx context.Context, id string, version *semver.Version, warn func(string)) (bricksindex.UninstallResult, error) {
+				return orchestrator.UninstallBrick(ctx, servicelocator.GetDockerClient(), cfg, servicelocator.GetBricksIndex(),
+					servicelocator.GetServicesIndex(), servicelocator.GetModelsIndex(), id, version, warn)
+			},
 		},
 	)
 	apiSrv := api.NewHTTPRouter(
@@ -170,7 +178,6 @@ func httpHandler(ctx context.Context, cfg config.Configuration, daemonPort, vers
 		servicelocator.GetModelsIndex(),
 		servicelocator.GetBricksIndex(),
 		servicelocator.GetServicesIndex(),
-		servicelocator.GetBrickService(),
 		servicelocator.GetAppIDProvider(),
 		servicelocator.GetPlatform(),
 		cfg,

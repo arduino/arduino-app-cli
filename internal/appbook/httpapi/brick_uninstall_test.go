@@ -3,71 +3,37 @@
 // SPDX-FileCopyrightText: Arduino s.r.l. and/or its affiliated companies
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package handlers
+package httpapi
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 
-	"github.com/docker/cli/cli/command"
-	"github.com/docker/cli/cli/flags"
-	"github.com/moby/moby/api/types/container"
-	dockerClient "github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	semver "go.bug.st/relaxed-semver"
 
-	"github.com/arduino/arduino-app-cli/internal/orchestrator"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 )
 
-// fakeContainerClient is a docker client that only lists containers: any other call panics.
-type fakeContainerClient struct {
-	dockerClient.APIClient
-
-	containers []container.Summary
-	err        error
-}
-
-func (f *fakeContainerClient) ContainerList(context.Context, dockerClient.ContainerListOptions) (dockerClient.ContainerListResult, error) {
-	return dockerClient.ContainerListResult{Items: f.containers}, f.err
-}
-
-// Ping reports the daemon as unreachable, so that the initialization of the cli does not
-// negotiate the API version with the fake client.
-func (f *fakeContainerClient) Ping(context.Context, dockerClient.PingOptions) (dockerClient.PingResult, error) {
-	return dockerClient.PingResult{}, errors.New("docker daemon not reachable")
-}
-
-func newFakeDockerCli(t *testing.T, client *fakeContainerClient) command.Cli {
+// uninstallBrick calls the route with the uninstall hook, nil to only remove the folders.
+func uninstallBrick(t *testing.T, cfg config.Configuration, hook func(ctx context.Context, id string, version *semver.Version, warn func(string)) (bricksindex.UninstallResult, error), target string) *httptest.ResponseRecorder {
 	t.Helper()
-	cli, err := command.NewDockerCli(command.WithAPIClient(client), command.WithBaseContext(t.Context()))
-	require.NoError(t, err)
-	require.NoError(t, cli.Initialize(&flags.ClientOptions{}))
-	return cli
-}
-
-// uninstallBrick calls the route with docker, if not nil. The installed bricks have no compose
-// file, so the uninstall removes no image and the fake client is enough.
-func uninstallBrick(t *testing.T, cfg config.Configuration, docker *fakeContainerClient, target string) *httptest.ResponseRecorder {
-	t.Helper()
-	var cli command.Cli
-	if docker != nil {
-		cli = newFakeDockerCli(t, docker)
-	}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodDelete, target, nil)
 	req.SetPathValue("brickID", strings.TrimPrefix(strings.SplitN(target, "?", 2)[0], "/v1/bricks/"))
 	bricksIndex := (&bricksindex.BricksIndex{
 		BuiltInBricks: []bricksindex.Brick{{ID: "arduino:camera"}},
 	}).WithInstalledBricks(cfg.BricksDir())
-	HandleUninstallBrick(cli, cfg, bricksIndex, nil, nil)(rec, req)
+	HandleUninstallBrick(cfg, bricksIndex, hook)(rec, req)
 	return rec
 }
 
@@ -80,7 +46,7 @@ func TestHandleUninstallBrick(t *testing.T) {
 		return cfg
 	}
 
-	// Without docker: they are answered before the uninstall uses it.
+	// They are answered before the uninstall.
 	tests := []struct {
 		name       string
 		target     string
@@ -105,7 +71,7 @@ func TestHandleUninstallBrick(t *testing.T) {
 
 	t.Run("every version", func(t *testing.T) {
 		cfg := installed(t, "1.0.0", "1.1.0")
-		rec := uninstallBrick(t, cfg, &fakeContainerClient{}, "/v1/bricks/acme:camera")
+		rec := uninstallBrick(t, cfg, nil, "/v1/bricks/acme:camera")
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.JSONEq(t, `{"id":"acme:camera","versions":["1.0.0","1.1.0"],"warnings":[]}`, rec.Body.String())
 		assert.True(t, cfg.BricksDir().Join("acme").NotExist())
@@ -113,7 +79,7 @@ func TestHandleUninstallBrick(t *testing.T) {
 
 	t.Run("one version, compared as semver", func(t *testing.T) {
 		cfg := installed(t, "1.0.0", "1.1.0")
-		rec := uninstallBrick(t, cfg, &fakeContainerClient{}, "/v1/bricks/acme:camera?version=1.1")
+		rec := uninstallBrick(t, cfg, nil, "/v1/bricks/acme:camera?version=1.1")
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.JSONEq(t, `{"id":"acme:camera","versions":["1.1.0"],"warnings":[]}`, rec.Body.String())
 		assert.True(t, cfg.BricksDir().Join("acme", "camera", "1.0.0").Exist())
@@ -121,20 +87,21 @@ func TestHandleUninstallBrick(t *testing.T) {
 
 	t.Run("used by a running app", func(t *testing.T) {
 		cfg := installed(t, "1.0.0")
-		docker := &fakeContainerClient{containers: []container.Summary{{
-			Labels: map[string]string{orchestrator.DockerAppPathLabel: "/apps/demo"},
-			State:  container.StateRunning,
-			Mounts: []container.MountPoint{{Source: cfg.BricksDir().Join("acme", "camera", "1.0.0", "src", "acme", "camera").String()}},
-		}}}
-		rec := uninstallBrick(t, cfg, docker, "/v1/bricks/acme:camera")
+		inUse := func(context.Context, string, *semver.Version, func(string)) (bricksindex.UninstallResult, error) {
+			return bricksindex.UninstallResult{}, fmt.Errorf("%w: acme:camera@1.0.0 is used by the app at /apps/demo, stop the app first", bricksindex.ErrBrickInUse)
+		}
+		rec := uninstallBrick(t, cfg, inUse, "/v1/bricks/acme:camera")
 		assert.Equal(t, http.StatusConflict, rec.Code)
 		assert.Contains(t, rec.Body.String(), "acme:camera@1.0.0 is used by the app at /apps/demo")
 		assert.True(t, cfg.BricksDir().Join("acme", "camera", "1.0.0").Exist())
 	})
 
-	t.Run("docker failure", func(t *testing.T) {
+	t.Run("hook failure", func(t *testing.T) {
 		cfg := installed(t, "1.0.0")
-		rec := uninstallBrick(t, cfg, &fakeContainerClient{err: errors.New("docker unreachable")}, "/v1/bricks/acme:camera")
+		failing := func(context.Context, string, *semver.Version, func(string)) (bricksindex.UninstallResult, error) {
+			return bricksindex.UninstallResult{}, errors.New("docker unreachable")
+		}
+		rec := uninstallBrick(t, cfg, failing, "/v1/bricks/acme:camera")
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
 		var res BrickUninstallErrorResponse
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
@@ -142,6 +109,17 @@ func TestHandleUninstallBrick(t *testing.T) {
 		assert.Empty(t, res.Versions)
 		assert.Contains(t, rec.Body.String(), `"versions":[]`)
 		assert.True(t, cfg.BricksDir().Join("acme", "camera", "1.0.0").Exist())
+	})
+
+	t.Run("hook warnings", func(t *testing.T) {
+		cfg := installed(t, "1.0.0")
+		warning := func(_ context.Context, id string, version *semver.Version, warn func(string)) (bricksindex.UninstallResult, error) {
+			warn("image acme/camera:1.0.0 not removed")
+			return bricksindex.Uninstall(cfg.BricksDir(), id, version)
+		}
+		rec := uninstallBrick(t, cfg, warning, "/v1/bricks/acme:camera")
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.JSONEq(t, `{"id":"acme:camera","versions":["1.0.0"],"warnings":["image acme/camera:1.0.0 not removed"]}`, rec.Body.String())
 	})
 
 	t.Run("failure after some versions are removed", func(t *testing.T) {
@@ -155,7 +133,7 @@ func TestHandleUninstallBrick(t *testing.T) {
 		require.NoError(t, locked.Chmod(0o555))
 		t.Cleanup(func() { _ = locked.Chmod(0o755) })
 
-		rec := uninstallBrick(t, cfg, &fakeContainerClient{}, "/v1/bricks/acme:camera")
+		rec := uninstallBrick(t, cfg, nil, "/v1/bricks/acme:camera")
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
 		var res BrickUninstallErrorResponse
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))

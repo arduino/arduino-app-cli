@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 
+	semver "go.bug.st/relaxed-semver"
+
 	"github.com/arduino/arduino-app-cli/internal/appbook"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
@@ -30,6 +32,10 @@ type Hooks struct {
 	AppsStatus   func(ctx context.Context) (map[string]appbook.Status, error)
 	BeforeEdit   func(ctx context.Context, req appbook.AppEditRequest, a app.ArduinoApp) error
 	BeforeDelete func(ctx context.Context, a app.ArduinoApp) error
+	// PrepareBrick runs on a downloaded brick before it is installed. Nil only downloads it.
+	PrepareBrick func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error
+	// UninstallBrick replaces the removal of the folders of a brick. Nil only removes them.
+	UninstallBrick func(ctx context.Context, id string, version *semver.Version, warn func(string)) (bricksindex.UninstallResult, error)
 }
 
 // NoHooks do nothing: the apps have no status.
