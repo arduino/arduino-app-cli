@@ -22,6 +22,15 @@ not BuildKit: BuildKit-only Dockerfile syntax, such as `RUN --mount` or heredocs
 A release build refuses an app with such a brick. A start with `--no-prepare` does not
 build: it uses the image of the last build, and fails if there is none.
 
+## Bricks of an App
+
+The `app brick` commands change the Bricks that an App lists in its `app.yaml`. Only `app brick config` changes a release, and only its secret variables.
+
+- `app brick new APP NAME` creates the files of a local Brick in the `bricks/` folder of the App. The id of the Brick is the name in lower case, with `_` in place of each group of other characters, e.g. `My Sensor` gives `my_sensor`. The name cannot contain `.` or `:`. The command does not add the Brick to the App.
+- `app brick add APP BRICK_ID[@VERSION]` adds a local, built-in or third-party Brick to the App. Only a third-party Brick can be pinned to a version. A third-party Brick is not installed: `app start` installs it.
+- `app brick remove APP BRICK_ID` removes the Brick from the `app.yaml` of the App. The folder of a local Brick stays, so `app brick add` can add it again.
+- `app brick config APP BRICK_ID` sets the variables and the model of a Brick that the App lists.
+
 ## Third-party Bricks in Apps
 
 An App can use third-party Bricks from the bricks index, listed in its `app.yaml` as described in the [App specification](app-specification.md#third-party-bricks).
