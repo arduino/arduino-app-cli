@@ -63,6 +63,10 @@ func TestBricksList(t *testing.T) {
 
 	// Compare the response with the bricks index
 	for _, brick := range *response.JSON200.Bricks {
+		// The bricks of the remote index are not in the runner index.
+		if bricksindex.Source(*brick.Source) == bricksindex.Index {
+			continue
+		}
 		bIdx, found := brickIndex.FindBrickByID(*brick.Id)
 		require.True(t, found)
 		require.Equal(t, bIdx.Name, *brick.Name)
