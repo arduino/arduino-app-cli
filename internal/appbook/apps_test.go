@@ -6,7 +6,6 @@
 package appbook
 
 import (
-	"context"
 	"testing"
 
 	"github.com/arduino/go-paths-helper"
@@ -33,7 +32,6 @@ func TestAppCRUD(t *testing.T) {
 	require.NoError(t, err)
 	idProvider := appid.NewAppProvider(cfg, unoQPlatform)
 	bricks := &bricksindex.BricksIndex{}
-	noBoard := func(context.Context) (map[string]Status, error) { return nil, nil }
 
 	created, err := CreateApp(CreateAppRequest{Name: "app1", Icon: "😃"}, bricks, idProvider, cfg)
 	require.NoError(t, err)
@@ -45,7 +43,7 @@ func TestAppCRUD(t *testing.T) {
 
 	a, err := app.Load(created.ID.ToPath())
 	require.NoError(t, err)
-	details, err := AppDetails(t.Context(), a, noBoard, bricks, idProvider, cfg)
+	details, err := AppDetails(a, "", bricks, idProvider, cfg)
 	require.NoError(t, err)
 	require.Equal(t, "app1", details.Name)
 

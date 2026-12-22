@@ -39,16 +39,7 @@ func TestRouter(t *testing.T) {
 		return hooks.AppsStatus(ctx)
 	}
 	routerHooks.AppStatus = func(ctx context.Context, a app.ArduinoApp) appbook.Status {
-		status, err := hooks.AppsStatus(ctx)
-		switch {
-		case err != nil:
-			return appbook.StatusStopped
-		case status == nil:
-			return ""
-		case status[a.FullPath.String()] == "":
-			return appbook.StatusUninitialized
-		}
-		return status[a.FullPath.String()]
+		return hooks.AppStatus(ctx, a)
 	}
 	routerHooks.CheckAppNotRunning = func(ctx context.Context, a app.ArduinoApp) error {
 		return hooks.CheckAppNotRunning(ctx, a)
@@ -76,6 +67,7 @@ func TestRouter(t *testing.T) {
 		hooks.AppsStatus = func(context.Context) (map[string]appbook.Status, error) {
 			return map[string]appbook.Status{app1.String(): appbook.StatusRunning}, nil
 		}
+		hooks.AppStatus = func(context.Context, app.ArduinoApp) appbook.Status { return appbook.StatusRunning }
 		rec := serve("GET", "/v1/apps?filter=apps", "")
 		require.Equal(t, http.StatusOK, rec.Code)
 		require.Contains(t, rec.Body.String(), `"name":"app1"`)
@@ -100,20 +92,22 @@ func TestRouter(t *testing.T) {
 
 	t.Run("an unknown status is omitted", func(t *testing.T) {
 		hooks.AppsStatus = NoHooks.AppsStatus
+		hooks.AppStatus = NoHooks.AppStatus
 		rec := serve("GET", "/v1/apps?filter=apps", "")
 		require.Contains(t, rec.Body.String(), `"name":"app1"`)
 		require.NotContains(t, rec.Body.String(), `"status"`)
+		rec = serve("GET", appPath, "")
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.NotContains(t, rec.Body.String(), `"status"`)
 	})
 
-	t.Run("a status error lists the app uninitialized and shows it stopped", func(t *testing.T) {
+	t.Run("a status error lists the app uninitialized", func(t *testing.T) {
 		hooks.AppsStatus = func(context.Context) (map[string]appbook.Status, error) {
 			return map[string]appbook.Status{}, errors.New("docker down")
 		}
 		rec := serve("GET", "/v1/apps?filter=apps", "")
-		require.Contains(t, rec.Body.String(), `"status":"uninitialized"`)
-		rec = serve("GET", appPath, "")
 		require.Equal(t, http.StatusOK, rec.Code)
-		require.Contains(t, rec.Body.String(), `"status":"stopped"`)
+		require.Contains(t, rec.Body.String(), `"status":"uninitialized"`)
 	})
 
 	t.Run("an invalid name is rejected before the hook", func(t *testing.T) {
@@ -122,11 +116,15 @@ func TestRouter(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	})
 
-	t.Run("a hook error stops the edit", func(t *testing.T) {
+	t.Run("a running app is not renamed", func(t *testing.T) {
 		hooks.CheckAppNotRunning = func(context.Context, app.ArduinoApp) error { return appbook.ErrAppRunning }
 		rec := serve("PATCH", appPath, `{"name":"app2"}`)
 		require.Equal(t, http.StatusConflict, rec.Code)
 		require.True(t, app1.Exist())
+
+		// Only the rename is refused: other fields can still be edited.
+		rec = serve("PATCH", appPath, `{"description":"running"}`)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	})
 
 	hooks.CheckAppNotRunning = func(context.Context, app.ArduinoApp) error { return nil }
@@ -194,4 +192,14 @@ func TestRouterAppStatus(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/apps", nil))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), `"status":"uninitialized"`)
+}
+
+func TestRegisterPanicsOnANilHook(t *testing.T) {
+	cfg := config.New(paths.New(t.TempDir()), paths.New(t.TempDir()), config.RunnerVersion)
+	idProvider := appid.NewAppProvider(cfg, platform.Platform{})
+	hooks := NoHooks
+	hooks.DestroyApp = nil
+	require.PanicsWithValue(t, "httpapi: the hook DestroyApp is nil", func() {
+		Register(http.NewServeMux(), idProvider, &bricksindex.BricksIndex{}, bricks.NewService(bricks.NoModelLookup, &bricksindex.BricksIndex{}, nil), cfg, platform.Platform{}, downloader.Config{}, hooks)
+	})
 }

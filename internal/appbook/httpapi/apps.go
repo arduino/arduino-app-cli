@@ -7,6 +7,7 @@ package httpapi
 
 import (
 	"context"
+	"reflect"
 
 	semver "go.bug.st/relaxed-semver"
 
@@ -16,7 +17,7 @@ import (
 )
 
 // Hooks are what appbook cannot do on every platform: the work of docker on a board. Every hook is
-// required: NoHooks is the set with no docker.
+// required, and Register panics on a nil one: NoHooks is the set with no docker.
 type Hooks struct {
 	// AppsStatus returns the status of every app by its path. A nil map means the status is unknown.
 	AppsStatus func(ctx context.Context) (map[string]appbook.Status, error)
@@ -50,4 +51,14 @@ var NoHooks = Hooks{
 		return nil, nil
 	},
 	RemoveBrickImages: func(context.Context, map[string][]string, []string, func(string)) {},
+}
+
+// mustBeComplete panics on a nil hook.
+func (h Hooks) mustBeComplete() {
+	v := reflect.ValueOf(h)
+	for i := range v.NumField() {
+		if v.Field(i).IsNil() {
+			panic("httpapi: the hook " + v.Type().Field(i).Name + " is nil")
+		}
+	}
 }

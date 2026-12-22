@@ -8,7 +8,6 @@ package appbook
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -193,11 +192,10 @@ func SetStatus(apps []AppInfo, statusByPath map[string]Status) {
 	}
 }
 
-// AppDetails shows an app on disk. appsStatus maps an app path to its status, and returns nil when the status is unknown.
+// AppDetails shows an app on disk, with its status. An empty status is unknown.
 func AppDetails(
-	ctx context.Context,
 	userApp app.ArduinoApp,
-	appsStatus func(context.Context) (map[string]Status, error),
+	status Status,
 	bricksIndex *bricksindex.BricksIndex,
 	idProvider *appid.Provider,
 	cfg config.Configuration,
@@ -216,20 +214,6 @@ func AppDetails(
 	}
 
 	release, isRelease := userApp.GetRelease()
-
-	// Retrieve the app status if available: an app that never ran is uninitialized
-	appsStatusByPath, err := appsStatus(ctx)
-	var status Status
-	switch {
-	case err != nil:
-		slog.Warn("unable to get app status", slog.String("error", err.Error()), slog.String("path", userApp.FullPath.String()))
-		status = StatusStopped
-	case appsStatusByPath != nil:
-		status = StatusUninitialized
-		if s, ok := appsStatusByPath[userApp.FullPath.String()]; ok {
-			status = s
-		}
-	}
 
 	return AppDetailedInfo{
 		ID:           id,

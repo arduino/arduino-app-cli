@@ -45,6 +45,7 @@ func Register(
 	downloadConfig downloader.Config,
 	hooks Hooks,
 ) {
+	hooks.mustBeComplete()
 	mux.Handle("GET /v1/config", HandleConfig(cfg))
 	mux.Handle("GET /v1/examples", HandleExamples(cfg, bricksIndex, idProvider))
 	mux.Handle("GET /v1/bricks", HandleBrickList(brickService, platform, cfg, downloadConfig))

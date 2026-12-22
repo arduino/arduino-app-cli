@@ -41,7 +41,7 @@ func HandleAppDetails(
 			return
 		}
 
-		res, err := appbook.AppDetails(r.Context(), app, hooks.detailsStatus(app), bricksIndex, idProvider, cfg)
+		res, err := appbook.AppDetails(app, hooks.AppStatus(r.Context(), app), bricksIndex, idProvider, cfg)
 		if err != nil {
 			slog.Error("Unable to parse the app.yaml", slog.String("error", err.Error()))
 			render.EncodeResponse(w, http.StatusInternalServerError, render.ErrorResponse{Details: "unable to find the app"})
@@ -130,7 +130,7 @@ func HandleAppDetailsEdits(
 			return
 		}
 
-		res, err := appbook.AppDetails(r.Context(), appToEdit, hooks.detailsStatus(appToEdit), bricksIndex, idProvider, cfg)
+		res, err := appbook.AppDetails(appToEdit, hooks.AppStatus(r.Context(), appToEdit), bricksIndex, idProvider, cfg)
 		if err != nil {
 			slog.Error("Unable to parse the app.yaml", slog.String("error", err.Error()))
 			render.EncodeResponse(w, http.StatusInternalServerError, render.ErrorResponse{Details: "unable to find the app"})
@@ -152,11 +152,4 @@ func editApp(ctx context.Context, hooks Hooks, req appbook.AppEditRequest, a *ap
 		}
 	}
 	return appbook.EditApp(req, a, cfg)
-}
-
-// detailsStatus is the status of a in its details.
-func (h Hooks) detailsStatus(a app.ArduinoApp) func(context.Context) (map[string]appbook.Status, error) {
-	return func(ctx context.Context) (map[string]appbook.Status, error) {
-		return map[string]appbook.Status{a.FullPath.String(): h.AppStatus(ctx, a)}, nil
-	}
 }

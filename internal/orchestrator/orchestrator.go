@@ -491,9 +491,7 @@ func AppDetails(
 	idProvider *appid.Provider,
 	cfg config.Configuration,
 ) (AppDetailedInfo, error) {
-	return appbook.AppDetails(ctx, userApp, func(ctx context.Context) (map[string]Status, error) {
-		return map[string]Status{userApp.FullPath.String(): AppStatus(ctx, docker, userApp)}, nil
-	}, bricksIndex, idProvider, cfg)
+	return appbook.AppDetails(userApp, AppStatus(ctx, docker, userApp), bricksIndex, idProvider, cfg)
 }
 
 // AppStatus is the status of the app in its details: stopped if it cannot be read, such as for
