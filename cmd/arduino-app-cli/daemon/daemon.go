@@ -129,43 +129,45 @@ func httpHandler(ctx context.Context, cfg config.Configuration, daemonPort, vers
 		ResponseHeaders: []string{},
 	}
 
-	appbookSrv := httpapi.NewRouter(
-		servicelocator.GetAppIDProvider(),
-		servicelocator.GetBricksIndex(),
-		servicelocator.GetBrickService(),
-		cfg,
-		servicelocator.GetPlatform(),
-		bricksindex.DownloadConfig("arduino-app-cli/"+version),
-		httpapi.Hooks{
-			AppsStatus: func(ctx context.Context) (map[string]appbook.Status, error) {
-				return orchestrator.AppsStatus(ctx, servicelocator.GetDockerClient())
-			},
-			AppStatus: func(ctx context.Context, a app.ArduinoApp) appbook.Status {
-				return orchestrator.AppStatus(ctx, servicelocator.GetDockerClient(), a)
-			},
-			BeforeEdit: func(ctx context.Context, req orchestrator.AppEditRequest, a app.ArduinoApp) error {
-				// The containers keep the old app path in their labels: a running app cannot be renamed.
-				if req.Name == nil {
+	appbookRoutes := func(mux *http.ServeMux) {
+		httpapi.Register(mux,
+			servicelocator.GetAppIDProvider(),
+			servicelocator.GetBricksIndex(),
+			servicelocator.GetBrickService(),
+			cfg,
+			servicelocator.GetPlatform(),
+			bricksindex.DownloadConfig("arduino-app-cli/"+version),
+			httpapi.Hooks{
+				AppsStatus: func(ctx context.Context) (map[string]appbook.Status, error) {
+					return orchestrator.AppsStatus(ctx, servicelocator.GetDockerClient())
+				},
+				AppStatus: func(ctx context.Context, a app.ArduinoApp) appbook.Status {
+					return orchestrator.AppStatus(ctx, servicelocator.GetDockerClient(), a)
+				},
+				BeforeEdit: func(ctx context.Context, req orchestrator.AppEditRequest, a app.ArduinoApp) error {
+					// The containers keep the old app path in their labels: a running app cannot be renamed.
+					if req.Name == nil {
+						return nil
+					}
+					return orchestrator.CheckAppNotRunning(ctx, servicelocator.GetDockerClient(), a)
+				},
+				BeforeDelete: func(ctx context.Context, a app.ArduinoApp) error {
+					// The containers go at best effort: the files are deleted anyway.
+					_ = orchestrator.StopAndDestroyApp(ctx, servicelocator.GetDockerClient(), servicelocator.GetPlatform(), a, cfg, nil)
 					return nil
-				}
-				return orchestrator.CheckAppNotRunning(ctx, servicelocator.GetDockerClient(), a)
+				},
+				// On a board a brick is installed with the container images it needs.
+				PrepareBrick: orchestrator.PullBrickImages(servicelocator.GetDockerClient(), servicelocator.GetServicesIndex()),
+				// On a board a brick used by a running app stays, and its images go with it.
+				UninstallBrick: func(ctx context.Context, id string, version *semver.Version, warn func(string)) (bricksindex.UninstallResult, error) {
+					return orchestrator.UninstallBrick(ctx, servicelocator.GetDockerClient(), cfg, servicelocator.GetBricksIndex(),
+						servicelocator.GetServicesIndex(), servicelocator.GetModelsIndex(), id, version, warn)
+				},
 			},
-			BeforeDelete: func(ctx context.Context, a app.ArduinoApp) error {
-				// The containers go at best effort: the files are deleted anyway.
-				_ = orchestrator.StopAndDestroyApp(ctx, servicelocator.GetDockerClient(), servicelocator.GetPlatform(), a, cfg, nil)
-				return nil
-			},
-			// On a board a brick is installed with the container images it needs.
-			PrepareBrick: orchestrator.PullBrickImages(servicelocator.GetDockerClient(), servicelocator.GetServicesIndex()),
-			// On a board a brick used by a running app stays, and its images go with it.
-			UninstallBrick: func(ctx context.Context, id string, version *semver.Version, warn func(string)) (bricksindex.UninstallResult, error) {
-				return orchestrator.UninstallBrick(ctx, servicelocator.GetDockerClient(), cfg, servicelocator.GetBricksIndex(),
-					servicelocator.GetServicesIndex(), servicelocator.GetModelsIndex(), id, version, warn)
-			},
-		},
-	)
+		)
+	}
 	apiSrv := api.NewHTTPRouter(
-		appbookSrv,
+		appbookRoutes,
 		servicelocator.GetDockerClient(),
 		version,
 		func() *update.Manager {

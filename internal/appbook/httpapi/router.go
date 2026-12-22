@@ -18,6 +18,7 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
+// NewRouter serves the app CRUD on a mux of its own.
 func NewRouter(
 	idProvider *appid.Provider,
 	bricksIndex *bricksindex.BricksIndex,
@@ -28,6 +29,22 @@ func NewRouter(
 	hooks Hooks,
 ) http.Handler {
 	mux := http.NewServeMux()
+	Register(mux, idProvider, bricksIndex, brickService, cfg, platform, downloadConfig, hooks)
+	return mux
+}
+
+// Register adds the routes of the app CRUD to mux. A caller that serves other routes registers
+// them on the same mux, so that a wrong method answers 405 on every route.
+func Register(
+	mux *http.ServeMux,
+	idProvider *appid.Provider,
+	bricksIndex *bricksindex.BricksIndex,
+	brickService *bricks.Service,
+	cfg config.Configuration,
+	platform platform.Platform,
+	downloadConfig downloader.Config,
+	hooks Hooks,
+) {
 	mux.Handle("GET /v1/config", HandleConfig(cfg))
 	mux.Handle("GET /v1/examples", HandleExamples(cfg, bricksIndex, idProvider))
 	mux.Handle("GET /v1/bricks", HandleBrickList(brickService, platform, cfg, downloadConfig))
@@ -50,5 +67,4 @@ func NewRouter(
 	mux.Handle("DELETE /v1/apps/{appID}/bricks/{brickID}", HandleBrickDelete(brickService, idProvider))
 	mux.Handle("POST /v1/apps/{appID}/bricks", HandleAppLocalBrickCreate(idProvider))
 	mux.Handle("POST /v1/apps/{appID}/bricks/{brickID}/rename", HandleAppLocalBrickRename(brickService, idProvider))
-	return mux
 }

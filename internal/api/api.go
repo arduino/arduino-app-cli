@@ -28,9 +28,10 @@ import (
 //go:embed docs
 var docsFS embed.FS
 
-// NewHTTPRouter serves the routes that run the apps, and passes the others to appbook.
+// NewHTTPRouter serves the routes that run the apps, and the app CRUD that appbook registers on
+// the same mux.
 func NewHTTPRouter(
-	appbook http.Handler,
+	appbook func(mux *http.ServeMux),
 	dockerClient command.Cli,
 	version string,
 	updater *update.Manager,
@@ -88,7 +89,7 @@ func NewHTTPRouter(
 
 	mux.Handle("GET /v1/libraries", handlers.HandleLibraryList(cfg.LibrariesAPIURL, version))
 
-	mux.Handle("/", appbook)
+	appbook(mux)
 
 	return mux
 }
