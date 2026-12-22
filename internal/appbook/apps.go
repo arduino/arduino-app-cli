@@ -179,7 +179,6 @@ type AppDetailedBrick struct {
 	Version      string             `json:"version,omitempty"`
 }
 
-// AppDetails shows an app on disk. appsStatus maps an app path to its status, and returns nil when the status is unknown.
 // SetStatus sets the status of each app from statusByPath: an app missing from it never ran.
 // A nil statusByPath means the status is unknown, and leaves it empty.
 func SetStatus(apps []AppInfo, statusByPath map[string]Status) {
@@ -194,6 +193,7 @@ func SetStatus(apps []AppInfo, statusByPath map[string]Status) {
 	}
 }
 
+// AppDetails shows an app on disk. appsStatus maps an app path to its status, and returns nil when the status is unknown.
 func AppDetails(
 	ctx context.Context,
 	userApp app.ArduinoApp,
