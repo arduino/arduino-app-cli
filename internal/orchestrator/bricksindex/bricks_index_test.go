@@ -115,6 +115,14 @@ bricks:
 	require.True(t, found)
 	require.False(t, brickUno.RequireModel)
 
+	// With no board the brick needs a model, but no board picks its default.
+	indexNoBoard, err := Load(platform.Platform{}, assetDir)
+	require.NoError(t, err)
+	brickNoBoard, found := indexNoBoard.FindBrickByID("arduino:with-model-by-boards")
+	require.True(t, found)
+	require.True(t, brickNoBoard.RequireModel)
+	require.Empty(t, brickNoBoard.ModelName)
+
 	withHidden, found := index.FindBrickByID("arduino:with-hidden-variables")
 	require.True(t, found)
 	require.Equal(t, "HIDDEN_VARIABLE", withHidden.Variables[0].Name)

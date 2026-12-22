@@ -90,15 +90,17 @@ func TestRouter(t *testing.T) {
 		require.Contains(t, rec.Body.String(), `"status":"uninitialized"`)
 	})
 
-	t.Run("an unknown status is omitted", func(t *testing.T) {
+	t.Run("with NoHooks every app is uninitialized", func(t *testing.T) {
 		hooks.AppsStatus = NoHooks.AppsStatus
 		hooks.AppStatus = NoHooks.AppStatus
-		rec := serve("GET", "/v1/apps?filter=apps", "")
+		rec := serve("GET", "/v1/apps?filter=apps&status=uninitialized", "")
 		require.Contains(t, rec.Body.String(), `"name":"app1"`)
-		require.NotContains(t, rec.Body.String(), `"status"`)
+		require.Contains(t, rec.Body.String(), `"status":"uninitialized"`)
+		rec = serve("GET", "/v1/apps?filter=apps&status=running", "")
+		require.NotContains(t, rec.Body.String(), `"name":"app1"`)
 		rec = serve("GET", appPath, "")
 		require.Equal(t, http.StatusOK, rec.Code)
-		require.NotContains(t, rec.Body.String(), `"status"`)
+		require.Contains(t, rec.Body.String(), `"status":"uninitialized"`)
 	})
 
 	t.Run("a status error lists the app uninitialized", func(t *testing.T) {
@@ -145,22 +147,6 @@ func TestRouter(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.True(t, deleted)
 	require.False(t, app1.Exist())
-}
-
-func TestRouterWithoutStatus(t *testing.T) {
-	tmp := paths.New(t.TempDir())
-	cfg := config.New(tmp.Join("apps"), tmp.Join("data"), config.RunnerVersion)
-	plat := platform.Platform{BoardName: "unoq"}
-	idProvider := appid.NewAppProvider(cfg, plat)
-	_, err := appbook.CreateApp(appbook.CreateAppRequest{Name: "app1"}, &bricksindex.BricksIndex{}, idProvider, cfg)
-	require.NoError(t, err)
-	router := NewRouter(idProvider, &bricksindex.BricksIndex{}, bricks.NewService(bricks.NoModelLookup, &bricksindex.BricksIndex{}, nil), cfg, plat, downloader.Config{}, NoHooks)
-
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/apps/"+f.Must(idProvider.ParseID("user:app1")).String(), nil))
-	require.Equal(t, http.StatusOK, rec.Code)
-	require.Contains(t, rec.Body.String(), `"name":"app1"`)
-	require.NotContains(t, rec.Body.String(), `"status"`)
 }
 
 // The details take the status of the app from AppStatus, the list from AppsStatus: an app whose

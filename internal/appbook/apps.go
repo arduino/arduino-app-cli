@@ -157,7 +157,7 @@ type AppDetailedInfo struct {
 	Path         string             `json:"path"`
 	Description  string             `json:"description"`
 	Icon         string             `json:"icon"`
-	Status       Status             `json:"status,omitempty" required:"true"`
+	Status       Status             `json:"status" required:"true"`
 	Example      bool               `json:"example"`
 	Default      bool               `json:"default"`
 	Release      bool               `json:"release"`
@@ -192,7 +192,7 @@ func SetStatus(apps []AppInfo, statusByPath map[string]Status) {
 	}
 }
 
-// AppDetails shows an app on disk, with its status. An empty status is unknown.
+// AppDetails shows an app on disk, with its status.
 func AppDetails(
 	userApp app.ArduinoApp,
 	status Status,

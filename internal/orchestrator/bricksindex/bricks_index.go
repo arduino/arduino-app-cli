@@ -341,10 +341,11 @@ func (b Brick) GetPorts() []string {
 	return slices.Compact(ports)
 }
 
-// IsAIBrick reports whether the brick needs an AI model on the given platform.
+// IsAIBrick reports whether the brick needs an AI model on the given platform. With no board, it
+// needs one if it needs one on a board.
 func (b Brick) IsAIBrick(platform platform.Platform) bool {
 	for _, mb := range b.ModelByBoard {
-		if mb.Platform == platform.BoardName && mb.Model != "" {
+		if mb.Model != "" && (platform.BoardName == "" || mb.Platform == platform.BoardName) {
 			return true
 		}
 	}
