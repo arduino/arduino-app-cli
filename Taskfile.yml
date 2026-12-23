@@ -10,8 +10,14 @@ vars:
   DPRINT_VERSION: 0.48.0
   EXAMPLE_VERSION: "0.14.1"
   RUNNER_VERSION: "0.14.1"
-  VERSION: # if version is not passed we hack the semver by encoding the commit as pre-release
-    sh: echo "${VERSION:-0.0.0-$(git rev-parse --short HEAD)}"
+  # If version is not passed, add the commits since the last release, e.g. "0.15.0+12.g336aebb".
+  VERSION:
+    sh: |
+      if [ -z "$VERSION" ]; then
+        described="$(git describe --tags --match 'v[0-9]*' --exclude '*rc*' 2>/dev/null || true)"
+        VERSION="$(echo "$described" | sed -e 's/^v//' -e 's/-\([0-9]*\)-\(g[0-9a-f]*\)$/+\1.\2/')"
+      fi
+      echo "${VERSION:-0.0.0+g$(git rev-parse --short HEAD)}"
 
 tasks:
   init:
