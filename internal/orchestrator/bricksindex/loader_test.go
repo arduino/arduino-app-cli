@@ -174,7 +174,7 @@ func TestLoaderLoad(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
 	writeInstalledBrick(t, bricksDir, "acme/camera/1.0.0", "id: acme:camera\nname: Camera\n")
 
-	loader, err := NewLoader(platform.Platform{BoardName: "unoq"}, assetDir, bricksDir)
+	loader, err := NewLoader(platform.Platform{BoardName: "unoq"}, assetDir, bricksDir, nil)
 	require.NoError(t, err)
 	index := loader.Load()
 	_, found := index.FindBrickByID("arduino:builtin")
@@ -201,14 +201,55 @@ func TestLoaderWithoutInstalledBricks(t *testing.T) {
 	require.NoError(t, WriteBricksList(assetDir, []Brick{{ID: "arduino:builtin", Name: "Built-in"}}))
 
 	// No bricks dir: the installed bricks are left out.
-	loader, err := NewLoader(platform.Platform{}, assetDir, nil)
+	loader, err := NewLoader(platform.Platform{}, assetDir, nil, nil)
 	require.NoError(t, err)
 	index := loader.Load()
 	require.Empty(t, index.AllInstalledBricks())
 	require.Nil(t, index.InstalledDir())
 
 	// A bricks dir that does not exist yet: nothing is installed.
-	loader, err = NewLoader(platform.Platform{}, assetDir, paths.New(t.TempDir(), "missing"))
+	loader, err = NewLoader(platform.Platform{}, assetDir, paths.New(t.TempDir(), "missing"), nil)
 	require.NoError(t, err)
 	require.Empty(t, loader.Load().AllInstalledBricks())
+}
+
+func TestLoaderRemoteIndex(t *testing.T) {
+	assetDir := paths.New(t.TempDir())
+	require.NoError(t, WriteBricksList(assetDir, nil))
+	remoteDir := paths.New(t.TempDir())
+	loader, err := NewLoader(platform.Platform{}, assetDir, nil, remoteDir)
+	require.NoError(t, err)
+
+	// Never downloaded: no remote bricks.
+	index := loader.Load()
+	_, err = index.Remote().FindBrick("acme:camera")
+	require.ErrorIs(t, err, ErrBrickNotFound)
+	require.Empty(t, index.Remote().Search("", platform.Platform{}))
+	require.False(t, index.Remote().IsOrphan(Brick{ID: "acme:gone"}))
+
+	// An index downloaded after a load is in the next load only.
+	require.NoError(t, remoteDir.Join(RemoteIndexFileName).WriteFile([]byte(validIndex)))
+	_, err = index.Remote().FindBrick("acme:camera")
+	require.ErrorIs(t, err, ErrBrickNotFound)
+	index = loader.Load()
+	brick, err := index.Remote().FindBrick("acme:camera")
+	require.NoError(t, err)
+	require.Equal(t, "Camera Brick", brick.Name)
+	require.Len(t, index.Remote().Search("camera", platform.Platform{}), 1)
+	require.True(t, index.Remote().IsOrphan(Brick{ID: "acme:gone"}))
+	require.False(t, index.Remote().IsOrphan(Brick{ID: "acme:camera"}))
+
+	// An index that cannot be read: no remote bricks.
+	require.NoError(t, remoteDir.Join(RemoteIndexFileName).WriteFile([]byte("{")))
+	index = loader.Load()
+	_, err = index.Remote().FindBrick("acme:camera")
+	require.ErrorIs(t, err, ErrBrickNotFound)
+	require.Empty(t, index.Remote().Search("", platform.Platform{}))
+	require.False(t, index.Remote().IsOrphan(Brick{ID: "acme:gone"}))
+
+	// No remote dir: no remote bricks index.
+	loader, err = NewLoader(platform.Platform{}, assetDir, nil, nil)
+	require.NoError(t, err)
+	_, err = loader.Load().Remote().FindBrick("acme:camera")
+	require.ErrorIs(t, err, ErrBrickNotFound)
 }

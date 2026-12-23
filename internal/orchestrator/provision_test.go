@@ -99,7 +99,7 @@ bricks:
 	require.NoError(t, err, "Failed to load services index")
 
 	// Override brick index with custom test content
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 	require.Nil(t, err, "Failed to load bricks index with custom content")
 	bricksIndex := loader.Load()
 
@@ -363,7 +363,7 @@ bricks:
 	servicesIndex, err := servicesindex.Load(platform.GetPlatform(nil), cfg.AssetDir().Join("services"))
 	require.NoError(t, err, "Failed to load services index")
 
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 	require.Nil(t, err, "Failed to load bricks index with custom content")
 	bricksIndex := loader.Load()
 	br, ok := bricksIndex.FindBrickByID("arduino:dbstorage_tsstore")
@@ -403,7 +403,7 @@ services:
 		require.NoError(t, err)
 
 		// Reload index after adding compose file.
-		loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+		loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 		require.NoError(t, err)
 		bricksIndex := loader.Load()
 
@@ -458,7 +458,7 @@ services:
 		require.NoError(t, err)
 
 		// Reload index after adding compose file.
-		loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+		loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 		require.NoError(t, err)
 		bricksIndex := loader.Load()
 
@@ -529,7 +529,7 @@ bricks:
 	servicesIndex, err := servicesindex.Load(platform.GetPlatform(nil), cfg.AssetDir().Join("services"))
 	require.NoError(t, err, "Failed to load services index")
 
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 	require.Nil(t, err, "Failed to load bricks index with custom content")
 	bricksIndex := loader.Load()
 	br, ok := bricksIndex.FindBrickByID("arduino:dbstorage_tsstore")
@@ -668,7 +668,7 @@ bricks:
 	require.NoError(t, err, "Failed to load services index")
 
 	// Override brick index with custom test content
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 	require.Nil(t, err, "Failed to load bricks index with custom content")
 	bricksIndex := loader.Load()
 
@@ -715,7 +715,7 @@ func TestTheMainServiceRunsTheAppUnderTheLauncher(t *testing.T) {
 	app := app.ArduinoApp{Name: "TestApp", FullPath: paths.New(t.TempDir())}
 	require.NoError(t, app.ProvisioningStateDir().MkdirAll())
 	require.NoError(t, cfg.AssetDir().Join("bricks-list.yaml").WriteFile([]byte("bricks: []\n")))
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 	require.NoError(t, err)
 	bricksIndex := loader.Load()
 
@@ -746,7 +746,7 @@ func TestTheMainServicePortsAreSorted(t *testing.T) {
 	app.Descriptor.Ports = []int{9000, 80, 7000, 1234, 5000}
 	require.NoError(t, app.ProvisioningStateDir().MkdirAll())
 	require.NoError(t, cfg.AssetDir().Join("bricks-list.yaml").WriteFile([]byte("bricks: []\n")))
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 	require.NoError(t, err)
 	bricksIndex := loader.Load()
 
@@ -769,7 +769,7 @@ func TestAReleaseRunsItsAppWithoutTheLauncher(t *testing.T) {
 	staged := app.ArduinoApp{Name: "TestApp", FullPath: paths.New(t.TempDir())}
 	prebuildDir := paths.New(t.TempDir())
 	require.NoError(t, cfg.AssetDir().Join("bricks-list.yaml").WriteFile([]byte("bricks: []\n")))
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 	require.NoError(t, err)
 	bricksIndex := loader.Load()
 

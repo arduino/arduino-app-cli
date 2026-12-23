@@ -58,18 +58,15 @@ var NoModelLookup = ModelLookup{
 type Service struct {
 	models       ModelLookup
 	bricksLoader *bricksindex.Loader
-	remoteIndex  *bricksindex.RemoteIndex
 }
 
 func NewService(
 	models ModelLookup,
 	bricksLoader *bricksindex.Loader,
-	remoteIndex *bricksindex.RemoteIndex,
 ) *Service {
 	return &Service{
 		models:       models,
 		bricksLoader: bricksLoader,
-		remoteIndex:  remoteIndex,
 	}
 }
 
@@ -90,7 +87,7 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 		fields := []string{brick.ID, brick.Name, brick.Namespace, brick.Author, brick.Description}
 		var releases []*bricksindex.RemoteRelease
 		if brick.Source.IsIndex() {
-			if remoteBrick, err := s.remoteIndex.FindBrick(brick.ID); err == nil {
+			if remoteBrick, err := bricksIndex.Remote().FindBrick(brick.ID); err == nil {
 				fields = append(fields, remoteBrick.ID, remoteBrick.Name, remoteBrick.Namespace, remoteBrick.Author, remoteBrick.Description)
 				releases = remoteBrick.SupportedReleases(platform)
 			}
@@ -111,13 +108,13 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 			License:      brick.License,
 		}
 		if brick.Source.IsIndex() {
-			item.Orphan = s.remoteIndex.IsOrphan(brick)
+			item.Orphan = bricksIndex.Remote().IsOrphan(brick)
 			item.Versions = mergeVersions(bricksIndex.InstalledVersions(brick.ID), releases)
 		}
 		res.Bricks = append(res.Bricks, item)
 	}
 
-	for _, brick := range s.remoteIndex.Search(query, platform) {
+	for _, brick := range bricksIndex.Remote().Search(query, platform) {
 		if installed[brick.ID] {
 			continue
 		}
@@ -171,11 +168,13 @@ func mergeVersions(installed []string, released []*bricksindex.RemoteRelease) []
 
 func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResult {
 	res := AppBrickInstancesResult{BrickInstances: make([]AppBrickInstanceListItem, len(a.Descriptor.Bricks))}
-	bricksIndex := a.Bricks(s.bricksLoader.Load())
+	// The remote bricks index is the one of the board, also for a release.
+	boardIndex := s.bricksLoader.Load()
+	bricksIndex := a.Bricks(boardIndex)
 	for i, brickInstance := range a.Descriptor.Bricks {
 		brick, status := bricksIndex.FindAppBrick(brickInstance.ID, brickInstance.Version)
 		if status == bricksindex.AppBrickNotFound {
-			remote, err := s.remoteIndex.FindBrick(brickInstance.ID)
+			remote, err := boardIndex.Remote().FindBrick(brickInstance.ID)
 			if err != nil {
 				res.BrickInstances[i] = AppBrickInstanceListItem{
 					ID:      brickInstance.ID,
@@ -238,7 +237,9 @@ func compatibleModels(ctx context.Context, models ModelLookup, brickID string) [
 }
 
 func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp, brickID string) (AppBrickInstanceDetails, error) {
-	bricksIndex := a.Bricks(s.bricksLoader.Load())
+	// The remote bricks index is the one of the board, also for a release.
+	boardIndex := s.bricksLoader.Load()
+	bricksIndex := a.Bricks(boardIndex)
 	// Check if the brick is already added in the app
 	brickIndex := slices.IndexFunc(a.Descriptor.Bricks, func(b app.Brick) bool { return b.ID == brickID })
 	if brickIndex == -1 {
@@ -252,7 +253,7 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 	brick, status := bricksIndex.FindAppBrick(brickInstance.ID, brickInstance.Version)
 	if status == bricksindex.AppBrickNotFound {
 		// check in the remote brick index
-		remote, err := s.remoteIndex.FindBrick(brickInstance.ID)
+		remote, err := boardIndex.Remote().FindBrick(brickInstance.ID)
 		if err != nil {
 			return AppBrickInstanceDetails{
 				ID:      brickInstance.ID,
@@ -339,7 +340,7 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 	bricksIndex := s.bricksLoader.Load()
 	brick, found := bricksIndex.FindBrickByID(id)
 	if !found {
-		remoteBrick, err := s.remoteIndex.FindBrick(id)
+		remoteBrick, err := bricksIndex.Remote().FindBrick(id)
 		if err != nil {
 			return BrickDetailsResult{}, ErrBrickNotFound
 		}
@@ -392,10 +393,10 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 	if brick.Source.IsIndex() {
 		examplesDir = brick.ExamplesPath // installed from the index: <ver>/examples
 		var releases []*bricksindex.RemoteRelease
-		if remoteBrick, err := s.remoteIndex.FindBrick(brick.ID); err == nil {
+		if remoteBrick, err := bricksIndex.Remote().FindBrick(brick.ID); err == nil {
 			releases = remoteBrick.SupportedReleases(platform)
 		}
-		orphan = s.remoteIndex.IsOrphan(*brick)
+		orphan = bricksIndex.Remote().IsOrphan(*brick)
 		versions = mergeVersions(bricksIndex.InstalledVersions(brick.ID), releases)
 	}
 	codeExamples := getBrickExamplesInfo(idProvider, examplesDir)

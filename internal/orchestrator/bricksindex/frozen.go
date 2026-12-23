@@ -55,7 +55,7 @@ const frozenBricksIndexFileName = "frozen-bricks-index.json"
 
 // WriteFrozenBricksIndex writes the index into dir, as LoadFrozenBricksIndex reads it back.
 func WriteFrozenBricksIndex(dir *paths.Path, index *RemoteIndex) error {
-	frozen := RemoteIndex{Bricks: index.bricks()}
+	frozen := RemoteIndex{Bricks: index.Bricks}
 	if frozen.Bricks == nil {
 		frozen.Bricks = []RemoteBrick{}
 	}
@@ -79,7 +79,7 @@ func LoadFrozenBricksIndex(dir *paths.Path) (*RemoteIndex, error) {
 // LoadRelease reads the bricks a release froze in dir: the built-in ones of the bricks list,
 // and the configs of the ones from the bricks index.
 func LoadRelease(platform platform.Platform, dir, bricksDir *paths.Path) (*BricksIndex, error) {
-	loader, err := NewLoader(platform, dir, bricksDir)
+	loader, err := NewLoader(platform, dir, bricksDir, nil)
 	if err != nil {
 		return nil, err
 	}

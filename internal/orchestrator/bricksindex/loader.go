@@ -6,6 +6,7 @@
 package bricksindex
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -23,24 +24,27 @@ type Loader struct {
 	platform  platform.Platform
 	builtIn   []Brick
 	bricksDir *paths.Path
+	remoteDir *paths.Path
 }
 
-// NewLoader returns the loader of the bricks for platform: including built-in ones and the ones
-// installed from the bricks index. A nil bricksDir leaves the installed bricks out.
-func NewLoader(platform platform.Platform, assetDir, bricksDir *paths.Path) (*Loader, error) {
+// NewLoader returns the loader of the bricks for platform: including built-in ones, the ones
+// installed from the bricks index and the remote bricks index saved in remoteDir.
+func NewLoader(platform platform.Platform, assetDir, bricksDir, remoteDir *paths.Path) (*Loader, error) {
 	builtIn, err := loadBuiltInBricks(platform, assetDir)
 	if err != nil {
 		return nil, err
 	}
-	return &Loader{platform: platform, builtIn: builtIn, bricksDir: bricksDir}, nil
+	return &Loader{platform: platform, builtIn: builtIn, bricksDir: bricksDir, remoteDir: remoteDir}, nil
 }
 
 // Load returns the bricks index as it is now: a brick installed later is in the index of the next Load.
+// The same holds for the remote bricks index, if it is updated later.
 func (l *Loader) Load() *BricksIndex {
 	return &BricksIndex{
 		BuiltInBricks: l.builtIn,
 		installed:     loadInstalledBricks(l.platform, l.bricksDir),
 		installedDir:  l.bricksDir,
+		remote:        loadRemoteBricks(l.remoteDir),
 		platform:      l.platform,
 	}
 }
@@ -223,4 +227,20 @@ func loadInstalledBrick(platform platform.Platform, brickDir *paths.Path, namesp
 	brick.ExamplesPath = brickDir.Join(releaseExamplesDir)
 	brick.DocsAPIPath = brickDir.Join(releaseDocsDir, "API.md")
 	return brick, nil
+}
+
+// loadRemoteBricks reads the bricks of the remote bricks index saved in dir. A nil dir, or an
+// index that was never downloaded or cannot be read, has no bricks.
+func loadRemoteBricks(dir *paths.Path) []RemoteBrick {
+	if dir == nil {
+		return nil
+	}
+	index, err := LoadRemoteIndex(dir)
+	if err != nil {
+		if !errors.Is(err, ErrIndexNotFound) {
+			slog.Warn("cannot read the bricks index", "error", err)
+		}
+		return nil
+	}
+	return index.Bricks
 }

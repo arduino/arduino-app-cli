@@ -51,17 +51,15 @@ func New(cfg Config) (http.Handler, error) {
 	if catalog := c.AssetDir().Join("bricks-list.yaml"); catalog.NotExist() {
 		return nil, fmt.Errorf("appbook: no bricks catalog for Version %s: %s is missing", cfg.Version, catalog)
 	}
-	// The bricks catalog, and the third-party bricks installed in DataDir.
-	bricksLoader, err := bricksindex.NewLoader(plat, c.AssetDir(), c.BricksDir())
+	// The bricks catalog, the third-party bricks installed in DataDir and the bricks index downloaded there.
+	bricksLoader, err := bricksindex.NewLoader(plat, c.AssetDir(), c.BricksDir(), c.BricksIndexDir())
 	if err != nil {
 		return nil, fmt.Errorf("failed to load the bricks catalog: %w", err)
 	}
-	// The bricks index downloaded in DataDir.
-	remoteIndex := bricksindex.NewRemoteIndex(c.BricksIndexDir())
 	return httpapi.NewRouter(
 		appid.NewAppProvider(c, plat),
 		bricksLoader,
-		bricks.NewService(bricks.NoModelLookup, bricksLoader, remoteIndex),
+		bricks.NewService(bricks.NoModelLookup, bricksLoader),
 		c,
 		plat,
 		// FIXME: in the browser (GOOS=js) a third-party brick cannot be installed. A download is a

@@ -241,7 +241,7 @@ handlers:
 	require.NoError(t, helloDir.MkdirAll())
 	require.NoError(t, helloDir.Join("brick_config.yaml").WriteFile([]byte(
 		"id: acme:hello\nname: Hello\nvariables:\n  - name: GREETING\n    default_value: hi\n")))
-	loader, err := bricksindex.NewLoader(platform.Platform{}, paths.New(t.TempDir()), cfg.BricksDir())
+	loader, err := bricksindex.NewLoader(platform.Platform{}, paths.New(t.TempDir()), cfg.BricksDir(), nil)
 	require.NoError(t, err)
 	bricksIndex := loader.Load()
 	bricksIndex.BuiltInBricks = []bricksindex.Brick{
@@ -326,7 +326,7 @@ func TestPinReleaseBricks(t *testing.T) {
 	targetIndex := func(t *testing.T, board string) (*bricksindex.BricksIndex, platform.Platform) {
 		plat, ok := platform.ForBoard(board)
 		require.True(t, ok)
-		loader, err := bricksindex.NewLoader(plat, cfg.AssetDir(), cfg.BricksDir())
+		loader, err := bricksindex.NewLoader(plat, cfg.AssetDir(), cfg.BricksDir(), nil)
 		require.NoError(t, err)
 		return loader.Load().WithAppBricks(localBricks), plat
 	}

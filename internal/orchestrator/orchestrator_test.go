@@ -719,7 +719,7 @@ bricks:
 `)
 	require.NoError(t, cfg.AssetDir().MkdirAll())
 	require.NoError(t, cfg.AssetDir().Join("bricks-list.yaml").WriteFile(bricksIndexContent))
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 	require.NoError(t, err)
 	idx := loader.Load()
 
@@ -783,7 +783,7 @@ func TestListAppsLocalBricksCompatibility(t *testing.T) {
 	bricksIndexContent := []byte("bricks: []\n")
 	require.NoError(t, cfg.AssetDir().MkdirAll())
 	require.NoError(t, cfg.AssetDir().Join("bricks-list.yaml").WriteFile(bricksIndexContent))
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 	require.NoError(t, err)
 	idx := loader.Load()
 
@@ -1074,7 +1074,7 @@ bricks:
 `)
 	err = cfg.AssetDir().Join("bricks-list.yaml").WriteFile(bricksIndexContent)
 	require.NoError(t, err)
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 	assert.NoError(t, err)
 	bricksIndex := loader.Load()
 
@@ -1154,7 +1154,7 @@ bricks:
 `)
 	err = cfg.AssetDir().Join("bricks-list.yaml").WriteFile(bricksIndexContent)
 	require.NoError(t, err)
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 	assert.NoError(t, err)
 	bricksIndex := loader.Load()
 
@@ -1239,7 +1239,7 @@ bricks:
   `)
 	err = cfg.AssetDir().Join("bricks-list.yaml").WriteFile(bricksIndexContent)
 	require.NoError(t, err)
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 	assert.NoError(t, err)
 	bricksIndex := loader.Load()
 

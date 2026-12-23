@@ -34,7 +34,7 @@ func TestMissingBricks(t *testing.T) {
 		}},
 		LocalBricks: []bricksindex.Brick{{ID: "acme:local"}},
 	}
-	loader, err := bricksindex.NewLoader(platform.Platform{}, paths.New(t.TempDir()), bricksDir)
+	loader, err := bricksindex.NewLoader(platform.Platform{}, paths.New(t.TempDir()), bricksDir, nil)
 	require.NoError(t, err)
 	index := loader.Load()
 	index.BuiltInBricks = []bricksindex.Brick{{ID: "arduino:web_ui"}}

@@ -30,7 +30,7 @@ func TestNewHTTPRouterMethodNotAllowed(t *testing.T) {
 	idProvider := appid.NewAppProvider(cfg, plat)
 	bricksLoader := &bricksindex.Loader{}
 	router := NewHTTPRouter(func(mux *http.ServeMux) {
-		httpapi.Register(mux, idProvider, bricksLoader, bricks.NewService(bricks.NoModelLookup, bricksLoader, nil),
+		httpapi.Register(mux, idProvider, bricksLoader, bricks.NewService(bricks.NoModelLookup, bricksLoader),
 			cfg, plat, downloader.Config{}, httpapi.NoHooks)
 	}, nil, "test", nil, nil, nil, bricksLoader, nil, idProvider, plat, cfg, nil, nil)
 

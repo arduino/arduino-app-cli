@@ -33,7 +33,7 @@ func Init(cfg config.Configuration) {
 
 var (
 	GetBricksLoader = sync.OnceValue(func() *bricksindex.Loader {
-		return f.Must(bricksindex.NewLoader(GetPlatform(), globalConfig.AssetDir(), globalConfig.BricksDir()))
+		return f.Must(bricksindex.NewLoader(GetPlatform(), globalConfig.AssetDir(), globalConfig.BricksDir(), globalConfig.BricksIndexDir()))
 	})
 
 	GetBricksIndex = func() *bricksindex.BricksIndex {
@@ -42,10 +42,6 @@ var (
 
 	GetModelsIndex = sync.OnceValue(func() *modelsindex.ModelsIndex {
 		return f.Must(modelsindex.Load(GetPlatform(), globalConfig.AssetDir(), globalConfig.ModelsDir(), globalConfig.CustomModelsDir(), GetDockerClient().Client(), globalConfig))
-	})
-
-	GetRemoteBricksIndex = sync.OnceValue(func() *bricksindex.RemoteIndex {
-		return bricksindex.NewRemoteIndex(globalConfig.BricksIndexDir())
 	})
 
 	GetServicesIndex = sync.OnceValue(func() *servicesindex.ServicesIndex {
@@ -92,7 +88,6 @@ var (
 				},
 			},
 			GetBricksLoader(),
-			GetRemoteBricksIndex(),
 		)
 	})
 

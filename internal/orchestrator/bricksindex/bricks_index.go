@@ -32,6 +32,8 @@ type BricksIndex struct {
 	// frozenBricks are configs of bricks from the bricks index, each in a single version
 	frozenBricks []Brick
 	installed    []Brick
+	remote       []RemoteBrick
+
 	// installedDir is the folder the installed bricks were read from, nil if they are not included.
 	installedDir *paths.Path
 	platform     platform.Platform
@@ -630,22 +632,23 @@ func MatchesQuery(query string, fields ...string) bool {
 	return true
 }
 
+// Remote returns the remote bricks index the index was loaded with: empty if it was never
+// downloaded or cannot be read.
+func (b *BricksIndex) Remote() *RemoteIndex {
+	return &RemoteIndex{Bricks: b.remote}
+}
+
 type RemoteIndex struct {
 	Bricks []RemoteBrick `json:"bricks"`
-
-	// dir is the folder of the saved index, nil if the index is not read from disk. When set,
-	// the index is read on every query, so an index updated after it is created is found too.
-	dir *paths.Path
 }
 
 // IsOrphan reports whether a brick installed from the index is no longer in it.
 // Without an index to compare with (missing, invalid or empty), no brick is an orphan.
 func (idx *RemoteIndex) IsOrphan(brick Brick) bool {
-	bricks := idx.bricks()
-	if len(bricks) == 0 {
+	if len(idx.Bricks) == 0 {
 		return false
 	}
-	return !slices.ContainsFunc(bricks, func(b RemoteBrick) bool { return b.ID == brick.ID })
+	return !slices.ContainsFunc(idx.Bricks, func(b RemoteBrick) bool { return b.ID == brick.ID })
 }
 
 // RemoteBrick is a brick in the bricks index, with its releases.
@@ -680,10 +683,9 @@ func (r RemoteRelease) SupportsBoard(platform platform.Platform) bool {
 
 // FindBrick returns the brick with the given id.
 func (idx *RemoteIndex) FindBrick(id string) (*RemoteBrick, error) {
-	bricks := idx.bricks()
-	for i := range bricks {
-		if bricks[i].ID == id {
-			return &bricks[i], nil
+	for i := range idx.Bricks {
+		if idx.Bricks[i].ID == id {
+			return &idx.Bricks[i], nil
 		}
 	}
 	return nil, fmt.Errorf("%w: %s", ErrBrickNotFound, id)
@@ -776,9 +778,8 @@ func (b *RemoteBrick) SupportedReleases(platform platform.Platform) []*RemoteRel
 // supports the platform. The results are sorted by id. An empty query matches all the bricks.
 func (idx *RemoteIndex) Search(query string, platform platform.Platform) []*RemoteBrick {
 	res := []*RemoteBrick{}
-	bricks := idx.bricks()
-	for i := range bricks {
-		b := &bricks[i]
+	for i := range idx.Bricks {
+		b := &idx.Bricks[i]
 		if b.Latest(platform) == nil {
 			continue
 		}

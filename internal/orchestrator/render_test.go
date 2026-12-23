@@ -234,7 +234,7 @@ bricks:
 	require.NoError(t, cfg.AssetDir().Join("services").MkdirAll())
 	servicesIndex, err := servicesindex.Load(platform.GetPlatform(nil), cfg.AssetDir().Join("services"))
 	require.NoError(t, err)
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil, nil)
 	require.NoError(t, err)
 	bricksIndex := loader.Load()
 

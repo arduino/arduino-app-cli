@@ -466,7 +466,7 @@ bricks:
 		release:    &Release{},
 	}
 	bricksDir := paths.New(t.TempDir())
-	loader, err := bricksindex.NewLoader(platform.Platform{}, paths.New(t.TempDir()), bricksDir)
+	loader, err := bricksindex.NewLoader(platform.Platform{}, paths.New(t.TempDir()), bricksDir, nil)
 	require.NoError(t, err)
 	board := loader.Load()
 

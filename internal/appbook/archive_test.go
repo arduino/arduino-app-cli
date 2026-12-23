@@ -28,7 +28,7 @@ import (
 )
 
 func TestExportAppZip(t *testing.T) {
-	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), paths.New("testdata", "archive"), nil)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), paths.New("testdata", "archive"), nil, nil)
 	require.NoError(t, err)
 	bricksIndex := loader.Load()
 

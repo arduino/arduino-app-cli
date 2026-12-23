@@ -6,6 +6,7 @@
 package bricks
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/arduino/go-paths-helper"
@@ -24,16 +25,16 @@ func TestSearch(t *testing.T) {
 	require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte("id: acme:weather\nname: Weather\ndescription: nearby forecast\n"+
 		"brick_repo: https://github.com/acme/weather-old\nlicense: Apache-2.0\n")))
 
-	loader, err := bricksindex.NewLoader(unoQPlatform, paths.New("testdata"), bricksDir)
-	require.NoError(t, err)
 	release := func(v string) bricksindex.RemoteRelease {
-		return bricksindex.RemoteRelease{Version: semver.MustParse(v), Size: 10}
+		return bricksindex.RemoteRelease{Version: semver.MustParse(v), Size: 10, URL: "https://example.com/brick.zip", Hash: strings.Repeat("0", 64)}
 	}
-	remoteIndex := &bricksindex.RemoteIndex{Bricks: []bricksindex.RemoteBrick{
+	remoteDir := writeRemoteIndex(t, []bricksindex.RemoteBrick{
 		{ID: "acme:weather", Namespace: "acme", Name: "Weather", Description: "forecast with pwm", RepoURL: "https://github.com/acme/weather", License: "MIT", Releases: []bricksindex.RemoteRelease{release("1.0.0"), release("1.2.0")}},
 		{ID: "acme:radio", Namespace: "acme", Name: "Radio", Description: "radio receiver", RepoURL: "https://github.com/acme/radio", License: "MPL-2.0", Releases: []bricksindex.RemoteRelease{release("0.1.0")}},
-	}}
-	svc := NewService(NoModelLookup, loader, remoteIndex)
+	})
+	loader, err := bricksindex.NewLoader(unoQPlatform, paths.New("testdata"), bricksDir, remoteDir)
+	require.NoError(t, err)
+	svc := NewService(NoModelLookup, loader)
 
 	find := func(res BrickListResult, id string) *BrickListItem {
 		for i := range res.Bricks {

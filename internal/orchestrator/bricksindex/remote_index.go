@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log/slog"
 	"net/url"
 	"path"
 	"regexp"
@@ -35,30 +34,6 @@ const RemoteIndexMaxAge = time.Hour
 var ErrIndexNotFound = errors.New("bricks index not found, run 'arduino-app-cli brick update-index' to download it")
 
 var validBrickIDPart = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-
-// NewRemoteIndex returns an index that reads the index saved in dir on every query.
-// A missing or invalid saved index has no bricks.
-func NewRemoteIndex(dir *paths.Path) *RemoteIndex {
-	return &RemoteIndex{dir: dir}
-}
-
-// bricks returns the bricks of the index, reading them from dir if it is set.
-func (idx *RemoteIndex) bricks() []RemoteBrick {
-	if idx == nil {
-		return nil
-	}
-	if idx.dir == nil {
-		return idx.Bricks
-	}
-	saved, err := LoadRemoteIndex(idx.dir)
-	if err != nil {
-		if !errors.Is(err, ErrIndexNotFound) {
-			slog.Warn("cannot read the bricks index", "error", err)
-		}
-		return nil
-	}
-	return saved.Bricks
-}
 
 // LoadRemoteIndex reads the index saved in dir. It returns ErrIndexNotFound if it was never downloaded.
 func LoadRemoteIndex(dir *paths.Path) (*RemoteIndex, error) {

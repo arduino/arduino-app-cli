@@ -35,7 +35,7 @@ func TestComposeTemplateMountsThirdPartyBricks(t *testing.T) {
 		FullPath:   paths.New(t.TempDir()),
 	}
 	require.NoError(t, testApp.ProvisioningStateDir().MkdirAll())
-	loader, err := bricksindex.NewLoader(platform.Platform{}, paths.New(t.TempDir()), bricksDir)
+	loader, err := bricksindex.NewLoader(platform.Platform{}, paths.New(t.TempDir()), bricksDir, nil)
 	require.NoError(t, err)
 	bricksIndex := loader.Load()
 	bricksIndex.BuiltInBricks = []bricksindex.Brick{{ID: "arduino:web_ui"}}

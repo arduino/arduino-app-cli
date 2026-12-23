@@ -517,7 +517,7 @@ func targetIndexes(cfg config.Configuration, docker command.Cli, target string) 
 		plat = targetPlatform
 	}
 
-	bricksLoader, err := bricksindex.NewLoader(plat, cfg.AssetDir(), cfg.BricksDir())
+	bricksLoader, err := bricksindex.NewLoader(plat, cfg.AssetDir(), cfg.BricksDir(), cfg.BricksIndexDir())
 	if err != nil {
 		return platform.Platform{}, nil, nil, nil, fmt.Errorf("failed to load the bricks index of %s: %w", plat.BoardName, err)
 	}

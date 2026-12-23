@@ -67,7 +67,7 @@ bricks:
 	err = assetDir.Join("examples").Join("examples.json").WriteFile([]byte(exampleJsonContent))
 	require.NoError(t, err)
 
-	loader, err := bricksindex.NewLoader(unoQPlatform, assetDir, nil)
+	loader, err := bricksindex.NewLoader(unoQPlatform, assetDir, nil, nil)
 	if err != nil {
 		t.Fatalf("failed to load bricks index: %v", err)
 	}

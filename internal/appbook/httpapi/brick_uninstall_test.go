@@ -34,7 +34,7 @@ func uninstallBrick(t *testing.T, cfg config.Configuration, hooks Hooks, target 
 	req.SetPathValue("brickID", strings.TrimPrefix(strings.SplitN(target, "?", 2)[0], "/v1/bricks/"))
 	assetDir := paths.New(t.TempDir())
 	require.NoError(t, bricksindex.WriteBricksList(assetDir, []bricksindex.Brick{{ID: "arduino:camera"}}))
-	bricksLoader, err := bricksindex.NewLoader(platform.Platform{}, assetDir, cfg.BricksDir())
+	bricksLoader, err := bricksindex.NewLoader(platform.Platform{}, assetDir, cfg.BricksDir(), nil)
 	require.NoError(t, err)
 	HandleUninstallBrick(cfg, bricksLoader, hooks.CheckBrickNotInUse, hooks.RemoveBrickImages)(rec, req)
 	return rec
