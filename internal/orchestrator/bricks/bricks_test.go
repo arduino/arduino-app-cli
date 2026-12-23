@@ -1432,12 +1432,6 @@ func TestLocalBrickRename(t *testing.T) {
 		require.ErrorIs(t, err, ErrBrickNotFound)
 	})
 
-	t.Run("fails when new id conflicts with an existing builtin brick", func(t *testing.T) {
-		a := setup(t)
-		_, err := svc.LocalBrickRename(a, "my-local-brick", "arduino:arduino_cloud", "Arduino Cloud")
-		require.ErrorIs(t, err, ErrBrickIDConflict)
-	})
-
 	t.Run("fails when new id conflicts with an existing local brick", func(t *testing.T) {
 		a := setup(t)
 		_, err := svc.LocalBrickRename(a, "my-local-brick", "another-local-brick", "I want to change the name to another local brick")

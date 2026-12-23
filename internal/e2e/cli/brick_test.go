@@ -57,7 +57,18 @@ func TestAppBrick(t *testing.T) {
 	t.Run("new fails when the brick exists", func(t *testing.T) {
 		_, stderr, err := cli.Run(t.Context(), "app", "brick", "new", appDir.String(), "my-sensor")
 		requireExitCode(t, err, feedback.ErrBadArgument)
-		require.Contains(t, stderr, `A brick with id "my_sensor" already exists`)
+		require.Contains(t, stderr, `A local brick with id "my_sensor" already exists`)
+	})
+
+	t.Run("new fails when the id exists in a folder with another name", func(t *testing.T) {
+		stdout, stderr, err := cli.Run(t.Context(), "app", "brick", "new", appDir.String(), "original")
+		require.NoError(t, err, "stdout: %s\nstderr: %s", stdout, stderr)
+		require.NoError(t, appDir.Join("bricks", "original", "brick_config.yaml").WriteFile([]byte("id: changed\nname: Changed\n")))
+
+		_, stderr, err = cli.Run(t.Context(), "app", "brick", "new", appDir.String(), "changed")
+		requireExitCode(t, err, feedback.ErrBadArgument)
+		require.Contains(t, stderr, `A local brick with id "changed" already exists`)
+		require.False(t, appDir.Join("bricks", "changed").Exist())
 	})
 
 	t.Run("add lists a local brick", func(t *testing.T) {

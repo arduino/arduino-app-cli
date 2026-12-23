@@ -70,7 +70,8 @@ func brickNewHandler(appRef, name string) {
 		feedback.Fatal(err.Error(), feedback.ErrBadArgument)
 	}
 	// A release is what a build froze: it takes no new brick.
-	if _, err := arduinoApp.GetAsEditable(); err != nil {
+	editableApp, err := arduinoApp.GetAsEditable()
+	if err != nil {
 		feedback.Fatal(err.Error(), feedback.ErrBadArgument)
 	}
 
@@ -78,9 +79,9 @@ func brickNewHandler(appRef, name string) {
 	if err != nil {
 		feedback.Fatal(err.Error(), feedback.ErrBadArgument)
 	}
-	if err := generator.GenerateLocalBrick(arduinoApp.GetBricksPath(), id, name); err != nil {
+	if err := generator.GenerateLocalBrick(editableApp, id, name); err != nil {
 		if errors.Is(err, generator.ErrBrickAlreadyExists) {
-			feedback.Fatal(fmt.Sprintf("A brick with id %q already exists", id), feedback.ErrBadArgument)
+			feedback.Fatal(fmt.Sprintf("A local brick with id %q already exists", id), feedback.ErrBadArgument)
 		}
 		feedback.Fatal(fmt.Sprintf("Cannot create the brick: %s", err), feedback.ErrGeneric)
 	}

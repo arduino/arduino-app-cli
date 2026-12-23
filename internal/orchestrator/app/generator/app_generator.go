@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -21,6 +22,7 @@ import (
 	"github.com/arduino/go-paths-helper"
 
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 )
 
 const templateRoot = "app_template"
@@ -242,9 +244,10 @@ func BrickIDFromName(name string) (string, error) {
 	return id, nil
 }
 
-func GenerateLocalBrick(basePath *paths.Path, id string, name string) error {
-	brickDir := basePath.Join(id)
-	if brickDir.Exist() {
+// GenerateLocalBrick creates a local brick in the bricks folder of the app.
+func GenerateLocalBrick(a app.Editable, id string, name string) error {
+	brickDir := a.GetBricksPath().Join(id)
+	if brickDir.Exist() || slices.ContainsFunc(a.LocalBricks, func(b bricksindex.Brick) bool { return b.ID == id }) {
 		return fmt.Errorf("%w: %q", ErrBrickAlreadyExists, id)
 	}
 

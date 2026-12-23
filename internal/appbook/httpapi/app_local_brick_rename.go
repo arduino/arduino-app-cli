@@ -65,7 +65,7 @@ func HandleAppLocalBrickRename(brickService *bricks.Service, idProvider *appid.P
 			case errors.Is(err, bricks.ErrBrickNotLocal):
 				render.EncodeResponse(w, http.StatusBadRequest, render.ErrorResponse{Details: "only local bricks can be renamed"})
 			case errors.Is(err, bricks.ErrBrickIDConflict):
-				render.EncodeResponse(w, http.StatusConflict, render.ErrorResponse{Details: fmt.Sprintf("a brick with id %q already exists", newID)})
+				render.EncodeResponse(w, http.StatusConflict, render.ErrorResponse{Details: fmt.Sprintf("a local brick with id %q already exists", newID)})
 			default:
 				slog.Error("Failed to rename local brick", slog.String("error", err.Error()))
 				render.EncodeResponse(w, http.StatusInternalServerError, render.ErrorResponse{Details: "failed to rename local brick"})

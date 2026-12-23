@@ -32,7 +32,7 @@ func HandleAppLocalBrickCreate(idProvider *appid.Provider) http.HandlerFunc {
 			render.EncodeResponse(w, http.StatusPreconditionFailed, render.ErrorResponse{Details: "invalid app id"})
 			return
 		}
-		a, ok := LoadEditableApp(w, appId)
+		app, ok := LoadEditableApp(w, appId)
 		if !ok {
 			return
 		}
@@ -54,10 +54,10 @@ func HandleAppLocalBrickCreate(idProvider *appid.Provider) http.HandlerFunc {
 			return
 		}
 
-		err = generator.GenerateLocalBrick(a.GetBricksPath(), id, req.Name)
+		err = generator.GenerateLocalBrick(app, id, req.Name)
 		if err != nil {
 			if errors.Is(err, generator.ErrBrickAlreadyExists) {
-				render.EncodeResponse(w, http.StatusConflict, render.ErrorResponse{Details: fmt.Sprintf("a brick with the same id '%s' already exists", id)})
+				render.EncodeResponse(w, http.StatusConflict, render.ErrorResponse{Details: fmt.Sprintf("a local brick with the same id '%s' already exists", id)})
 				return
 			}
 			slog.Error("Failed to generate local brick", slog.String("error", err.Error()))
