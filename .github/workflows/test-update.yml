@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 
-# A PR gets one run at a time: superseded pushes are cancelled instead of
+# A PR gets one run at a time: superseded pushes are canceled instead of
 # stacking every leg of the matrix again.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

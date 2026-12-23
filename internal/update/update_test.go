@@ -372,3 +372,55 @@ func TestManagerSubscribeReceivesUpgradeEvents(t *testing.T) {
 	assert.Equal(t, StartEvent, events[0].Type, "expected first event to be StartEvent")
 	assert.Equal(t, DoneEvent, events[len(events)-1].Type, "expected last event to be DoneEvent")
 }
+
+func TestManagerStopUpgrade(t *testing.T) {
+	debCalled := atomic.Bool{}
+	arduino := &mockServiceUpdater{
+		applyFn: func(ctx context.Context, pkgs []PackageInfo, cb EventCallback) error {
+			<-ctx.Done()
+			// arduino-cli can drop the context error: the cancel must be detected anyway.
+			return errors.New("some indexes could not be updated")
+		},
+	}
+	deb := &mockServiceUpdater{
+		applyFn: func(ctx context.Context, pkgs []PackageInfo, cb EventCallback) error {
+			debCalled.Store(true)
+			return nil
+		},
+	}
+	m := newTestManager(deb, arduino)
+	m.selfRestart = true
+
+	ch := m.Subscribe()
+	defer m.Unsubscribe(ch)
+
+	require.False(t, m.StopUpgrade(), "nothing is running")
+
+	pkgs := []UpgradablePackage{
+		{Type: Arduino, Name: "arduino:zephyr", ToVersion: "2.0"},
+		{Type: Debian, Name: selfPackageName, ToVersion: "1.1"},
+	}
+	require.NoError(t, m.UpgradePackages(context.Background(), pkgs))
+	// The stop is sent at once: the upgrade must already be registered.
+	require.True(t, m.StopUpgrade())
+
+	var events []EventType
+	timeout := time.After(2 * time.Second)
+loop:
+	for {
+		select {
+		case ev := <-ch:
+			events = append(events, ev.Type)
+			if ev.Type == DoneEvent {
+				break loop
+			}
+		case <-timeout:
+			t.Fatal("timeout waiting for the done event")
+		}
+	}
+	assert.Equal(t, []EventType{UpgradeLineEvent, CancelEvent, DoneEvent}, events)
+	assert.False(t, debCalled.Load(), "the deb upgrade must not run after a cancel")
+
+	require.Eventually(t, func() bool { return !m.isUpgrading.Load() }, time.Second, 10*time.Millisecond)
+	assert.False(t, m.StopUpgrade(), "the upgrade is completed")
+}

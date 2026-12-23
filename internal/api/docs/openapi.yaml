@@ -1911,7 +1911,8 @@ paths:
                 type: string
           description: |
             A stream of Server-Sent Events (SSE) that notifies the progress of the update process.
-            The 'done' and 'restarting' events are the only terminal event: an 'error' reports a step that failed but does
+            The 'done' and 'restarting' events are the only terminal event: an 'error' or a 'cancel' does not end the stream.
+            An 'error' reports a step that failed but does
             not end the operation, so the client should collect the errors received during the stream and
             present a final summary once 'done' arrives.
             The client will receive events formatted as follows:
@@ -1943,6 +1944,12 @@ paths:
             'event: error'
             'data: {"code":"internal_service_err","message":"An error occurred during operation"}'
 
+            **Event 'cancel'**:
+            Contains a string with the message that the upgrade was stopped by a stop request. No other step runs,
+            and 'done' follows immediately.
+            'event: cancel'
+            'data: Upgrade canceled'
+
             **Event 'done'**:
             Contains a string with the message that the update process is complete. It is emitted last,
             also when 'error' events were received.
@@ -1951,6 +1958,24 @@ paths:
         "500":
           $ref: '#/components/responses/InternalServerError'
       summary: SSE stream of the update process
+      tags:
+      - System
+  /v1/system/update/stop:
+    put:
+      description: |-
+        Stops the running upgrade, and the running update checks.
+        The upgrade stops at the end of the current step: the apt upgrade and the bootloader burn are
+        never interrupted. The events stream then sends
+        'cancel', followed by 'done'. Returns 409 if no upgrade or check is running.
+      operationId: stopUpdate
+      responses:
+        "200":
+          description: Successful response
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "500":
+          $ref: '#/components/responses/InternalServerError'
+      summary: Stop the upgrade process in background
       tags:
       - System
   /v1/version:
