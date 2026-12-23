@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/arduino/arduino-app-cli/cmd/arduino-app-cli/internal/servicelocator"
 	"github.com/arduino/arduino-app-cli/cmd/feedback"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
@@ -35,16 +36,17 @@ func updateIndexHandler(ctx context.Context, cfg config.Configuration, version s
 	feedback.PrintResult(updateIndexResult{})
 }
 
-// loadRemoteIndex returns the bricks index, as bricksindex.LoadOrUpdateRemoteIndex does.
-func loadRemoteIndex(ctx context.Context, cfg config.Configuration, version string) *bricksindex.RemoteIndex {
+// loadRemoteIndex returns the bricks index, with the remote bricks index loaded or updated as
+// bricksindex.LoadOrUpdateRemoteIndex does.
+func loadRemoteIndex(ctx context.Context, cfg config.Configuration, version string) *bricksindex.BricksIndex {
 	out, _, _ := feedback.OutputStreams()
-	index, err := bricksindex.LoadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(userAgent(version)), cfg.BricksIndex, cfg.BricksIndexDir(), func() {
+	_, err := bricksindex.LoadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(userAgent(version)), cfg.BricksIndex, cfg.BricksIndexDir(), func() {
 		fmt.Fprintln(out, "Updating the bricks index...")
 	}, func(msg string) { feedback.Warnf("%s", msg) })
 	if err != nil {
 		feedback.Fatal(err.Error(), feedback.ErrGeneric)
 	}
-	return index
+	return servicelocator.GetBricksLoader().Load()
 }
 
 func userAgent(version string) string {

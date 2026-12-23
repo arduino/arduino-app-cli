@@ -33,6 +33,7 @@ type brickInstalled struct {
 // bricksindex.ErrInsufficientStorage.
 func HandleInstallBrick(
 	cfg config.Configuration,
+	bricksLoader *bricksindex.Loader,
 	plat platform.Platform,
 	downloadConfig downloader.Config,
 	pullImages func(ctx context.Context, b bricksindex.Brick, onLine func(string), onProgress func(label string, curr, total int64)) error,
@@ -56,14 +57,15 @@ func HandleInstallBrick(
 		// A release that cannot be installed has to be a status, so it is looked up before the stream opens.
 		// The warning is sent once the stream opens.
 		var warning string
-		index, err := bricksindex.LoadOrUpdateRemoteIndex(r.Context(), downloadConfig, cfg.BricksIndex, cfg.BricksIndexDir(), nil,
+		_, err := bricksindex.LoadOrUpdateRemoteIndex(r.Context(), downloadConfig, cfg.BricksIndex, cfg.BricksIndexDir(), nil,
 			func(msg string) { warning = msg })
 		if err != nil {
 			slog.Error("bricks index not available", "error", err)
 			render.EncodeResponse(w, http.StatusServiceUnavailable, render.ErrorResponse{Details: fmt.Sprintf("bricks index not available: %v", err)})
 			return
 		}
-		brick, release, err := index.FindBrickRelease(id, version, plat)
+		// The remote bricks index, as it was just loaded or updated, is in a new load.
+		brick, release, err := bricksLoader.Load().FindRemoteRelease(id, version, plat)
 		if err != nil {
 			status := http.StatusInternalServerError
 			switch {

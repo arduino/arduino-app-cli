@@ -181,18 +181,18 @@ func TestUpdate(t *testing.T) {
 	u := mustParseURL(t, srv.URL)
 	config := DownloadConfig("test-agent")
 
-	index, err := UpdateRemoteIndex(t.Context(), config, unsigned(u), dir)
+	bricks, err := UpdateRemoteIndex(t.Context(), config, unsigned(u), dir)
 	require.NoError(t, err)
-	require.Equal(t, "acme:camera", index.Bricks[0].ID)
+	require.Equal(t, "acme:camera", bricks[0].ID)
 	saved, err := dir.Join(RemoteIndexFileName).ReadFile()
 	require.NoError(t, err)
 	require.Equal(t, validIndex, string(saved), "the index must be saved as downloaded")
 
 	// A saved index is replaced.
 	body = strings.ReplaceAll(validIndex, "acme:camera", "acme:audio")
-	index, err = UpdateRemoteIndex(t.Context(), config, unsigned(u), dir)
+	bricks, err = UpdateRemoteIndex(t.Context(), config, unsigned(u), dir)
 	require.NoError(t, err)
-	require.Equal(t, "acme:audio", index.Bricks[0].ID)
+	require.Equal(t, "acme:audio", bricks[0].ID)
 }
 
 func TestUpdateIgnoresExtraFiles(t *testing.T) {
@@ -203,9 +203,9 @@ func TestUpdateIgnoresExtraFiles(t *testing.T) {
 		archiveEntry{name: "extra/data.json", content: "{}"},
 		archiveEntry{name: "link", link: "/etc/passwd"},
 	)
-	index, err := UpdateRemoteIndex(t.Context(), DownloadConfig("test"), unsigned(mustParseURL(t, serveFile(t, http.StatusOK, archive, false))), dir)
+	bricks, err := UpdateRemoteIndex(t.Context(), DownloadConfig("test"), unsigned(mustParseURL(t, serveFile(t, http.StatusOK, archive, false))), dir)
 	require.NoError(t, err)
-	require.Equal(t, "acme:camera", index.Bricks[0].ID)
+	require.Equal(t, "acme:camera", bricks[0].ID)
 
 	// Only the index is saved.
 	entries, err := dir.ReadDir()
@@ -322,12 +322,12 @@ func TestLoadOrUpdateRemoteIndex(t *testing.T) {
 
 			updated := false
 			var warnings []string
-			index, err := LoadOrUpdateRemoteIndex(t.Context(), DownloadConfig("test"), unsigned(u), dir, func() { updated = true },
+			bricks, err := LoadOrUpdateRemoteIndex(t.Context(), DownloadConfig("test"), unsigned(u), dir, func() { updated = true },
 				func(msg string) { warnings = append(warnings, msg) })
 			require.Equal(t, tt.wantUpdate, updated)
 			if tt.wantErr {
 				require.Error(t, err)
-				require.Nil(t, index)
+				require.Nil(t, bricks)
 				require.Empty(t, warnings)
 				return
 			}
@@ -338,7 +338,7 @@ func TestLoadOrUpdateRemoteIndex(t *testing.T) {
 			} else {
 				require.Empty(t, warnings)
 			}
-			require.Equal(t, tt.wantID, index.Bricks[0].ID)
+			require.Equal(t, tt.wantID, bricks[0].ID)
 		})
 	}
 }

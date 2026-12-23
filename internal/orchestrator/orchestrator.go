@@ -108,7 +108,7 @@ func StartApp(
 
 	bricksIndex := appToStart.Bricks(bricksLoader.Load())
 
-	if err := ensureBricks(ctx, docker, cfg, servicesIndex, platform, appToStart, bricksIndex, prepare, cb); err != nil {
+	if err := ensureBricks(ctx, docker, cfg, servicesIndex, platform, appToStart, bricksLoader, bricksIndex, prepare, cb); err != nil {
 		return err
 	}
 	// The bricks ensureBricks installed are in a new load.
@@ -535,7 +535,7 @@ func restartInPlace(
 	cb func(StreamMessage),
 ) error {
 	bricksIndex := appToStart.Bricks(bricksLoader.Load())
-	if err := ensureBricks(ctx, docker, cfg, servicesIndex, platform, appToStart, bricksIndex, true, cb); err != nil {
+	if err := ensureBricks(ctx, docker, cfg, servicesIndex, platform, appToStart, bricksLoader, bricksIndex, true, cb); err != nil {
 		return err
 	}
 	// The bricks ensureBricks installed are in a new load.

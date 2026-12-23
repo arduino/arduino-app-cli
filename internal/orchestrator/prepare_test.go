@@ -215,7 +215,7 @@ func TestPrepareReleaseBricks(t *testing.T) {
 	}
 
 	// The board lists another archive for the same version: the prepare never reads its index.
-	live, err := json.Marshal(bricksindex.RemoteIndex{Bricks: []bricksindex.RemoteBrick{hello(srv.URL + "/live.zip")}})
+	live, err := json.Marshal(map[string][]bricksindex.RemoteBrick{"bricks": {hello(srv.URL + "/live.zip")}})
 	require.NoError(t, err)
 	require.NoError(t, cfg.BricksIndexDir().MkdirAll())
 	require.NoError(t, cfg.BricksIndexDir().Join(bricksindex.RemoteIndexFileName).WriteFile(live))
@@ -238,7 +238,7 @@ func TestPrepareReleaseBricks(t *testing.T) {
 		assert.Empty(t, downloaded)
 	})
 
-	require.NoError(t, bricksindex.WriteFrozenBricksIndex(cacheDir, &bricksindex.RemoteIndex{Bricks: []bricksindex.RemoteBrick{hello(srv.URL + "/frozen.zip")}}))
+	require.NoError(t, bricksindex.WriteFrozenBricksIndex(cacheDir, []bricksindex.RemoteBrick{hello(srv.URL + "/frozen.zip")}))
 
 	t.Run("a missing brick is installed from the frozen index", func(t *testing.T) {
 		require.NoError(t, prepareReleaseBricks(t.Context(), a, cfg, platform.Platform{}, func(StreamMessage) {}))

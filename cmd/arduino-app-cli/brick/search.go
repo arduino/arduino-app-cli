@@ -34,7 +34,7 @@ func searchHandler(ctx context.Context, keywords []string, cfg config.Configurat
 	index := loadRemoteIndex(ctx, cfg, version)
 	platform := servicelocator.GetPlatform()
 	res := searchResult{Bricks: []searchItem{}}
-	for _, brick := range index.Search(strings.Join(keywords, " "), platform) {
+	for _, brick := range index.SearchRemote(strings.Join(keywords, " "), platform) {
 		item := searchItem{
 			ID:          brick.ID,
 			Namespace:   brick.Namespace,

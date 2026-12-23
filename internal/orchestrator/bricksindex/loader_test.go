@@ -222,35 +222,35 @@ func TestLoaderRemoteIndex(t *testing.T) {
 
 	// Never downloaded: no remote bricks.
 	index := loader.Load()
-	_, err = index.Remote().FindBrick("acme:camera")
+	_, err = index.FindRemoteBrick("acme:camera")
 	require.ErrorIs(t, err, ErrBrickNotFound)
-	require.Empty(t, index.Remote().Search("", platform.Platform{}))
-	require.False(t, index.Remote().IsOrphan(Brick{ID: "acme:gone"}))
+	require.Empty(t, index.SearchRemote("", platform.Platform{}))
+	require.False(t, index.IsOrphan(Brick{ID: "acme:gone"}))
 
 	// An index downloaded after a load is in the next load only.
 	require.NoError(t, remoteDir.Join(RemoteIndexFileName).WriteFile([]byte(validIndex)))
-	_, err = index.Remote().FindBrick("acme:camera")
+	_, err = index.FindRemoteBrick("acme:camera")
 	require.ErrorIs(t, err, ErrBrickNotFound)
 	index = loader.Load()
-	brick, err := index.Remote().FindBrick("acme:camera")
+	brick, err := index.FindRemoteBrick("acme:camera")
 	require.NoError(t, err)
 	require.Equal(t, "Camera Brick", brick.Name)
-	require.Len(t, index.Remote().Search("camera", platform.Platform{}), 1)
-	require.True(t, index.Remote().IsOrphan(Brick{ID: "acme:gone"}))
-	require.False(t, index.Remote().IsOrphan(Brick{ID: "acme:camera"}))
+	require.Len(t, index.SearchRemote("camera", platform.Platform{}), 1)
+	require.True(t, index.IsOrphan(Brick{ID: "acme:gone"}))
+	require.False(t, index.IsOrphan(Brick{ID: "acme:camera"}))
 
 	// An index that cannot be read: no remote bricks.
 	require.NoError(t, remoteDir.Join(RemoteIndexFileName).WriteFile([]byte("{")))
 	index = loader.Load()
-	_, err = index.Remote().FindBrick("acme:camera")
+	_, err = index.FindRemoteBrick("acme:camera")
 	require.ErrorIs(t, err, ErrBrickNotFound)
-	require.Empty(t, index.Remote().Search("", platform.Platform{}))
-	require.False(t, index.Remote().IsOrphan(Brick{ID: "acme:gone"}))
+	require.Empty(t, index.SearchRemote("", platform.Platform{}))
+	require.False(t, index.IsOrphan(Brick{ID: "acme:gone"}))
 
 	// No remote dir: no remote bricks index.
 	loader, err = NewLoader(platform.Platform{}, assetDir, nil, nil)
 	require.NoError(t, err)
-	_, err = loader.Load().Remote().FindBrick("acme:camera")
+	_, err = loader.Load().FindRemoteBrick("acme:camera")
 	require.ErrorIs(t, err, ErrBrickNotFound)
 }
 
@@ -269,7 +269,7 @@ func TestReleaseLoader(t *testing.T) {
 	_, found := index.FindBrick("acme:hello", "1.0.0")
 	require.True(t, found)
 	require.False(t, index.IsInstalled("acme:hello", "1.0.0"))
-	brick, err := index.Remote().FindBrick("acme:camera")
+	brick, err := index.FindRemoteBrick("acme:camera")
 	require.NoError(t, err)
 	require.Equal(t, "Camera Brick", brick.Name)
 
@@ -287,7 +287,7 @@ func TestReleaseLoader(t *testing.T) {
 			}
 			loader, err := NewReleaseLoader(platform.Platform{}, dir, nil)
 			require.NoError(t, err)
-			_, err = loader.Load().Remote().FindBrick("acme:camera")
+			_, err = loader.Load().FindRemoteBrick("acme:camera")
 			require.ErrorIs(t, err, ErrBrickNotFound)
 		})
 	}

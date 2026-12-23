@@ -259,12 +259,12 @@ func loadRemoteBricks(dir *paths.Path) []RemoteBrick {
 	if dir == nil {
 		return nil
 	}
-	index, err := LoadRemoteIndex(dir)
+	bricks, err := LoadRemoteIndex(dir)
 	if err != nil {
 		if !errors.Is(err, ErrIndexNotFound) {
 			slog.Warn("cannot read the bricks index", "error", err)
 		}
 		return nil
 	}
-	return index.Bricks
+	return bricks
 }

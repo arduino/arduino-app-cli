@@ -57,9 +57,9 @@ func TestUpdateSignedIndex(t *testing.T) {
 	dir := paths.New(t.TempDir())
 	signature := sign(t, entity, validIndex)
 
-	index, err := UpdateRemoteIndex(t.Context(), DownloadConfig("test"), serveSignedIndex(t, validIndex, signature), dir)
+	bricks, err := UpdateRemoteIndex(t.Context(), DownloadConfig("test"), serveSignedIndex(t, validIndex, signature), dir)
 	require.NoError(t, err)
-	require.Equal(t, "acme:camera", index.Bricks[0].ID)
+	require.Equal(t, "acme:camera", bricks[0].ID)
 	saved, err := dir.Join(RemoteIndexFileName).ReadFile()
 	require.NoError(t, err)
 	require.Equal(t, validIndex, string(saved))

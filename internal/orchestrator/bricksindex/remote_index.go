@@ -35,8 +35,15 @@ var ErrIndexNotFound = errors.New("bricks index not found, run 'arduino-app-cli 
 
 var validBrickIDPart = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
-// LoadRemoteIndex reads the index saved in dir. It returns ErrIndexNotFound if it was never downloaded.
-func LoadRemoteIndex(dir *paths.Path) (*RemoteIndex, error) {
+// remoteIndexFile is the content of a remote bricks index file: the one the board downloads
+// (RemoteIndexFileName) and the one a release freezes (frozenBricksIndexFileName).
+type remoteIndexFile struct {
+	Bricks []RemoteBrick `json:"bricks"`
+}
+
+// LoadRemoteIndex reads the bricks of the index saved in dir. It returns ErrIndexNotFound if it was
+// never downloaded.
+func LoadRemoteIndex(dir *paths.Path) ([]RemoteBrick, error) {
 	data, err := dir.Join(RemoteIndexFileName).ReadFile()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrIndexNotFound
@@ -47,20 +54,20 @@ func LoadRemoteIndex(dir *paths.Path) (*RemoteIndex, error) {
 	return parseRemoteIndex(data)
 }
 
-func parseRemoteIndex(data []byte) (*RemoteIndex, error) {
-	var index RemoteIndex
+func parseRemoteIndex(data []byte) ([]RemoteBrick, error) {
+	var index remoteIndexFile
 	if err := json.Unmarshal(data, &index); err != nil {
 		return nil, fmt.Errorf("decoding bricks index: %w", err)
 	}
 	if err := index.validate(); err != nil {
 		return nil, fmt.Errorf("invalid bricks index: %w", err)
 	}
-	return &index, nil
+	return index.Bricks, nil
 }
 
 // validate checks what the paths and the downloads are built from. The rest of the content of the
 // index is trusted, as the registry checks it before publishing.
-func (idx *RemoteIndex) validate() error {
+func (idx *remoteIndexFile) validate() error {
 	for _, b := range idx.Bricks {
 		if err := b.validate(); err != nil {
 			return err
@@ -116,11 +123,11 @@ func RemoteIndexIsRecent(dir *paths.Path, maxAge time.Duration) bool {
 	return err == nil && time.Since(info.ModTime()) < maxAge
 }
 
-// LoadOrUpdateRemoteIndex returns the index saved in dir, downloading it from indexURL first when
-// there is none, when it is broken or when it is older than RemoteIndexMaxAge. onUpdate, if not
-// nil, is called before the download. If the download fails and a valid index is saved, that
-// index is returned and onWarning, if not nil, is called with the reason.
-func LoadOrUpdateRemoteIndex(ctx context.Context, config downloader.Config, indexRes *IndexResource, dir *paths.Path, onUpdate func(), onWarning func(string)) (*RemoteIndex, error) {
+// LoadOrUpdateRemoteIndex returns the bricks of the index saved in dir, downloading it from indexURL
+// first when there is none, when it is broken or when it is older than RemoteIndexMaxAge. onUpdate,
+// if not nil, is called before the download. If the download fails and a valid index is saved,
+// that index is returned and onWarning, if not nil, is called with the reason.
+func LoadOrUpdateRemoteIndex(ctx context.Context, config downloader.Config, indexRes *IndexResource, dir *paths.Path, onUpdate func(), onWarning func(string)) ([]RemoteBrick, error) {
 	saved, loadErr := LoadRemoteIndex(dir)
 	if loadErr == nil && RemoteIndexIsRecent(dir, RemoteIndexMaxAge) {
 		return saved, nil
@@ -223,9 +230,9 @@ func extractIndexArchive(ctx context.Context, archive, dir *paths.Path) (*paths.
 }
 
 // UpdateRemoteIndex downloads the index archive from res and saves the index in dir, with its signature
-// when it is verified. The index is saved only if it is valid and, when required by res, if its
-// signature is valid.
-func UpdateRemoteIndex(ctx context.Context, config downloader.Config, indexRes *IndexResource, dir *paths.Path) (*RemoteIndex, error) {
+// when it is verified, and returns its bricks. The index is saved only if it is valid and, when
+// required by res, if its signature is valid.
+func UpdateRemoteIndex(ctx context.Context, config downloader.Config, indexRes *IndexResource, dir *paths.Path) ([]RemoteBrick, error) {
 	if indexRes == nil || indexRes.URL == nil {
 		return nil, errors.New("bricks index URL not configured, set ARDUINO_APP_CLI__BRICKS_INDEX_URL")
 	}
@@ -269,7 +276,7 @@ func UpdateRemoteIndex(ctx context.Context, config downloader.Config, indexRes *
 	if err != nil {
 		return nil, fmt.Errorf("updating bricks index: %w", err)
 	}
-	index, err := parseRemoteIndex(data)
+	bricks, err := parseRemoteIndex(data)
 	if err != nil {
 		return nil, err
 	}
@@ -285,5 +292,5 @@ func UpdateRemoteIndex(ctx context.Context, config downloader.Config, indexRes *
 	if err := fatomic.WriteFile(indexPath.String(), data, 0o644); err != nil {
 		return nil, fmt.Errorf("saving bricks index: %w", err)
 	}
-	return index, nil
+	return bricks, nil
 }

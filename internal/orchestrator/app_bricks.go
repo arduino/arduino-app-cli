@@ -60,6 +60,7 @@ func ensureBricks(
 	servicesIndex *servicesindex.ServicesIndex,
 	platform platform.Platform,
 	a app.ArduinoApp,
+	bricksLoader *bricksindex.Loader,
 	index *bricksindex.BricksIndex,
 	install bool,
 	cb func(StreamMessage),
@@ -71,11 +72,11 @@ func ensureBricks(
 	if !install {
 		return fmt.Errorf("%w: the brick %q is not installed", ErrNotPrepared, missing[0].Reference())
 	}
-	remoteIndex, err := loadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(bricksUserAgent), cfg, cb)
-	if err != nil {
+	if err := loadOrUpdateRemoteIndex(ctx, bricksindex.DownloadConfig(bricksUserAgent), cfg, cb); err != nil {
 		return fmt.Errorf("failed to install the bricks of the app: %w", err)
 	}
-	if err := installBricks(ctx, docker, cfg, servicesIndex, remoteIndex, platform, missing, true, cb); err != nil {
+	// The remote bricks index of the board, as it was just loaded or updated, is in a new load.
+	if err := installBricks(ctx, docker, cfg, servicesIndex, bricksLoader.Load(), platform, missing, true, cb); err != nil {
 		if errors.Is(err, bricksindex.ErrBrickNotFound) || errors.Is(err, bricksindex.ErrReleaseNotFound) {
 			err = fmt.Errorf("%w: if it was published recently, run 'arduino-app-cli brick update-index'", err)
 		}
@@ -84,8 +85,8 @@ func ensureBricks(
 	return nil
 }
 
-// installBricks installs the given bricks from index, in the version they are pinned to or, if
-// they are not pinned, in the latest version that supports the board.
+// installBricks installs the given bricks from the remote bricks index of index, in the version
+// they are pinned to or, if they are not pinned, in the latest version that supports the board.
 // With pullImages, the images of each brick are pulled before it is installed; without it,
 // docker and servicesIndex are not used and may be nil.
 func installBricks(
@@ -93,7 +94,7 @@ func installBricks(
 	docker command.Cli,
 	cfg config.Configuration,
 	servicesIndex *servicesindex.ServicesIndex,
-	index *bricksindex.RemoteIndex,
+	index *bricksindex.BricksIndex,
 	platform platform.Platform,
 	bricks []app.Brick,
 	pullImages bool,
@@ -108,7 +109,7 @@ func installBricks(
 				return fmt.Errorf("invalid version %q for brick %q: %w", brick.Version, brick.ID, err)
 			}
 		}
-		remoteBrick, err := index.FindBrick(brick.ID)
+		remoteBrick, err := index.FindRemoteBrick(brick.ID)
 		var release *bricksindex.RemoteRelease
 		if err == nil {
 			release, err = remoteBrick.FindRelease(version, platform)
@@ -131,26 +132,24 @@ func installBricks(
 	return nil
 }
 
-// loadOrUpdateRemoteIndex returns the bricks index saved on the board. It is downloaded when
-// it is missing or broken, and updated when it is older than bricksindex.RemoteIndexMaxAge: if
-// that update fails, the saved index is used.
-func loadOrUpdateRemoteIndex(ctx context.Context, downloadConfig downloader.Config, cfg config.Configuration, cb func(StreamMessage)) (*bricksindex.RemoteIndex, error) {
+// loadOrUpdateRemoteIndex makes sure the bricks index is saved on the board, for the next load of
+// the bricks index to read it. It is downloaded when it is missing or broken, and updated when it
+// is older than bricksindex.RemoteIndexMaxAge: if that update fails, the saved index is used.
+func loadOrUpdateRemoteIndex(ctx context.Context, downloadConfig downloader.Config, cfg config.Configuration, cb func(StreamMessage)) error {
 	dir := cfg.BricksIndexDir()
-	update := func() (*bricksindex.RemoteIndex, error) {
+	update := func() error {
 		cb(StreamMessage{data: "updating the bricks index"})
-		return bricksindex.UpdateRemoteIndex(ctx, downloadConfig, cfg.BricksIndex, dir)
+		_, err := bricksindex.UpdateRemoteIndex(ctx, downloadConfig, cfg.BricksIndex, dir)
+		return err
 	}
 
-	index, err := bricksindex.LoadRemoteIndex(dir)
-	if err != nil {
+	if _, err := bricksindex.LoadRemoteIndex(dir); err != nil {
 		return update()
 	}
 	if !bricksindex.RemoteIndexIsRecent(dir, bricksindex.RemoteIndexMaxAge) {
-		updated, err := update()
-		if err == nil {
-			return updated, nil
+		if err := update(); err != nil {
+			cb(StreamMessage{data: fmt.Sprintf("cannot update the bricks index, using the saved one: %v", err)})
 		}
-		cb(StreamMessage{data: fmt.Sprintf("cannot update the bricks index, using the saved one: %v", err)})
 	}
-	return index, nil
+	return nil
 }

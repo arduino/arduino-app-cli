@@ -47,7 +47,7 @@ func installHandler(ctx context.Context, args []string, cfg config.Configuration
 	}
 	resolved := make([]resolvedRelease, 0, len(refs))
 	for _, ref := range refs {
-		brick, release, err := index.FindBrickRelease(ref.id, ref.version, platform)
+		brick, release, err := index.FindRemoteRelease(ref.id, ref.version, platform)
 		if err != nil {
 			feedback.Fatal(err.Error(), feedback.ErrBadArgument)
 		}

@@ -112,11 +112,10 @@ func prepareReleaseBricks(ctx context.Context, arduinoApp app.ArduinoApp, cfg co
 		return nil
 	}
 	// A build always freezes the bricks it pins: an empty index is one that is missing or invalid.
-	remote := bricksIndex.Remote()
-	if len(remote.Bricks) == 0 {
+	if !bricksIndex.HasRemoteIndex() {
 		return errors.New("cannot read the bricks index the release froze")
 	}
-	if err := installBricks(ctx, nil, cfg, nil, remote, plat, missing, false, cb); err != nil {
+	if err := installBricks(ctx, nil, cfg, nil, bricksIndex, plat, missing, false, cb); err != nil {
 		return fmt.Errorf("failed to install the bricks of the release: %w", err)
 	}
 	return nil

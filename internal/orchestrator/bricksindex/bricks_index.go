@@ -204,7 +204,7 @@ func (b *BricksIndex) Catalog(query string, platform platform.Platform) []BrickI
 			res = append(res, info)
 		}
 	}
-	for _, remote := range b.Remote().Search(query, platform) {
+	for _, remote := range b.SearchRemote(query, platform) {
 		if !listed[remote.ID] {
 			res = append(res, remoteInfo(remote, platform))
 		}
@@ -220,7 +220,7 @@ func (b *BricksIndex) CatalogBrick(id string, platform platform.Platform) (Brick
 	if brick, found := b.FindBrickByID(id); found {
 		return b.localInfo(*brick, platform), true
 	}
-	remote, err := b.Remote().FindBrick(id)
+	remote, err := b.FindRemoteBrick(id)
 	if err != nil || remote.Latest(platform) == nil {
 		return BrickInfo{}, false
 	}
@@ -235,7 +235,7 @@ func (b *BricksIndex) ResolveAppBrick(id, version string) (*Brick, *RemoteBrick,
 	if status != AppBrickNotFound {
 		return brick, nil, status
 	}
-	remote, err := b.Remote().FindBrick(id)
+	remote, err := b.FindRemoteBrick(id)
 	if err != nil {
 		return nil, nil, AppBrickNotFound
 	}
@@ -250,11 +250,11 @@ func (b *BricksIndex) localInfo(brick Brick, platform platform.Platform) BrickIn
 		return info
 	}
 	var releases []*RemoteRelease
-	if remote, err := b.Remote().FindBrick(brick.ID); err == nil {
+	if remote, err := b.FindRemoteBrick(brick.ID); err == nil {
 		info.Remote = remote
 		releases = remote.SupportedReleases(platform)
 	}
-	info.Orphan = b.Remote().IsOrphan(brick)
+	info.Orphan = b.IsOrphan(brick)
 	info.Versions = mergeVersions(b.InstalledVersions(brick.ID), releases)
 	return info
 }
@@ -771,23 +771,26 @@ func MatchesQuery(query string, fields ...string) bool {
 	return true
 }
 
-// Remote returns the remote bricks index the index was loaded with: empty if it was never
-// downloaded or cannot be read.
-func (b *BricksIndex) Remote() *RemoteIndex {
-	return &RemoteIndex{Bricks: b.remote}
+// WithRemote returns a copy of the index whose remote bricks index has the given bricks.
+func (b *BricksIndex) WithRemote(bricks []RemoteBrick) *BricksIndex {
+	c := *b
+	c.remote = bricks
+	return &c
 }
 
-type RemoteIndex struct {
-	Bricks []RemoteBrick `json:"bricks"`
+// HasRemoteIndex reports whether the index has a remote bricks index: not if it was never
+// downloaded, cannot be read or is empty.
+func (b *BricksIndex) HasRemoteIndex() bool {
+	return len(b.remote) > 0
 }
 
-// IsOrphan reports whether a brick installed from the index is no longer in it.
-// Without an index to compare with (missing, invalid or empty), no brick is an orphan.
-func (idx *RemoteIndex) IsOrphan(brick Brick) bool {
-	if len(idx.Bricks) == 0 {
+// IsOrphan reports whether a brick installed from the remote bricks index is no longer in it.
+// Without a remote bricks index to compare with, no brick is an orphan.
+func (b *BricksIndex) IsOrphan(brick Brick) bool {
+	if !b.HasRemoteIndex() {
 		return false
 	}
-	return !slices.ContainsFunc(idx.Bricks, func(b RemoteBrick) bool { return b.ID == brick.ID })
+	return !slices.ContainsFunc(b.remote, func(r RemoteBrick) bool { return r.ID == brick.ID })
 }
 
 // RemoteBrick is a brick in the bricks index, with its releases.
@@ -820,20 +823,20 @@ func (r RemoteRelease) SupportsBoard(platform platform.Platform) bool {
 	return supportsBoard(r.SupportedBoards, platform)
 }
 
-// FindBrick returns the brick with the given id.
-func (idx *RemoteIndex) FindBrick(id string) (*RemoteBrick, error) {
-	for i := range idx.Bricks {
-		if idx.Bricks[i].ID == id {
-			return &idx.Bricks[i], nil
+// FindRemoteBrick returns the brick of the remote bricks index with the given id.
+func (b *BricksIndex) FindRemoteBrick(id string) (*RemoteBrick, error) {
+	for i := range b.remote {
+		if b.remote[i].ID == id {
+			return &b.remote[i], nil
 		}
 	}
 	return nil, fmt.Errorf("%w: %s", ErrBrickNotFound, id)
 }
 
-// FindBrickRelease returns the brick with the given id and its release to install.
-// The release must support the board.
-func (idx *RemoteIndex) FindBrickRelease(id string, version *semver.Version, platform platform.Platform) (*RemoteBrick, *RemoteRelease, error) {
-	brick, err := idx.FindBrick(id)
+// FindRemoteRelease returns the brick of the remote bricks index with the given id and its release
+// to install. The release must support the board.
+func (b *BricksIndex) FindRemoteRelease(id string, version *semver.Version, platform platform.Platform) (*RemoteBrick, *RemoteRelease, error) {
+	brick, err := b.FindRemoteBrick(id)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -913,17 +916,18 @@ func (b *RemoteBrick) SupportedReleases(platform platform.Platform) []*RemoteRel
 	return res
 }
 
-// Search returns the bricks that contain every word of query ignoring case and have a release that
-// supports the platform. The results are sorted by id. An empty query matches all the bricks.
-func (idx *RemoteIndex) Search(query string, platform platform.Platform) []*RemoteBrick {
+// SearchRemote returns the bricks of the remote bricks index that contain every word of query
+// ignoring case and have a release that supports the platform. The results are sorted by id. An
+// empty query matches all the bricks.
+func (b *BricksIndex) SearchRemote(query string, platform platform.Platform) []*RemoteBrick {
 	res := []*RemoteBrick{}
-	for i := range idx.Bricks {
-		b := &idx.Bricks[i]
-		if b.Latest(platform) == nil {
+	for i := range b.remote {
+		r := &b.remote[i]
+		if r.Latest(platform) == nil {
 			continue
 		}
-		if b.matches(query) {
-			res = append(res, b)
+		if r.matches(query) {
+			res = append(res, r)
 		}
 	}
 	slices.SortFunc(res, func(a, b *RemoteBrick) int { return cmp.Compare(a.ID, b.ID) })

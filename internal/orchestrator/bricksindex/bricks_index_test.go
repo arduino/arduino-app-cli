@@ -1165,11 +1165,11 @@ func TestCheckAppBrick(t *testing.T) {
 	}
 }
 
-func TestSearch(t *testing.T) {
+func TestSearchRemote(t *testing.T) {
 	release := func(version string, boards ...string) RemoteRelease {
 		return RemoteRelease{Version: semver.MustParse(version), SupportedBoards: boards}
 	}
-	index := &RemoteIndex{Bricks: []RemoteBrick{
+	index := &BricksIndex{remote: []RemoteBrick{
 		{
 			ID: "sensorlab:air_quality", Name: "Air Quality Monitor", Namespace: "sensorlab", Author: "SensorLab",
 			Description: "Read air quality metrics from I2C sensors.",
@@ -1211,7 +1211,7 @@ func TestSearch(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("%q board=%q", tt.query, tt.platform.BoardName), func(t *testing.T) {
-			require.Equal(t, tt.want, ids(index.Search(tt.query, tt.platform)))
+			require.Equal(t, tt.want, ids(index.SearchRemote(tt.query, tt.platform)))
 		})
 	}
 }
@@ -1262,11 +1262,11 @@ func TestFindBrick(t *testing.T) {
 	}
 }
 
-func TestFindBrickRelease(t *testing.T) {
+func TestFindRemoteRelease(t *testing.T) {
 	release := func(version string, boards ...string) RemoteRelease {
 		return RemoteRelease{Version: semver.MustParse(version), SupportedBoards: boards}
 	}
-	index := &RemoteIndex{Bricks: []RemoteBrick{
+	index := &BricksIndex{remote: []RemoteBrick{
 		{ID: "acme:camera", Releases: []RemoteRelease{release("1.10.0", "ventunoq"), release("1.2.0"), release("1.9.0", "unoq", "ventunoq")}},
 		{ID: "acme:audio", Releases: []RemoteRelease{release("1.0.0", "ventunoq")}},
 		{ID: "acme:empty"},
@@ -1299,7 +1299,7 @@ func TestFindBrickRelease(t *testing.T) {
 			if tt.version != "" {
 				version = semver.MustParse(tt.version)
 			}
-			brick, release, err := index.FindBrickRelease(tt.id, version, tt.platform)
+			brick, release, err := index.FindRemoteRelease(tt.id, version, tt.platform)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				require.Nil(t, brick)
@@ -1313,7 +1313,7 @@ func TestFindBrickRelease(t *testing.T) {
 	}
 
 	// The resolution of the bricks of an app falls back to the latest release that supports the board.
-	camera, err := index.FindBrick("acme:camera")
+	camera, err := index.FindRemoteBrick("acme:camera")
 	require.NoError(t, err)
 	latestSupported, err := camera.FindRelease(nil, unoq)
 	require.NoError(t, err)
@@ -1327,14 +1327,17 @@ func TestFindBrickRelease(t *testing.T) {
 	require.Equal(t, []string{"1.2.0", "1.9.0"}, versions)
 }
 
-func TestBricksIndexRemote(t *testing.T) {
-	bricks := []RemoteBrick{{ID: "acme:camera", Name: "Camera", Namespace: "acme"}}
-	require.Equal(t, bricks, (&BricksIndex{remote: bricks}).Remote().Bricks)
+func TestBricksIndexWithRemote(t *testing.T) {
+	index := &BricksIndex{BuiltInBricks: []Brick{{ID: "arduino:web_ui"}}}
+	require.False(t, index.HasRemoteIndex())
 
-	// Without a remote index, the remote index is empty, not nil.
-	remote := (&BricksIndex{}).Remote()
-	require.NotNil(t, remote)
-	require.Empty(t, remote.Bricks)
+	withRemote := index.WithRemote([]RemoteBrick{{ID: "acme:camera", Name: "Camera", Namespace: "acme"}})
+	require.True(t, withRemote.HasRemoteIndex())
+	brick, err := withRemote.FindRemoteBrick("acme:camera")
+	require.NoError(t, err)
+	require.Equal(t, "Camera", brick.Name)
+	require.True(t, withRemote.IsBuiltIn("arduino:web_ui"), "the rest of the index is kept")
+	require.False(t, index.HasRemoteIndex(), "the index is not modified")
 }
 
 func TestMergeVersions(t *testing.T) {

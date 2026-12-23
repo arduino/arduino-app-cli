@@ -54,9 +54,9 @@ func WriteFrozenBricksConfig(dir *paths.Path, bricks []Brick) error {
 // installs its bricks from: each brick it is pinned to, with only the release it is pinned to.
 const frozenBricksIndexFileName = "frozen-bricks-index.json"
 
-// WriteFrozenBricksIndex writes the index into dir, as LoadFrozenBricksIndex reads it back.
-func WriteFrozenBricksIndex(dir *paths.Path, index *RemoteIndex) error {
-	frozen := RemoteIndex{Bricks: index.Bricks}
+// WriteFrozenBricksIndex writes the bricks into dir, as LoadFrozenBricksIndex reads them back.
+func WriteFrozenBricksIndex(dir *paths.Path, bricks []RemoteBrick) error {
+	frozen := remoteIndexFile{Bricks: bricks}
 	if frozen.Bricks == nil {
 		frozen.Bricks = []RemoteBrick{}
 	}
@@ -67,9 +67,9 @@ func WriteFrozenBricksIndex(dir *paths.Path, index *RemoteIndex) error {
 	return dir.Join(frozenBricksIndexFileName).WriteFile(data)
 }
 
-// LoadFrozenBricksIndex reads the index a release froze in dir. It is validated as a downloaded
-// index is, but its signature is not verified: it is trusted as the release that ships it is.
-func LoadFrozenBricksIndex(dir *paths.Path) (*RemoteIndex, error) {
+// LoadFrozenBricksIndex reads the bricks of the index a release froze in dir. It is validated as a
+// downloaded index is, but its signature is not verified: it is trusted as the release that ships it is.
+func LoadFrozenBricksIndex(dir *paths.Path) ([]RemoteBrick, error) {
 	data, err := dir.Join(frozenBricksIndexFileName).ReadFile()
 	if err != nil {
 		return nil, fmt.Errorf("reading the frozen bricks index: %w", err)
@@ -80,12 +80,12 @@ func LoadFrozenBricksIndex(dir *paths.Path) (*RemoteIndex, error) {
 // loadFrozenRemoteBricks reads the bricks of the index a release froze in dir: none if it is
 // missing or invalid.
 func loadFrozenRemoteBricks(dir *paths.Path) []RemoteBrick {
-	index, err := LoadFrozenBricksIndex(dir)
+	bricks, err := LoadFrozenBricksIndex(dir)
 	if err != nil {
 		slog.Warn("cannot read the bricks index the release froze", "error", err)
 		return nil
 	}
-	return index.Bricks
+	return bricks
 }
 
 // loadFrozenBricks reads the configs frozen in dir. A missing file is a release without bricks

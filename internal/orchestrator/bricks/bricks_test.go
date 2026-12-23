@@ -1540,7 +1540,7 @@ func modelsOf(idx *modelsindex.ModelsIndex) ModelLookup {
 func writeRemoteIndex(t *testing.T, bricks []bricksindex.RemoteBrick) *paths.Path {
 	t.Helper()
 	dir := paths.New(t.TempDir())
-	data, err := json.Marshal(bricksindex.RemoteIndex{Bricks: bricks})
+	data, err := json.Marshal(map[string][]bricksindex.RemoteBrick{"bricks": bricks})
 	require.NoError(t, err)
 	require.NoError(t, dir.Join(bricksindex.RemoteIndexFileName).WriteFile(data))
 	return dir

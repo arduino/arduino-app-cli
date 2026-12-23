@@ -81,7 +81,10 @@ func installBrickPulling(t *testing.T, cfg config.Configuration, target string, 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, target, nil)
 	req.SetPathValue("brickID", strings.TrimPrefix(strings.SplitN(target, "?", 2)[0], "/v1/bricks/"))
-	HandleInstallBrick(cfg, platform.Platform{BoardName: testBoard}, bricksindex.DownloadConfig("test"), before)(sseRecorder{rec}, req)
+	plat := platform.Platform{BoardName: testBoard}
+	loader, err := bricksindex.NewLoader(plat, cfg.AssetDir(), cfg.BricksDir(), cfg.BricksIndexDir())
+	require.NoError(t, err)
+	HandleInstallBrick(cfg, loader, plat, bricksindex.DownloadConfig("test"), before)(sseRecorder{rec}, req)
 	return rec
 }
 
