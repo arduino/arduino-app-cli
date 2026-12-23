@@ -23,7 +23,7 @@ import (
 func HandlerAppStatus(
 	dockerCli command.Cli,
 	idProvider *appid.Provider,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	cfg config.Configuration,
 	platform platform.Platform,
 ) http.HandlerFunc {
@@ -36,7 +36,7 @@ func HandlerAppStatus(
 		}
 		defer sseStream.Close()
 
-		result, err := orchestrator.ListApps(r.Context(), dockerCli, orchestrator.ListAppRequest{ShowExamples: true, ShowApps: true, ShowReleases: true}, idProvider, bricksIndex, cfg, platform)
+		result, err := orchestrator.ListApps(r.Context(), dockerCli, orchestrator.ListAppRequest{ShowExamples: true, ShowApps: true, ShowReleases: true}, idProvider, bricksLoader.Load(), cfg, platform)
 		if err != nil {
 			sseStream.SendError(render.SSEErrorData{Code: render.InternalServiceErr, Message: err.Error()})
 		}

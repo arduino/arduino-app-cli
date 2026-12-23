@@ -56,20 +56,20 @@ var NoModelLookup = ModelLookup{
 }
 
 type Service struct {
-	models      ModelLookup
-	bricksIndex *bricksindex.BricksIndex
-	remoteIndex *bricksindex.RemoteIndex
+	models       ModelLookup
+	bricksLoader *bricksindex.Loader
+	remoteIndex  *bricksindex.RemoteIndex
 }
 
 func NewService(
 	models ModelLookup,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	remoteIndex *bricksindex.RemoteIndex,
 ) *Service {
 	return &Service{
-		models:      models,
-		bricksIndex: bricksIndex,
-		remoteIndex: remoteIndex,
+		models:       models,
+		bricksLoader: bricksLoader,
+		remoteIndex:  remoteIndex,
 	}
 }
 
@@ -84,7 +84,7 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 	res := BrickListResult{Bricks: []BrickListItem{}}
 	installed := make(map[string]bool)
 
-	for _, brick := range s.bricksIndex.ListBricks() {
+	for _, brick := range s.bricksLoader.Load().ListBricks() {
 		installed[brick.ID] = true
 		fields := []string{brick.ID, brick.Name, brick.Namespace, brick.Author, brick.Description}
 		var releases []*bricksindex.RemoteRelease
@@ -170,7 +170,7 @@ func mergeVersions(installed []BrickVersion, released []*bricksindex.RemoteRelea
 
 func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResult {
 	res := AppBrickInstancesResult{BrickInstances: make([]AppBrickInstanceListItem, len(a.Descriptor.Bricks))}
-	bricksIndex := a.Bricks(s.bricksIndex)
+	bricksIndex := a.Bricks(s.bricksLoader.Load())
 	for i, brickInstance := range a.Descriptor.Bricks {
 		brick, status := bricksIndex.FindAppBrick(brickInstance.ID, brickInstance.Version)
 		if status == bricksindex.AppBrickNotFound {
@@ -237,7 +237,7 @@ func compatibleModels(ctx context.Context, models ModelLookup, brickID string) [
 }
 
 func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp, brickID string) (AppBrickInstanceDetails, error) {
-	bricksIndex := a.Bricks(s.bricksIndex)
+	bricksIndex := a.Bricks(s.bricksLoader.Load())
 	// Check if the brick is already added in the app
 	brickIndex := slices.IndexFunc(a.Descriptor.Bricks, func(b app.Brick) bool { return b.ID == brickID })
 	if brickIndex == -1 {
@@ -335,7 +335,7 @@ func getInstanceBrickConfigVariableDetails(
 
 func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appid.Provider,
 	cfg config.Configuration, platform platform.Platform) (BrickDetailsResult, error) {
-	brick, found := s.bricksIndex.FindBrickByID(id)
+	brick, found := s.bricksLoader.Load().FindBrickByID(id)
 	if !found {
 		remoteBrick, err := s.remoteIndex.FindBrick(id)
 		if err != nil {
@@ -556,7 +556,7 @@ func (s *Service) BrickCreate(
 		brickInstance.Version = *req.Version
 	}
 
-	brick, err := appCurrent.Bricks(s.bricksIndex).CheckAppBrick(brickInstance.ID, brickInstance.Version)
+	brick, err := appCurrent.Bricks(s.bricksLoader.Load()).CheckAppBrick(brickInstance.ID, brickInstance.Version)
 	if err != nil {
 		return err
 	}
@@ -633,7 +633,8 @@ func (s *Service) BrickUpdate(
 		return ErrVersionNotUpdatable
 	}
 
-	brickFromIndex, present := appCurrent.FindBrick(appCurrent.Bricks(s.bricksIndex), req.ID)
+	bricksIndex := s.bricksLoader.Load()
+	brickFromIndex, present := appCurrent.FindBrick(appCurrent.Bricks(bricksIndex), req.ID)
 	if !present {
 		return fmt.Errorf("brick %q not found into the brick index", req.ID)
 	}
@@ -702,7 +703,7 @@ func (s *Service) BrickUpdate(
 	}
 
 	if len(secretValues) > 0 {
-		if err := appCurrent.UpdateSecrets(s.bricksIndex, req.ID, secretValues); err != nil {
+		if err := appCurrent.UpdateSecrets(bricksIndex, req.ID, secretValues); err != nil {
 			return fmt.Errorf("cannot save the secrets of brick %s: %w", req.ID, err)
 		}
 	}
@@ -734,15 +735,16 @@ func (s *Service) LocalBrickRename(appCurrent app.Editable, oldID, newID, newNam
 		return LocalBrickRenameResult{}, fmt.Errorf("new brick id %q is the same as the current one", newID)
 	}
 
+	bricksIndex := s.bricksLoader.Load()
 	localBrickIdx := slices.IndexFunc(appCurrent.LocalBricks, func(b bricksindex.Brick) bool { return b.ID == oldID })
 	if localBrickIdx == -1 {
-		if _, found := s.bricksIndex.FindBrickByID(oldID); found {
+		if _, found := bricksIndex.FindBrickByID(oldID); found {
 			return LocalBrickRenameResult{}, ErrBrickNotLocal
 		}
 		return LocalBrickRenameResult{}, ErrBrickNotFound
 	}
 
-	if _, exist := s.bricksIndex.WithAppBricks(appCurrent.LocalBricks).FindBrickByID(newID); exist {
+	if _, exist := bricksIndex.WithAppBricks(appCurrent.LocalBricks).FindBrickByID(newID); exist {
 		return LocalBrickRenameResult{}, ErrBrickIDConflict
 	}
 

@@ -96,12 +96,12 @@ func BuildRelease(
 	}
 
 	// Loaded per build, never by the caller: an index must be the target's own.
-	plat, bricksIndex, servicesIndex, modelsIndex, err := targetIndexes(cfg, docker, req.Target)
+	plat, bricksLoader, servicesIndex, modelsIndex, err := targetIndexes(cfg, docker, req.Target)
 	if err != nil {
 		return BuildReleaseResult{}, nil, err
 	}
 
-	bricksIndex = bricksIndex.WithAppBricks(appToBuild.LocalBricks)
+	bricksIndex := bricksLoader.Load().WithAppBricks(appToBuild.LocalBricks)
 	// bricksIndex holds only the third-party bricks installed on this board; the remote bricks
 	// index lists them all. It is loaded for every third-party brick, installed or not: the
 	// release freezes the release of each one, for the board to install it from.
@@ -126,6 +126,8 @@ func BuildRelease(
 		if err := installBricks(ctx, nil, cfg, nil, frozenIndex, plat, missing, false, cb); err != nil {
 			return BuildReleaseResult{}, nil, fmt.Errorf("failed to install the bricks of the app: %w", err)
 		}
+		// The bricks just installed are in a new load.
+		bricksIndex = bricksLoader.Load().WithAppBricks(appToBuild.LocalBricks)
 	}
 	appToBuild.Descriptor.Bricks = bricks
 	if err := checkBricks(ctx, appToBuild.Descriptor.Bricks, bricksIndex, modelsIndex, false); err != nil {
@@ -503,7 +505,7 @@ func freezeBricksIndex(remoteIndex *bricksindex.RemoteIndex, bricks []app.Brick,
 
 // targetIndexes are the indexes of the board the release is built for: which bricks and
 // services exist, and which compose variant they use, depend on it.
-func targetIndexes(cfg config.Configuration, docker command.Cli, target string) (platform.Platform, *bricksindex.BricksIndex, *servicesindex.ServicesIndex, *modelsindex.ModelsIndex, error) {
+func targetIndexes(cfg config.Configuration, docker command.Cli, target string) (platform.Platform, *bricksindex.Loader, *servicesindex.ServicesIndex, *modelsindex.ModelsIndex, error) {
 	plat := platform.GetPlatform(cfg.DataDir())
 	if target != "" {
 		targetPlatform, ok := platform.ForBoard(target)
@@ -515,11 +517,10 @@ func targetIndexes(cfg config.Configuration, docker command.Cli, target string) 
 		plat = targetPlatform
 	}
 
-	bricksIndex, err := bricksindex.Load(plat, cfg.AssetDir())
+	bricksLoader, err := bricksindex.NewLoader(plat, cfg.AssetDir(), cfg.BricksDir())
 	if err != nil {
 		return platform.Platform{}, nil, nil, nil, fmt.Errorf("failed to load the bricks index of %s: %w", plat.BoardName, err)
 	}
-	bricksIndex = bricksIndex.WithInstalledBricks(cfg.BricksDir())
 	servicesIndex, err := servicesindex.Load(plat, cfg.AssetDir().Join("services"))
 	if err != nil {
 		return platform.Platform{}, nil, nil, nil, fmt.Errorf("failed to load the services index of %s: %w", plat.BoardName, err)
@@ -528,7 +529,7 @@ func targetIndexes(cfg config.Configuration, docker command.Cli, target string) 
 	if err != nil {
 		return platform.Platform{}, nil, nil, nil, fmt.Errorf("failed to load the models index of %s: %w", plat.BoardName, err)
 	}
-	return plat, bricksIndex, servicesIndex, modelsIndex, nil
+	return plat, bricksLoader, servicesIndex, modelsIndex, nil
 }
 
 // stageReleaseSrc copies the app folder as authored: .cache is resolved anew by the

@@ -16,12 +16,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/arduino/go-paths-helper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	semver "go.bug.st/relaxed-semver"
 
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
+	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
 // uninstallBrick calls the route with the hooks.
@@ -30,10 +32,11 @@ func uninstallBrick(t *testing.T, cfg config.Configuration, hooks Hooks, target 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodDelete, target, nil)
 	req.SetPathValue("brickID", strings.TrimPrefix(strings.SplitN(target, "?", 2)[0], "/v1/bricks/"))
-	bricksIndex := (&bricksindex.BricksIndex{
-		BuiltInBricks: []bricksindex.Brick{{ID: "arduino:camera"}},
-	}).WithInstalledBricks(cfg.BricksDir())
-	HandleUninstallBrick(cfg, bricksIndex, hooks.CheckBrickNotInUse, hooks.RemoveBrickImages)(rec, req)
+	assetDir := paths.New(t.TempDir())
+	require.NoError(t, bricksindex.WriteBricksList(assetDir, []bricksindex.Brick{{ID: "arduino:camera"}}))
+	bricksLoader, err := bricksindex.NewLoader(platform.Platform{}, assetDir, cfg.BricksDir())
+	require.NoError(t, err)
+	HandleUninstallBrick(cfg, bricksLoader, hooks.CheckBrickNotInUse, hooks.RemoveBrickImages)(rec, req)
 	return rec
 }
 

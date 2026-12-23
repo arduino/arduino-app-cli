@@ -53,7 +53,7 @@ func TestInstalledBricks(t *testing.T) {
 	write("acme/Camera/1.0.0", "id: acme:Camera\n")       // invalid name
 	write(".install-123/x/1.0.0", "id: .install-123:x\n") // temporary folder
 
-	installed := (&BricksIndex{}).WithInstalledBricks(bricksDir).installedBricks()
+	installed := (&BricksIndex{installed: loadInstalledBricks(platform.Platform{}, bricksDir)}).installedBricks()
 	got := make([]string, 0, len(installed))
 	for _, b := range installed {
 		require.Equal(t, Index, b.Source)
@@ -69,10 +69,10 @@ func TestInstalledBricks(t *testing.T) {
 	require.Equal(t, audioDir.Join("examples").String(), installed[0].ExamplesPath.String())
 	require.Equal(t, audioDir.Join("docs", "API.md").String(), installed[0].DocsAPIPath.String())
 
-	require.Empty(t, (&BricksIndex{}).WithInstalledBricks(bricksDir.Join("missing")).installedBricks())
+	require.Empty(t, (&BricksIndex{installed: loadInstalledBricks(platform.Platform{}, bricksDir.Join("missing"))}).installedBricks())
 }
 
-func TestBricksIndexWithInstalledBricks(t *testing.T) {
+func TestBricksIndexInstalledBricks(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
 	write := func(folder, config string) { writeInstalledBrick(t, bricksDir, folder, config) }
 	write("acme/camera/1.2.0", "id: acme:camera\nname: Camera\n")
@@ -81,10 +81,11 @@ func TestBricksIndexWithInstalledBricks(t *testing.T) {
 	write("acme/other_board/1.0.0", "id: acme:other_board\nname: Other\nsupported_boards: [ventunoq]\n")
 	write("arduino/builtin/1.0.0", "id: arduino:builtin\nname: Installed copy\n")
 
-	index := (&BricksIndex{
+	index := &BricksIndex{
 		BuiltInBricks: []Brick{{ID: "arduino:builtin", Name: "Built-in"}},
 		platform:      platform.Platform{BoardName: "unoq"},
-	}).WithInstalledBricks(bricksDir)
+		installed:     loadInstalledBricks(platform.Platform{BoardName: "unoq"}, bricksDir),
+	}
 
 	t.Run("latest supported version", func(t *testing.T) {
 		brick, ok := index.FindBrickByID("acme:camera")
@@ -126,14 +127,14 @@ func TestBricksIndexWithInstalledBricks(t *testing.T) {
 		}, got)
 	})
 
-	t.Run("bricks installed after loading are found", func(t *testing.T) {
+	t.Run("the index does not read the disk", func(t *testing.T) {
+		// A brick installed after loading is in the next load only (see TestLoaderLoad).
 		write("acme/audio/1.0.0", "id: acme:audio\nname: Audio\n")
-		brick, ok := index.FindBrickByID("acme:audio")
-		require.True(t, ok)
-		require.Equal(t, "1.0.0", brick.Versions[0].Version)
+		_, ok := index.FindBrickByID("acme:audio")
+		require.False(t, ok)
 	})
 
-	t.Run("not included without WithInstalledBricks", func(t *testing.T) {
+	t.Run("no installed bricks", func(t *testing.T) {
 		index := &BricksIndex{}
 		_, ok := index.FindBrickByID("acme:camera")
 		require.False(t, ok)
@@ -169,4 +170,49 @@ func TestListInstalledVersions(t *testing.T) {
 
 	_, err = ListInstalledVersions(bricksDir, "camera", nil)
 	require.ErrorContains(t, err, "invalid brick id")
+}
+
+func TestLoaderLoad(t *testing.T) {
+	assetDir := paths.New(t.TempDir())
+	require.NoError(t, WriteBricksList(assetDir, []Brick{{ID: "arduino:builtin", Name: "Built-in"}}))
+	bricksDir := paths.New(t.TempDir())
+	writeInstalledBrick(t, bricksDir, "acme/camera/1.0.0", "id: acme:camera\nname: Camera\n")
+
+	loader, err := NewLoader(platform.Platform{BoardName: "unoq"}, assetDir, bricksDir)
+	require.NoError(t, err)
+	index := loader.Load()
+	_, found := index.FindBrickByID("arduino:builtin")
+	require.True(t, found)
+	_, found = index.FindBrickByID("acme:camera")
+	require.True(t, found)
+	require.Equal(t, bricksDir, index.InstalledDir())
+
+	// A brick installed after a load is in the next load only.
+	writeInstalledBrick(t, bricksDir, "acme/audio/1.0.0", "id: acme:audio\nname: Audio\n")
+	_, found = index.FindBrickByID("acme:audio")
+	require.False(t, found)
+	_, found = loader.Load().FindBrickByID("acme:audio")
+	require.True(t, found)
+
+	// The built-in bricks are read once, by NewLoader.
+	require.NoError(t, WriteBricksList(assetDir, nil))
+	_, found = loader.Load().FindBrickByID("arduino:builtin")
+	require.True(t, found)
+}
+
+func TestLoaderWithoutInstalledBricks(t *testing.T) {
+	assetDir := paths.New(t.TempDir())
+	require.NoError(t, WriteBricksList(assetDir, []Brick{{ID: "arduino:builtin", Name: "Built-in"}}))
+
+	// No bricks dir: the installed bricks are left out.
+	loader, err := NewLoader(platform.Platform{}, assetDir, nil)
+	require.NoError(t, err)
+	index := loader.Load()
+	require.Empty(t, index.AllInstalledBricks())
+	require.Nil(t, index.InstalledDir())
+
+	// A bricks dir that does not exist yet: nothing is installed.
+	loader, err = NewLoader(platform.Platform{}, assetDir, paths.New(t.TempDir(), "missing"))
+	require.NoError(t, err)
+	require.Empty(t, loader.Load().AllInstalledBricks())
 }

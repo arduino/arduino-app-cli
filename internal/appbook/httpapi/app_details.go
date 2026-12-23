@@ -22,7 +22,7 @@ import (
 )
 
 func HandleAppDetails(
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	idProvider *appid.Provider,
 	cfg config.Configuration,
 	hooks Hooks,
@@ -41,7 +41,7 @@ func HandleAppDetails(
 			return
 		}
 
-		res, err := appbook.AppDetails(app, hooks.AppStatus(r.Context(), app), bricksIndex, idProvider, cfg)
+		res, err := appbook.AppDetails(app, hooks.AppStatus(r.Context(), app), bricksLoader.Load(), idProvider, cfg)
 		if err != nil {
 			slog.Error("Unable to parse the app.yaml", slog.String("error", err.Error()))
 			render.EncodeResponse(w, http.StatusInternalServerError, render.ErrorResponse{Details: "unable to find the app"})
@@ -59,7 +59,7 @@ type EditRequest struct {
 }
 
 func HandleAppDetailsEdits(
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	idProvider *appid.Provider,
 	cfg config.Configuration,
 	hooks Hooks,
@@ -130,7 +130,7 @@ func HandleAppDetailsEdits(
 			return
 		}
 
-		res, err := appbook.AppDetails(appToEdit, hooks.AppStatus(r.Context(), appToEdit), bricksIndex, idProvider, cfg)
+		res, err := appbook.AppDetails(appToEdit, hooks.AppStatus(r.Context(), appToEdit), bricksLoader.Load(), idProvider, cfg)
 		if err != nil {
 			slog.Error("Unable to parse the app.yaml", slog.String("error", err.Error()))
 			render.EncodeResponse(w, http.StatusInternalServerError, render.ErrorResponse{Details: "unable to find the app"})

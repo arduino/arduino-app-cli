@@ -234,8 +234,9 @@ bricks:
 	require.NoError(t, cfg.AssetDir().Join("services").MkdirAll())
 	servicesIndex, err := servicesindex.Load(platform.GetPlatform(nil), cfg.AssetDir().Join("services"))
 	require.NoError(t, err)
-	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 	require.NoError(t, err)
+	bricksIndex := loader.Load()
 
 	// A brick is free to declare a variable holding a template of its own.
 	// Compose syntax, as appEnvironment writes it.

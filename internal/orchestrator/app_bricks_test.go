@@ -13,6 +13,7 @@ import (
 
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
+	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
 func TestMissingBricks(t *testing.T) {
@@ -33,7 +34,10 @@ func TestMissingBricks(t *testing.T) {
 		}},
 		LocalBricks: []bricksindex.Brick{{ID: "acme:local"}},
 	}
-	index := (&bricksindex.BricksIndex{BuiltInBricks: []bricksindex.Brick{{ID: "arduino:web_ui"}}}).WithInstalledBricks(bricksDir)
+	loader, err := bricksindex.NewLoader(platform.Platform{}, paths.New(t.TempDir()), bricksDir)
+	require.NoError(t, err)
+	index := loader.Load()
+	index.BuiltInBricks = []bricksindex.Brick{{ID: "arduino:web_ui"}}
 
 	// The built-in and the local bricks are never missing, an unpinned brick is missing only
 	// when no version is installed, and a pinned one when its version is not installed. The

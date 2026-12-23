@@ -99,8 +99,9 @@ bricks:
 	require.NoError(t, err, "Failed to load services index")
 
 	// Override brick index with custom test content
-	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 	require.Nil(t, err, "Failed to load bricks index with custom content")
+	bricksIndex := loader.Load()
 
 	br, ok := bricksIndex.FindBrickByID("arduino:video_object_detection")
 	require.True(t, ok, "Brick arduino:video_object_detection should exist in the index")
@@ -362,8 +363,9 @@ bricks:
 	servicesIndex, err := servicesindex.Load(platform.GetPlatform(nil), cfg.AssetDir().Join("services"))
 	require.NoError(t, err, "Failed to load services index")
 
-	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 	require.Nil(t, err, "Failed to load bricks index with custom content")
+	bricksIndex := loader.Load()
 	br, ok := bricksIndex.FindBrickByID("arduino:dbstorage_tsstore")
 	require.True(t, ok, "Brick arduino:dbstorage_tsstore should exist in the index")
 	require.NotNil(t, br, "Brick arduino:dbstorage_tsstore should not be nil")
@@ -401,8 +403,9 @@ services:
 		require.NoError(t, err)
 
 		// Reload index after adding compose file.
-		bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+		loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 		require.NoError(t, err)
+		bricksIndex := loader.Load()
 
 		// Run the provision function to generate the main compose file
 		err = generateComposeTemplate(&app, app.ProvisioningStateDir(), bricksIndex, servicesIndex, "app-bricks:python-apps-base:dev-latest", cfg, env, unkownPlatform, true)
@@ -455,8 +458,9 @@ services:
 		require.NoError(t, err)
 
 		// Reload index after adding compose file.
-		bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+		loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 		require.NoError(t, err)
+		bricksIndex := loader.Load()
 
 		// Run the provision function to generate the main compose file
 		err = generateComposeTemplate(&app, app.ProvisioningStateDir(), bricksIndex, servicesIndex, "app-bricks:python-apps-base:dev-latest", cfg, env, unkownPlatform, true)
@@ -525,8 +529,9 @@ bricks:
 	servicesIndex, err := servicesindex.Load(platform.GetPlatform(nil), cfg.AssetDir().Join("services"))
 	require.NoError(t, err, "Failed to load services index")
 
-	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 	require.Nil(t, err, "Failed to load bricks index with custom content")
+	bricksIndex := loader.Load()
 	br, ok := bricksIndex.FindBrickByID("arduino:dbstorage_tsstore")
 	require.True(t, ok, "Brick arduino:dbstorage_tsstore should exist in the index")
 	require.NotNil(t, br, "Brick arduino:dbstorage_tsstore should not be nil")
@@ -663,8 +668,9 @@ bricks:
 	require.NoError(t, err, "Failed to load services index")
 
 	// Override brick index with custom test content
-	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 	require.Nil(t, err, "Failed to load bricks index with custom content")
+	bricksIndex := loader.Load()
 
 	br, ok := bricksIndex.FindBrickByID("arduino:video_object_detection")
 	require.True(t, ok, "Brick arduino:video_object_detection should exist in the index")
@@ -709,8 +715,9 @@ func TestTheMainServiceRunsTheAppUnderTheLauncher(t *testing.T) {
 	app := app.ArduinoApp{Name: "TestApp", FullPath: paths.New(t.TempDir())}
 	require.NoError(t, app.ProvisioningStateDir().MkdirAll())
 	require.NoError(t, cfg.AssetDir().Join("bricks-list.yaml").WriteFile([]byte("bricks: []\n")))
-	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 	require.NoError(t, err)
+	bricksIndex := loader.Load()
 
 	err = generateComposeTemplate(&app, app.ProvisioningStateDir(), bricksIndex, &servicesindex.ServicesIndex{}, "app-bricks:python-apps-base:dev-latest", cfg, types.Mapping{}, unkownPlatform, true)
 	require.NoError(t, err)
@@ -739,8 +746,9 @@ func TestTheMainServicePortsAreSorted(t *testing.T) {
 	app.Descriptor.Ports = []int{9000, 80, 7000, 1234, 5000}
 	require.NoError(t, app.ProvisioningStateDir().MkdirAll())
 	require.NoError(t, cfg.AssetDir().Join("bricks-list.yaml").WriteFile([]byte("bricks: []\n")))
-	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 	require.NoError(t, err)
+	bricksIndex := loader.Load()
 
 	err = generateComposeTemplate(&app, app.ProvisioningStateDir(), bricksIndex, &servicesindex.ServicesIndex{}, "app-bricks:python-apps-base:dev-latest", cfg, types.Mapping{}, unkownPlatform, true)
 	require.NoError(t, err)
@@ -761,8 +769,9 @@ func TestAReleaseRunsItsAppWithoutTheLauncher(t *testing.T) {
 	staged := app.ArduinoApp{Name: "TestApp", FullPath: paths.New(t.TempDir())}
 	prebuildDir := paths.New(t.TempDir())
 	require.NoError(t, cfg.AssetDir().Join("bricks-list.yaml").WriteFile([]byte("bricks: []\n")))
-	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 	require.NoError(t, err)
+	bricksIndex := loader.Load()
 
 	provisioner := &Provision{pythonImage: "app-bricks:python-apps-base:dev-latest"}
 	require.NoError(t, provisioner.ResolveRelease(&staged, prebuildDir, bricksIndex, &servicesindex.ServicesIndex{}, cfg, types.Mapping{}, unkownPlatform))

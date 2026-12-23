@@ -15,9 +15,9 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/render"
 )
 
-func HandleExamples(cfg config.Configuration, brickIndex *bricksindex.BricksIndex, idProvider *appid.Provider) http.HandlerFunc {
+func HandleExamples(cfg config.Configuration, bricksLoader *bricksindex.Loader, idProvider *appid.Provider) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		examples, err := appbook.GetExamples(cfg, brickIndex, idProvider)
+		examples, err := appbook.GetExamples(cfg, bricksLoader.Load(), idProvider)
 		if err != nil {
 			render.EncodeResponse(w, http.StatusInternalServerError, render.ErrorResponse{Details: err.Error()})
 			return

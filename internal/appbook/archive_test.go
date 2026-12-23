@@ -28,8 +28,9 @@ import (
 )
 
 func TestExportAppZip(t *testing.T) {
-	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata", "archive"))
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), paths.New("testdata", "archive"), nil)
 	require.NoError(t, err)
+	bricksIndex := loader.Load()
 
 	type testCase struct {
 		name             string

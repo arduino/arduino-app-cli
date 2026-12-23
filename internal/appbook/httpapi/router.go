@@ -21,7 +21,7 @@ import (
 // NewRouter serves the app CRUD on a mux of its own.
 func NewRouter(
 	idProvider *appid.Provider,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	brickService *bricks.Service,
 	cfg config.Configuration,
 	platform platform.Platform,
@@ -29,7 +29,7 @@ func NewRouter(
 	hooks Hooks,
 ) http.Handler {
 	mux := http.NewServeMux()
-	Register(mux, idProvider, bricksIndex, brickService, cfg, platform, downloadConfig, hooks)
+	Register(mux, idProvider, bricksLoader, brickService, cfg, platform, downloadConfig, hooks)
 	return mux
 }
 
@@ -38,7 +38,7 @@ func NewRouter(
 func Register(
 	mux *http.ServeMux,
 	idProvider *appid.Provider,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	brickService *bricks.Service,
 	cfg config.Configuration,
 	platform platform.Platform,
@@ -47,19 +47,19 @@ func Register(
 ) {
 	hooks.mustBeComplete()
 	mux.Handle("GET /v1/config", HandleConfig(cfg))
-	mux.Handle("GET /v1/examples", HandleExamples(cfg, bricksIndex, idProvider))
+	mux.Handle("GET /v1/examples", HandleExamples(cfg, bricksLoader, idProvider))
 	mux.Handle("GET /v1/bricks", HandleBrickList(brickService, platform, cfg, downloadConfig))
 	mux.Handle("GET /v1/bricks/{brickID}", HandleBrickDetails(brickService, idProvider, cfg, platform))
 	mux.Handle("PUT /v1/bricks/{brickID}", HandleInstallBrick(cfg, platform, downloadConfig, hooks.PullBrickImages))
-	mux.Handle("DELETE /v1/bricks/{brickID}", HandleUninstallBrick(cfg, bricksIndex, hooks.CheckBrickNotInUse, hooks.RemoveBrickImages))
+	mux.Handle("DELETE /v1/bricks/{brickID}", HandleUninstallBrick(cfg, bricksLoader, hooks.CheckBrickNotInUse, hooks.RemoveBrickImages))
 
-	mux.Handle("GET /v1/apps", HandleAppList(idProvider, bricksIndex, cfg, platform, hooks.AppsStatus))
-	mux.Handle("POST /v1/apps", HandleAppCreate(bricksIndex, idProvider, cfg))
-	mux.Handle("GET /v1/apps/{appID}", HandleAppDetails(bricksIndex, idProvider, cfg, hooks))
-	mux.Handle("PATCH /v1/apps/{appID}", HandleAppDetailsEdits(bricksIndex, idProvider, cfg, hooks))
+	mux.Handle("GET /v1/apps", HandleAppList(idProvider, bricksLoader, cfg, platform, hooks.AppsStatus))
+	mux.Handle("POST /v1/apps", HandleAppCreate(bricksLoader, idProvider, cfg))
+	mux.Handle("GET /v1/apps/{appID}", HandleAppDetails(bricksLoader, idProvider, cfg, hooks))
+	mux.Handle("PATCH /v1/apps/{appID}", HandleAppDetailsEdits(bricksLoader, idProvider, cfg, hooks))
 	mux.Handle("DELETE /v1/apps/{appID}", HandleAppDelete(idProvider, hooks.DestroyApp))
 	mux.Handle("POST /v1/apps/{appID}/clone", HandleAppClone(idProvider, cfg))
-	mux.Handle("GET /v1/apps/{appID}/export", HandleAppExport(idProvider, bricksIndex))
+	mux.Handle("GET /v1/apps/{appID}/export", HandleAppExport(idProvider, bricksLoader))
 	mux.Handle("POST /v1/apps/import", HandleAppImport(cfg, idProvider))
 	mux.Handle("GET /v1/apps/{appID}/bricks", HandleAppBrickInstancesList(brickService, idProvider))
 	mux.Handle("GET /v1/apps/{appID}/bricks/{brickID}", HandleAppBrickInstanceDetails(brickService, idProvider))

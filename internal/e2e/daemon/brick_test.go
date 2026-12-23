@@ -58,8 +58,9 @@ func TestBricksList(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, response.JSON200.Bricks)
 
-	brickIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata", "assets", config.RunnerVersion))
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), paths.New("testdata", "assets", config.RunnerVersion), nil)
 	require.NoError(t, err)
+	brickIndex := loader.Load()
 
 	// Compare the response with the bricks index
 	for _, brick := range *response.JSON200.Bricks {
@@ -146,8 +147,9 @@ func TestBricksDetails(t *testing.T) {
 
 // builtInAuthor returns the author of a built-in brick in the bricks index of the test assets.
 func builtInAuthor(t *testing.T, id string) string {
-	brickIndex, err := bricksindex.Load(platform.GetPlatform(nil), paths.New("testdata", "assets", config.RunnerVersion))
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), paths.New("testdata", "assets", config.RunnerVersion), nil)
 	require.NoError(t, err)
+	brickIndex := loader.Load()
 	brick, found := brickIndex.FindBrickByID(id)
 	require.True(t, found)
 	return brick.Author

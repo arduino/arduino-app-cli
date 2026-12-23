@@ -27,7 +27,7 @@ type AppListResponse struct {
 
 func HandleAppList(
 	idProvider *appid.Provider,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	cfg config.Configuration,
 	platform platform.Platform,
 	appsStatus func(context.Context) (map[string]appbook.Status, error),
@@ -59,7 +59,7 @@ func HandleAppList(
 			ShowExamples:    showExamples,
 			ShowReleases:    showReleases,
 			ShowOnlyDefault: showOnlyDefault,
-		}, idProvider, bricksIndex, cfg, platform)
+		}, idProvider, bricksLoader.Load(), cfg, platform)
 		if err != nil {
 			slog.Error("Unable to parse the app.yaml", slog.String("error", err.Error()))
 			render.EncodeResponse(w, http.StatusInternalServerError, render.ErrorResponse{Details: "unable to find the app"})

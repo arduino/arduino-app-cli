@@ -14,6 +14,7 @@ import (
 
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
+	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
 func TestInstalledBrickImages(t *testing.T) {
@@ -25,7 +26,9 @@ func TestInstalledBrickImages(t *testing.T) {
 		require.NoError(t, srcDir.Join("brick_config.yaml").WriteFile([]byte("id: acme:camera\n")))
 		require.NoError(t, srcDir.Join("brick_compose.yaml").WriteFile([]byte("services:\n  camera:\n    image: "+image+"\n")))
 	}
-	bricksIndex := (&bricksindex.BricksIndex{}).WithInstalledBricks(cfg.BricksDir())
+	loader, err := bricksindex.NewLoader(platform.Platform{}, paths.New(t.TempDir()), cfg.BricksDir())
+	require.NoError(t, err)
+	bricksIndex := loader.Load()
 	images := func(version *semver.Version) map[string][]string {
 		res, err := InstalledBrickImages(cfg, bricksIndex, "acme:camera", version, func(msg string) {
 			t.Errorf("unexpected warning: %s", msg)

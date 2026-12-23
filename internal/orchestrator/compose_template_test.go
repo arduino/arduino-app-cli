@@ -35,8 +35,10 @@ func TestComposeTemplateMountsThirdPartyBricks(t *testing.T) {
 		FullPath:   paths.New(t.TempDir()),
 	}
 	require.NoError(t, testApp.ProvisioningStateDir().MkdirAll())
-	bricksIndex := (&bricksindex.BricksIndex{BuiltInBricks: []bricksindex.Brick{{ID: "arduino:web_ui"}}}).
-		WithInstalledBricks(bricksDir)
+	loader, err := bricksindex.NewLoader(platform.Platform{}, paths.New(t.TempDir()), bricksDir)
+	require.NoError(t, err)
+	bricksIndex := loader.Load()
+	bricksIndex.BuiltInBricks = []bricksindex.Brick{{ID: "arduino:web_ui"}}
 
 	require.NoError(t, generateComposeTemplate(&testApp, testApp.ProvisioningStateDir(), bricksIndex, &servicesindex.ServicesIndex{}, "python-apps-base", cfg, types.Mapping{}, platform.Platform{}, true))
 

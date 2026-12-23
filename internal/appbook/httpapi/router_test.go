@@ -47,7 +47,7 @@ func TestRouter(t *testing.T) {
 	routerHooks.DestroyApp = func(ctx context.Context, a app.ArduinoApp) error {
 		return hooks.DestroyApp(ctx, a)
 	}
-	router := NewRouter(idProvider, &bricksindex.BricksIndex{}, bricks.NewService(bricks.NoModelLookup, &bricksindex.BricksIndex{}, nil), cfg, plat, downloader.Config{}, routerHooks)
+	router := NewRouter(idProvider, &bricksindex.Loader{}, bricks.NewService(bricks.NoModelLookup, &bricksindex.Loader{}, nil), cfg, plat, downloader.Config{}, routerHooks)
 	serve := func(method, path, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
@@ -161,7 +161,7 @@ func TestRouterAppStatus(t *testing.T) {
 	hooks := NoHooks
 	hooks.AppsStatus = func(context.Context) (map[string]appbook.Status, error) { return map[string]appbook.Status{}, nil }
 	hooks.AppStatus = func(context.Context, app.ArduinoApp) appbook.Status { return appbook.StatusStopped }
-	router := NewRouter(idProvider, &bricksindex.BricksIndex{}, bricks.NewService(bricks.NoModelLookup, &bricksindex.BricksIndex{}, nil), cfg, plat, downloader.Config{}, hooks)
+	router := NewRouter(idProvider, &bricksindex.Loader{}, bricks.NewService(bricks.NoModelLookup, &bricksindex.Loader{}, nil), cfg, plat, downloader.Config{}, hooks)
 	id := f.Must(idProvider.ParseID("user:app1")).String()
 
 	for _, req := range []*http.Request{
@@ -186,6 +186,6 @@ func TestRegisterPanicsOnANilHook(t *testing.T) {
 	hooks := NoHooks
 	hooks.DestroyApp = nil
 	require.PanicsWithValue(t, "httpapi: the hook DestroyApp is nil", func() {
-		Register(http.NewServeMux(), idProvider, &bricksindex.BricksIndex{}, bricks.NewService(bricks.NoModelLookup, &bricksindex.BricksIndex{}, nil), cfg, platform.Platform{}, downloader.Config{}, hooks)
+		Register(http.NewServeMux(), idProvider, &bricksindex.Loader{}, bricks.NewService(bricks.NoModelLookup, &bricksindex.Loader{}, nil), cfg, platform.Platform{}, downloader.Config{}, hooks)
 	})
 }

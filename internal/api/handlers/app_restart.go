@@ -29,7 +29,7 @@ func HandleAppRestart(
 	dockerCli command.Cli,
 	provisioner *orchestrator.Provision,
 	modelsIndex *modelsindex.ModelsIndex,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	servicesIndex *servicesindex.ServicesIndex,
 	idProvider *appid.Provider,
 	cfg config.Configuration,
@@ -84,7 +84,7 @@ func HandleAppRestart(
 		type log struct {
 			Message string `json:"message"`
 		}
-		if err := orchestrator.RestartApp(r.Context(), dockerCli, provisioner, modelsIndex, bricksIndex, servicesIndex, app, cfg, platform, verbose, force, func(item orchestrator.StreamMessage) {
+		if err := orchestrator.RestartApp(r.Context(), dockerCli, provisioner, modelsIndex, bricksLoader, servicesIndex, app, cfg, platform, verbose, force, func(item orchestrator.StreamMessage) {
 			switch item.GetType() {
 			case orchestrator.ProgressType:
 				sseStream.Send(render.SSEEvent{Type: render.ProgressEvent, Data: progress(*item.GetProgress())})

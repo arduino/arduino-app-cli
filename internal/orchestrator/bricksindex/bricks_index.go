@@ -9,7 +9,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"io"
 	"iter"
 	"log/slog"
 	"os"
@@ -32,7 +31,8 @@ type BricksIndex struct {
 
 	// frozenBricks are configs of bricks from the bricks index, each in a single version
 	frozenBricks []Brick
-	// installedDir is the folder of the bricks installed from the bricks index, nil if they are not included.
+	installed    []Brick
+	// installedDir is the folder the installed bricks were read from, nil if they are not included.
 	installedDir *paths.Path
 	platform     platform.Platform
 }
@@ -65,16 +65,9 @@ func (b *BricksIndex) WithAppBricks(bricks []Brick) *BricksIndex {
 	return &c
 }
 
-// InstalledDir is the folder of the bricks installed from the bricks index, nil if they are not included.
+// InstalledDir is the folder the installed bricks were read from, nil if they are not included.
 func (b *BricksIndex) InstalledDir() *paths.Path {
 	return b.installedDir
-}
-
-// WithInstalledBricks includes the bricks installed in dir from the bricks index. They are read
-// on every query, so a brick installed after the index is loaded is found too.
-func (b *BricksIndex) WithInstalledBricks(dir *paths.Path) *BricksIndex {
-	b.installedDir = dir
-	return b
 }
 
 func (b *BricksIndex) FindBrickByID(id string) (*Brick, bool) {
@@ -253,6 +246,65 @@ func (b *BricksIndex) withInstalledFiles(frozen Brick) Brick {
 	frozen.containerPorts = installed.containerPorts
 	frozen.Versions = installed.Versions
 	return frozen
+}
+
+// installedBricks returns the installed bricks that support the board, sorted by id.
+func (b *BricksIndex) installedBricks() []Brick {
+	var res []Brick
+	for i, installed := range b.installed {
+		if i > 0 && b.installed[i-1].ID == installed.ID {
+			continue
+		}
+		if brick, found := b.findInstalledBrick(installed.ID); found {
+			res = append(res, brick)
+		}
+	}
+	return res
+}
+
+// AllInstalledBricks returns every installed version of every installed brick, whatever the
+// boards it supports, sorted by id and version. Versions that are not valid installed bricks are skipped.
+func (b *BricksIndex) AllInstalledBricks() []Brick {
+	return slices.Clone(b.installed)
+}
+
+// findInstalledBrick returns the installed brick with every installed version that supports the board.
+// The files are of the latest one. Versions that are not valid installed bricks are skipped.
+func (b *BricksIndex) findInstalledBrick(id string) (Brick, bool) {
+	var res Brick
+	var installed []BrickVersion
+	for _, brick := range slices.Backward(b.installed) {
+		if brick.ID != id || !brick.SupportsBoard(b.platform) {
+			continue
+		}
+		if installed == nil {
+			res = brick
+		}
+		installed = append(installed, BrickVersion{Version: brick.Version(), Installed: true})
+	}
+	if installed == nil {
+		return Brick{}, false
+	}
+	res.Versions = installed
+	return res, true
+}
+
+// findInstalledVersion returns the installed brick in the given version, if it supports the board.
+// The version is compared as semver: 1.2 is the version installed in the folder 1.2.0.
+func (b *BricksIndex) findInstalledVersion(id string, v *semver.Version) (*Brick, bool) {
+	for _, brick := range b.installed {
+		if brick.ID != id {
+			continue
+		}
+		if installed, err := semver.Parse(brick.Version()); err != nil || !installed.Equal(v) {
+			continue
+		}
+		if !brick.SupportsBoard(b.platform) {
+			return nil, false
+		}
+		return &brick, true
+	}
+	return nil, false
 }
 
 // BrickVersion is a version of a brick, installed or released in the remote bricks index.
@@ -504,81 +556,15 @@ type YamlBricksIndex struct {
 	Bricks []Brick `yaml:"bricks"`
 }
 
-func unmarshalBricksIndex(content io.Reader) (*YamlBricksIndex, error) {
-	var index YamlBricksIndex
-	if err := yaml.NewDecoder(content).Decode(&index); err != nil {
-		return nil, err
-	}
-	return &index, nil
-}
-
 const bricksListFileName = "bricks-list.yaml"
 
-// WriteBricksList writes the bricks into dir as the index Load reads back.
+// WriteBricksList writes the bricks into dir as the bricks list NewLoader reads back.
 func WriteBricksList(dir *paths.Path, bricks []Brick) error {
 	data, err := yaml.Marshal(YamlBricksIndex{Bricks: bricks})
 	if err != nil {
 		return err
 	}
 	return dir.Join(bricksListFileName).WriteFile(data)
-}
-
-func Load(platform platform.Platform, path *paths.Path) (*BricksIndex, error) {
-	file := path.Join(bricksListFileName)
-	if file.NotExist() {
-		slog.Info("bricks list not found, using an empty index", slog.String("path", file.String()))
-		return &BricksIndex{platform: platform}, nil
-	}
-	content, err := file.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer content.Close()
-	yamlIndex, err := unmarshalBricksIndex(content)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range yamlIndex.Bricks {
-		namespace, brickName, err := ParseBrickID(yamlIndex.Bricks[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		yamlIndex.Bricks[i].Source = BuiltIn
-		yamlIndex.Bricks[i].Namespace = namespace
-		yamlIndex.Bricks[i].FullPath = path
-		yamlIndex.Bricks[i].ReadmeFile = path.Join("docs", namespace, brickName, "README.md")
-		yamlIndex.Bricks[i].ExamplesPath = path.Join("examples", namespace, brickName)
-		yamlIndex.Bricks[i].DocsAPIPath = path.Join("api-docs", namespace, "app_bricks", brickName, "API.md")
-		yamlIndex.Bricks[i].applyPlatform(platform, path.Join("compose", namespace, brickName))
-	}
-
-	yamlIndex.Bricks = slices.DeleteFunc(yamlIndex.Bricks, func(brick Brick) bool {
-		return !brick.SupportsBoard(platform)
-	})
-
-	return &BricksIndex{
-		BuiltInBricks: yamlIndex.Bricks,
-		platform:      platform,
-	}, nil
-}
-
-// LoadBrickDir loads the brick whose brick_config.yaml is in dir.
-func LoadBrickDir(platform platform.Platform, dir *paths.Path) (Brick, error) {
-	data, err := dir.Join(brickConfigFileName).ReadFile()
-	if err != nil {
-		return Brick{}, err
-	}
-	var brick Brick
-	if err := yaml.Unmarshal(data, &brick); err != nil {
-		return Brick{}, fmt.Errorf("invalid %s: %w", brickConfigFileName, err)
-	}
-	brick.FullPath = dir
-	brick.ReadmeFile = dir.Join("README.md")
-	brick.ExamplesPath = dir.Join("examples")
-	brick.DocsAPIPath = dir.Join("docs", "API.md")
-	brick.applyPlatform(platform, dir)
-	return brick, nil
 }
 
 // SupportsBoard reports whether the brick can run on the board of the platform.

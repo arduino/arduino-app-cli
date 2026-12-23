@@ -18,6 +18,7 @@ import (
 	"go.bug.st/f"
 
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
+	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
 func TestLoad(t *testing.T) {
@@ -465,7 +466,9 @@ bricks:
 		release:    &Release{},
 	}
 	bricksDir := paths.New(t.TempDir())
-	board := (&bricksindex.BricksIndex{}).WithInstalledBricks(bricksDir)
+	loader, err := bricksindex.NewLoader(platform.Platform{}, paths.New(t.TempDir()), bricksDir)
+	require.NoError(t, err)
+	board := loader.Load()
 
 	// The release knows the brick it is pinned to, as it knows a built-in one, before the
 	// board installs it: its variables are there to be set.

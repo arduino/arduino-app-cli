@@ -113,10 +113,11 @@ bricks:
 	err := assetDir.Join("bricks-list.yaml").WriteFile([]byte(yamlContent))
 	require.NoError(t, err)
 
-	brickIndex, err := bricksindex.Load(platform.GetPlatform(nil), assetDir)
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), assetDir, nil)
 	if err != nil {
 		t.Fatalf("failed to load bricks index: %v", err)
 	}
+	brickIndex := loader.Load()
 
 	edgeModelsDir := paths.New("/models/custom-ei/ei-xxxx-yyyy")
 	blobModelsDir := paths.New("/models/custom-ei/ei-xxxx-yyyy")
@@ -293,8 +294,9 @@ bricks:
 
 	for _, tt := range objectTrackingTests {
 		t.Run(tt.name, func(t *testing.T) {
-			boardIndex, err := bricksindex.Load(platform.Platform{BoardName: tt.boardName}, assetDir)
+			loader, err := bricksindex.NewLoader(platform.Platform{BoardName: tt.boardName}, assetDir, nil)
 			require.NoError(t, err)
+			boardIndex := loader.Load()
 			category := edgeimpulse.ProjectCategoryObjectDetection
 
 			result, err := buildBrickConfigForEIModel(

@@ -22,7 +22,7 @@ import (
 
 func HandleAppExport(
 	idProvider *appid.Provider,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := idProvider.IDFromBase64(r.PathValue("appID"))
@@ -53,7 +53,7 @@ func HandleAppExport(
 			}
 		}
 
-		zipBytes, fileName, err := appbook.ExportAppZip(bricksIndex, appToExport, includeData)
+		zipBytes, fileName, err := appbook.ExportAppZip(bricksLoader.Load(), appToExport, includeData)
 		if err != nil {
 			slog.Error("failed to export app", "app_id", id.String(), "error", err)
 			render.EncodeResponse(w, http.StatusInternalServerError, render.ErrorResponse{

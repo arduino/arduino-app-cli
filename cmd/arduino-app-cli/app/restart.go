@@ -55,7 +55,7 @@ func restartHandler(ctx context.Context, cfg config.Configuration, app app.Ardui
 		servicelocator.GetDockerClient(),
 		servicelocator.GetProvisioner(),
 		servicelocator.GetModelsIndex(),
-		servicelocator.GetBricksIndex(),
+		servicelocator.GetBricksLoader(),
 		servicelocator.GetServicesIndex(),
 		app,
 		cfg,

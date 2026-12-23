@@ -82,7 +82,7 @@ func startHandler(ctx context.Context, cfg config.Configuration, app app.Arduino
 		servicelocator.GetDockerClient(),
 		servicelocator.GetProvisioner(),
 		servicelocator.GetModelsIndex(),
-		servicelocator.GetBricksIndex(),
+		servicelocator.GetBricksLoader(),
 		servicelocator.GetServicesIndex(),
 		app,
 		cfg,

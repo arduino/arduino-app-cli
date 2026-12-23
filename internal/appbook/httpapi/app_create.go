@@ -27,7 +27,7 @@ type CreateAppRequest struct {
 }
 
 func HandleAppCreate(
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	idProvider *appid.Provider,
 	cfg config.Configuration,
 ) http.HandlerFunc {
@@ -53,7 +53,7 @@ func HandleAppCreate(
 				Description: req.Description,
 				SkipSketch:  skipSketch,
 			},
-			bricksIndex,
+			bricksLoader.Load(),
 			idProvider,
 			cfg,
 		)

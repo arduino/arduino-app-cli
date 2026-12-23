@@ -18,7 +18,7 @@ import (
 )
 
 // frozenBricksConfigFileName is the file where a release freezes the configs of the bricks from
-// the bricks index it is pinned to. The built-in ones are in the bricks list (see Load).
+// the bricks index it is pinned to. The built-in ones are in the bricks list (see NewLoader).
 const frozenBricksConfigFileName = "frozen-bricks-config.yaml"
 
 // frozenBrick is the config of a brick from the bricks index, as a release freezes it: as the
@@ -79,7 +79,7 @@ func LoadFrozenBricksIndex(dir *paths.Path) (*RemoteIndex, error) {
 // LoadRelease reads the bricks a release froze in dir: the built-in ones of the bricks list,
 // and the configs of the ones from the bricks index.
 func LoadRelease(platform platform.Platform, dir, bricksDir *paths.Path) (*BricksIndex, error) {
-	index, err := Load(platform, dir)
+	loader, err := NewLoader(platform, dir, bricksDir)
 	if err != nil {
 		return nil, err
 	}
@@ -87,8 +87,9 @@ func LoadRelease(platform platform.Platform, dir, bricksDir *paths.Path) (*Brick
 	if err != nil {
 		return nil, err
 	}
+	index := loader.Load()
 	index.frozenBricks = configs
-	return index.WithInstalledBricks(bricksDir), nil
+	return index, nil
 }
 
 // loadFrozenBricks reads the configs frozen in dir. A missing file is a release without bricks

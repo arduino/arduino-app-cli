@@ -719,8 +719,9 @@ bricks:
 `)
 	require.NoError(t, cfg.AssetDir().MkdirAll())
 	require.NoError(t, cfg.AssetDir().Join("bricks-list.yaml").WriteFile(bricksIndexContent))
-	idx, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 	require.NoError(t, err)
+	idx := loader.Load()
 
 	t.Run("compatible example is listed", func(t *testing.T) {
 		res, err := ListApps(t.Context(), dockerCli, ListAppRequest{ShowExamples: true}, idProvider, idx, cfg, unoQPlatform)
@@ -782,8 +783,9 @@ func TestListAppsLocalBricksCompatibility(t *testing.T) {
 	bricksIndexContent := []byte("bricks: []\n")
 	require.NoError(t, cfg.AssetDir().MkdirAll())
 	require.NoError(t, cfg.AssetDir().Join("bricks-list.yaml").WriteFile(bricksIndexContent))
-	idx, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 	require.NoError(t, err)
+	idx := loader.Load()
 
 	t.Run("example with only local bricks is listed even when index is empty", func(t *testing.T) {
 		res, err := ListApps(t.Context(), dockerCli, ListAppRequest{ShowExamples: true}, idProvider, idx, cfg, unoQPlatform)
@@ -1072,8 +1074,9 @@ bricks:
 `)
 	err = cfg.AssetDir().Join("bricks-list.yaml").WriteFile(bricksIndexContent)
 	require.NoError(t, err)
-	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 	assert.NoError(t, err)
+	bricksIndex := loader.Load()
 
 	modelsIndexContent := []byte(`
 models:
@@ -1151,8 +1154,9 @@ bricks:
 `)
 	err = cfg.AssetDir().Join("bricks-list.yaml").WriteFile(bricksIndexContent)
 	require.NoError(t, err)
-	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 	assert.NoError(t, err)
+	bricksIndex := loader.Load()
 
 	modelsIndexContent := []byte(`
 models:
@@ -1235,8 +1239,9 @@ bricks:
   `)
 	err = cfg.AssetDir().Join("bricks-list.yaml").WriteFile(bricksIndexContent)
 	require.NoError(t, err)
-	bricksIndex, err := bricksindex.Load(platform.GetPlatform(nil), cfg.AssetDir())
+	loader, err := bricksindex.NewLoader(platform.GetPlatform(nil), cfg.AssetDir(), nil)
 	assert.NoError(t, err)
+	bricksIndex := loader.Load()
 
 	modelsIndexContent := []byte(`
 models:

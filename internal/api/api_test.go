@@ -28,11 +28,11 @@ func TestNewHTTPRouterMethodNotAllowed(t *testing.T) {
 	cfg := config.New(tmp.Join("apps"), tmp.Join("data"), config.RunnerVersion)
 	plat := platform.Platform{BoardName: "unoq"}
 	idProvider := appid.NewAppProvider(cfg, plat)
-	bricksIndex := &bricksindex.BricksIndex{}
+	bricksLoader := &bricksindex.Loader{}
 	router := NewHTTPRouter(func(mux *http.ServeMux) {
-		httpapi.Register(mux, idProvider, bricksIndex, bricks.NewService(bricks.NoModelLookup, bricksIndex, nil),
+		httpapi.Register(mux, idProvider, bricksLoader, bricks.NewService(bricks.NoModelLookup, bricksLoader, nil),
 			cfg, plat, downloader.Config{}, httpapi.NoHooks)
-	}, nil, "test", nil, nil, nil, bricksIndex, nil, idProvider, plat, cfg, nil, nil)
+	}, nil, "test", nil, nil, nil, bricksLoader, nil, idProvider, plat, cfg, nil, nil)
 
 	for _, tt := range []struct{ method, path, allow string }{
 		{http.MethodPost, "/v1/version", "GET, HEAD"},

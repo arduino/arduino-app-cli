@@ -93,7 +93,7 @@ func StartApp(
 	docker command.Cli,
 	provisioner *Provision,
 	modelsIndex *modelsindex.ModelsIndex,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	servicesIndex *servicesindex.ServicesIndex,
 	appToStart app.ArduinoApp,
 	cfg config.Configuration,
@@ -106,11 +106,13 @@ func StartApp(
 		cb = func(StreamMessage) {}
 	}
 
-	bricksIndex = appToStart.Bricks(bricksIndex)
+	bricksIndex := appToStart.Bricks(bricksLoader.Load())
 
 	if err := ensureBricks(ctx, docker, cfg, servicesIndex, platform, appToStart, bricksIndex, prepare, cb); err != nil {
 		return err
 	}
+	// The bricks ensureBricks installed are in a new load.
+	bricksIndex = appToStart.Bricks(bricksLoader.Load())
 
 	modelsIndex = appModels(&appToStart, modelsIndex, docker, cfg, platform)
 
@@ -336,7 +338,7 @@ func RestartApp(
 	docker command.Cli,
 	provisioner *Provision,
 	modelsIndex *modelsindex.ModelsIndex,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	servicesIndex *servicesindex.ServicesIndex,
 	appToStart app.ArduinoApp,
 	cfg config.Configuration,
@@ -363,7 +365,7 @@ func RestartApp(
 		// It is skipped also for an app with local brick containers: they mount the source of the brick, so its
 		// changes do not change the compose project, and a reload of main would leave them running the old code.
 		if !force && !appToStart.IsRelease() && !hasLocalBrickContainers(appToStart) {
-			return restartInPlace(ctx, docker, provisioner, modelsIndex, bricksIndex, servicesIndex, appToStart, cfg, platform, verbose, cb)
+			return restartInPlace(ctx, docker, provisioner, modelsIndex, bricksLoader, servicesIndex, appToStart, cfg, platform, verbose, cb)
 		}
 
 		if err := StopApp(ctx, docker, platform, *runningApp, cfg, cb); err != nil {
@@ -371,7 +373,7 @@ func RestartApp(
 		}
 	}
 
-	return StartApp(ctx, docker, provisioner, modelsIndex, bricksIndex, servicesIndex, appToStart, cfg, platform, verbose, !appToStart.IsRelease(), cb)
+	return StartApp(ctx, docker, provisioner, modelsIndex, bricksLoader, servicesIndex, appToStart, cfg, platform, verbose, !appToStart.IsRelease(), cb)
 }
 
 func StartDefaultApp(
@@ -379,7 +381,7 @@ func StartDefaultApp(
 	docker command.Cli,
 	provisioner *Provision,
 	modelsIndex *modelsindex.ModelsIndex,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	servicesIndex *servicesindex.ServicesIndex,
 	idProvider *appid.Provider,
 	cfg config.Configuration,
@@ -394,7 +396,7 @@ func StartDefaultApp(
 		return nil
 	}
 
-	status, err := AppDetails(ctx, docker, *app, bricksIndex, idProvider, cfg)
+	status, err := AppDetails(ctx, docker, *app, bricksLoader.Load(), idProvider, cfg)
 	if err != nil {
 		return fmt.Errorf("failed to get app details: %w", err)
 	}
@@ -403,7 +405,7 @@ func StartDefaultApp(
 	}
 
 	// TODO: we need to stop all other running app before starting the default app.
-	if err := StartApp(ctx, docker, provisioner, modelsIndex, bricksIndex, servicesIndex, *app, cfg, platform, false, !app.IsRelease(), func(sm StreamMessage) {}); err != nil {
+	if err := StartApp(ctx, docker, provisioner, modelsIndex, bricksLoader, servicesIndex, *app, cfg, platform, false, !app.IsRelease(), func(sm StreamMessage) {}); err != nil {
 		return fmt.Errorf("failed to start app: %w", err)
 	}
 
@@ -524,7 +526,7 @@ func restartInPlace(
 	docker command.Cli,
 	provisioner *Provision,
 	modelsIndex *modelsindex.ModelsIndex,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	servicesIndex *servicesindex.ServicesIndex,
 	appToStart app.ArduinoApp,
 	cfg config.Configuration,
@@ -532,10 +534,12 @@ func restartInPlace(
 	verbose bool,
 	cb func(StreamMessage),
 ) error {
-	bricksIndex = appToStart.Bricks(bricksIndex)
+	bricksIndex := appToStart.Bricks(bricksLoader.Load())
 	if err := ensureBricks(ctx, docker, cfg, servicesIndex, platform, appToStart, bricksIndex, true, cb); err != nil {
 		return err
 	}
+	// The bricks ensureBricks installed are in a new load.
+	bricksIndex = appToStart.Bricks(bricksLoader.Load())
 	modelsIndex = appModels(&appToStart, modelsIndex, docker, cfg, platform)
 	if err := prepareModels(ctx, docker, appToStart.Descriptor.Bricks, bricksIndex, modelsIndex, platform, cb); err != nil {
 		return err

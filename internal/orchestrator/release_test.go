@@ -241,16 +241,17 @@ handlers:
 	require.NoError(t, helloDir.MkdirAll())
 	require.NoError(t, helloDir.Join("brick_config.yaml").WriteFile([]byte(
 		"id: acme:hello\nname: Hello\nvariables:\n  - name: GREETING\n    default_value: hi\n")))
-	bricksIndex := (&bricksindex.BricksIndex{
-		BuiltInBricks: []bricksindex.Brick{
-			{ID: "arduino:tts", Source: bricksindex.BuiltIn, RequireModel: true, ModelName: "piper-tts-en"},
-			{ID: "arduino:image_classification", Source: bricksindex.BuiltIn, RequireModel: true, ModelName: "ei:efficientnet-b4"},
-			// A brick whose default model the app does not override: a start resolves it
-			// from the brick, so the build has to freeze it the same way.
-			{ID: "arduino:asr", Source: bricksindex.BuiltIn, RequireModel: true, ModelName: "whisper-base"},
-		},
-		AppBricks: []bricksindex.Brick{localBrick},
-	}).WithInstalledBricks(cfg.BricksDir())
+	loader, err := bricksindex.NewLoader(platform.Platform{}, paths.New(t.TempDir()), cfg.BricksDir())
+	require.NoError(t, err)
+	bricksIndex := loader.Load()
+	bricksIndex.BuiltInBricks = []bricksindex.Brick{
+		{ID: "arduino:tts", Source: bricksindex.BuiltIn, RequireModel: true, ModelName: "piper-tts-en"},
+		{ID: "arduino:image_classification", Source: bricksindex.BuiltIn, RequireModel: true, ModelName: "ei:efficientnet-b4"},
+		// A brick whose default model the app does not override: a start resolves it
+		// from the brick, so the build has to freeze it the same way.
+		{ID: "arduino:asr", Source: bricksindex.BuiltIn, RequireModel: true, ModelName: "whisper-base"},
+	}
+	bricksIndex.AppBricks = []bricksindex.Brick{localBrick}
 	appToBuild := app.ArduinoApp{
 		Name:        "my-app",
 		LocalBricks: []bricksindex.Brick{localBrick},
@@ -325,9 +326,9 @@ func TestPinReleaseBricks(t *testing.T) {
 	targetIndex := func(t *testing.T, board string) (*bricksindex.BricksIndex, platform.Platform) {
 		plat, ok := platform.ForBoard(board)
 		require.True(t, ok)
-		index, err := bricksindex.Load(plat, cfg.AssetDir())
+		loader, err := bricksindex.NewLoader(plat, cfg.AssetDir(), cfg.BricksDir())
 		require.NoError(t, err)
-		return index.WithInstalledBricks(cfg.BricksDir()).WithAppBricks(localBricks), plat
+		return loader.Load().WithAppBricks(localBricks), plat
 	}
 
 	t.Run("an unpinned brick is pinned to the latest installed version that supports the target", func(t *testing.T) {

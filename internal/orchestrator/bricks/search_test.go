@@ -24,7 +24,7 @@ func TestSearch(t *testing.T) {
 	require.NoError(t, dir.Join("brick_config.yaml").WriteFile([]byte("id: acme:weather\nname: Weather\ndescription: nearby forecast\n"+
 		"brick_repo: https://github.com/acme/weather-old\nlicense: Apache-2.0\n")))
 
-	bricksIndex, err := bricksindex.Load(unoQPlatform, paths.New("testdata"))
+	loader, err := bricksindex.NewLoader(unoQPlatform, paths.New("testdata"), bricksDir)
 	require.NoError(t, err)
 	release := func(v string) bricksindex.RemoteRelease {
 		return bricksindex.RemoteRelease{Version: semver.MustParse(v), Size: 10}
@@ -33,7 +33,7 @@ func TestSearch(t *testing.T) {
 		{ID: "acme:weather", Namespace: "acme", Name: "Weather", Description: "forecast with pwm", RepoURL: "https://github.com/acme/weather", License: "MIT", Releases: []bricksindex.RemoteRelease{release("1.0.0"), release("1.2.0")}},
 		{ID: "acme:radio", Namespace: "acme", Name: "Radio", Description: "radio receiver", RepoURL: "https://github.com/acme/radio", License: "MPL-2.0", Releases: []bricksindex.RemoteRelease{release("0.1.0")}},
 	}}
-	svc := NewService(NoModelLookup, bricksIndex.WithInstalledBricks(bricksDir), remoteIndex)
+	svc := NewService(NoModelLookup, loader, remoteIndex)
 
 	find := func(res BrickListResult, id string) *BrickListItem {
 		for i := range res.Bricks {

@@ -68,8 +68,9 @@ bricks:
 	err := assetDir.Join("bricks-list.yaml").WriteFile([]byte(yamlContent))
 	require.NoError(t, err)
 
-	index, err := Load(platform.Platform{BoardName: "ventunoq"}, assetDir)
+	loader, err := NewLoader(platform.Platform{BoardName: "ventunoq"}, assetDir, nil)
 	require.NoError(t, err)
+	index := loader.Load()
 
 	brickBasi, found := index.FindBrickByID("arduino:basic")
 	require.True(t, found)
@@ -105,14 +106,16 @@ bricks:
 	require.True(t, found)
 	require.False(t, bNoRequireModel.RequireModel)
 
-	indexVentuno, err := Load(platform.Platform{BoardName: "ventunoq"}, assetDir)
+	loader, err = NewLoader(platform.Platform{BoardName: "ventunoq"}, assetDir, nil)
 	require.NoError(t, err)
+	indexVentuno := loader.Load()
 	brickVentuno, found := indexVentuno.FindBrickByID("arduino:with-model-by-boards")
 	require.True(t, found)
 	require.True(t, brickVentuno.RequireModel)
 
-	indexUnoQ, err := Load(platform.Platform{BoardName: "unoq"}, assetDir)
+	loader, err = NewLoader(platform.Platform{BoardName: "unoq"}, assetDir, nil)
 	require.NoError(t, err)
+	indexUnoQ := loader.Load()
 	brickUno, found := indexUnoQ.FindBrickByID("arduino:with-model-by-boards")
 	require.True(t, found)
 	require.False(t, brickUno.RequireModel)
@@ -361,13 +364,13 @@ func TestBricksIndexYAMLFormats(t *testing.T) {
 			err := os.WriteFile(brickIndex.String(), []byte(tc.yamlContent), 0600)
 			require.NoError(t, err)
 
-			index, err := Load(platform.GetPlatform(nil), paths.New(tempDir))
+			loader, err := NewLoader(platform.GetPlatform(nil), paths.New(tempDir), nil)
 			if tc.expectedError != "" {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), tc.expectedError)
 			} else {
 				require.NoError(t, err)
-				assert.Empty(t, cmp.Diff(index.BuiltInBricks, tc.expectedBricks, cmpopts.IgnoreFields(Brick{}, "FullPath", "Source", "ComposeFile", "ReadmeFile", "ExamplesPath", "DocsAPIPath", "containerPorts")))
+				assert.Empty(t, cmp.Diff(loader.Load().BuiltInBricks, tc.expectedBricks, cmpopts.IgnoreFields(Brick{}, "FullPath", "Source", "ComposeFile", "ReadmeFile", "ExamplesPath", "DocsAPIPath", "containerPorts")))
 			}
 		})
 	}
@@ -375,8 +378,9 @@ func TestBricksIndexYAMLFormats(t *testing.T) {
 
 func TestLoadMissingBricksList(t *testing.T) {
 	dir := paths.New(t.TempDir()).Join("missing")
-	index, err := Load(platform.GetPlatform(nil), dir)
+	loader, err := NewLoader(platform.GetPlatform(nil), dir, nil)
 	require.NoError(t, err)
+	index := loader.Load()
 	require.NotNil(t, index)
 	assert.Empty(t, index.ListBricks())
 	assert.False(t, dir.Join(bricksListFileName).Exist())
@@ -385,8 +389,9 @@ func TestLoadMissingBricksList(t *testing.T) {
 func TestLoadBrickYamlBrickIndex(t *testing.T) {
 
 	t.Run("get files of a brick in the yaml index", func(t *testing.T) {
-		bricksIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata/0.4.8"))
+		loader, err := NewLoader(platform.GetPlatform(nil), paths.New("testdata/0.4.8"), nil)
 		require.NoError(t, err)
+		bricksIndex := loader.Load()
 
 		brick, found := bricksIndex.FindBrickByID("arduino:a-good-brick")
 		require.True(t, found)
@@ -409,8 +414,9 @@ func TestLoadBrickYamlBrickIndex(t *testing.T) {
 	})
 
 	t.Run("find a brick in local bricks", func(t *testing.T) {
-		bricksIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata/0.4.8"))
+		loader, err := NewLoader(platform.GetPlatform(nil), paths.New("testdata/0.4.8"), nil)
 		require.NoError(t, err)
+		bricksIndex := loader.Load()
 		brickWithLoca := bricksIndex.WithAppBricks([]Brick{{ID: "my-first-brick", Source: Local}})
 		brick, found := brickWithLoca.FindBrickByID("my-first-brick")
 		require.True(t, found)
@@ -419,8 +425,9 @@ func TestLoadBrickYamlBrickIndex(t *testing.T) {
 	})
 
 	t.Run("local brick has priority to yaml index", func(t *testing.T) {
-		bricksIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata/0.4.8"))
+		loader, err := NewLoader(platform.GetPlatform(nil), paths.New("testdata/0.4.8"), nil)
 		require.NoError(t, err)
+		bricksIndex := loader.Load()
 		brickWithLoca := bricksIndex.WithAppBricks([]Brick{{ID: "arduino:a-good-brick", Source: Local}})
 		brick, found := brickWithLoca.FindBrickByID("arduino:a-good-brick")
 		require.True(t, found)
@@ -429,8 +436,9 @@ func TestLoadBrickYamlBrickIndex(t *testing.T) {
 	})
 
 	t.Run("app bricks do not leak into the shared index", func(t *testing.T) {
-		bricksIndex, err := Load(platform.GetPlatform(nil), paths.New("testdata/0.4.8"))
+		loader, err := NewLoader(platform.GetPlatform(nil), paths.New("testdata/0.4.8"), nil)
 		require.NoError(t, err)
+		bricksIndex := loader.Load()
 		_ = bricksIndex.WithAppBricks([]Brick{{ID: "my-first-brick"}})
 		_, found := bricksIndex.FindBrickByID("my-first-brick")
 		require.False(t, found)
@@ -439,23 +447,26 @@ func TestLoadBrickYamlBrickIndex(t *testing.T) {
 
 	t.Run("get a brick for supported board", func(t *testing.T) {
 		t.Run("no-board", func(t *testing.T) {
-			bricksIndex, err := Load(platform.Platform{BoardName: ""}, paths.New("testdata/0.4.8"))
+			loader, err := NewLoader(platform.Platform{BoardName: ""}, paths.New("testdata/0.4.8"), nil)
 			require.NoError(t, err)
+			bricksIndex := loader.Load()
 			bricks := bricksIndex.ListBricks()
 			require.Len(t, bricks, 3)
 		})
 
 		t.Run("foo-board", func(t *testing.T) {
 			platform := platform.Platform{BoardName: "foo-board"}
-			bricksIndex, err := Load(platform, paths.New("testdata/0.4.8"))
+			loader, err := NewLoader(platform, paths.New("testdata/0.4.8"), nil)
 			require.NoError(t, err)
+			bricksIndex := loader.Load()
 			bricks := bricksIndex.ListBricks()
 			require.Len(t, bricks, 3)
 		})
 		t.Run("another-board", func(t *testing.T) {
 			platform := platform.Platform{BoardName: "another-board"}
-			bricksIndex, err := Load(platform, paths.New("testdata/0.4.8"))
+			loader, err := NewLoader(platform, paths.New("testdata/0.4.8"), nil)
 			require.NoError(t, err)
+			bricksIndex := loader.Load()
 			bricks := bricksIndex.ListBricks()
 			require.Len(t, bricks, 2)
 		})
@@ -468,8 +479,9 @@ func TestLoadBrickYamlBrickIndex(t *testing.T) {
 			PlatformID: "arduino:zephyr",
 			BoardName:  "ventunoq",
 		}
-		bricksIndex, err := Load(ventunoq, paths.New("testdata/0.4.8"))
+		loader, err := NewLoader(ventunoq, paths.New("testdata/0.4.8"), nil)
 		require.NoError(t, err)
+		bricksIndex := loader.Load()
 
 		brick, found := bricksIndex.FindBrickByID("arduino:a-good-brick-by-platform")
 		require.True(t, found)
@@ -620,8 +632,9 @@ func TestListBricksSupportedBoard(t *testing.T) {
 			err = f.Close()
 			require.NoError(t, err)
 
-			b, err := Load(tt.platform, tmpDir)
+			loader, err := NewLoader(tt.platform, tmpDir, nil)
 			require.NoError(t, err)
+			b := loader.Load()
 
 			got := b.ListBricks()
 			for i := range got {
@@ -1024,8 +1037,9 @@ func TestLoadResolvesModelNameByBoard(t *testing.T) {
 			brickIndex := paths.New(tempDir, "bricks-list.yaml")
 			require.NoError(t, os.WriteFile(brickIndex.String(), []byte(yamlContent), 0600))
 
-			index, err := Load(platform.Platform{BoardName: tt.boardName}, paths.New(tempDir))
+			loader, err := NewLoader(platform.Platform{BoardName: tt.boardName}, paths.New(tempDir), nil)
 			require.NoError(t, err)
+			index := loader.Load()
 
 			brickA, found := index.FindBrickByID("arduino:brick-a")
 			require.True(t, found)
@@ -1042,7 +1056,7 @@ func TestFindAppBrick(t *testing.T) {
 	bricksDir := paths.New(t.TempDir())
 	writeInstalledBrick(t, bricksDir, "acme/camera/1.0.0", "id: acme:camera\nname: Camera\n")
 	writeInstalledBrick(t, bricksDir, "acme/mic/1.0.0", "id: acme:mic\nname: Mic\n")
-	index := (&BricksIndex{
+	index := &BricksIndex{
 		platform:      platform.Platform{BoardName: "unoq"},
 		AppBricks:     []Brick{{ID: "acme:local", Name: "Local"}},
 		BuiltInBricks: []Brick{{ID: "arduino:builtin", Name: "Built-in"}},
@@ -1051,7 +1065,8 @@ func TestFindAppBrick(t *testing.T) {
 			{ID: "acme:hello", Name: "Hello", Source: Index, Versions: []BrickVersion{{Version: "1.0.0"}}},
 			{ID: "acme:mic", Name: "Mic", Source: Index, Versions: []BrickVersion{{Version: "1.0.0"}}},
 		},
-	}).WithInstalledBricks(bricksDir)
+		installed: loadInstalledBricks(platform.Platform{BoardName: "unoq"}, bricksDir),
+	}
 
 	tests := []struct {
 		name, id, version string
@@ -1092,11 +1107,12 @@ func TestCheckAppBrick(t *testing.T) {
 	write("acme/camera/2.0.0", "id: acme:camera\nname: Camera 2.0\nsupported_boards: [other]\n")
 	write("acme/local/1.0.0", "id: acme:local\nname: Installed local\n")
 	write("arduino/builtin/1.0.0", "id: arduino:builtin\nname: Installed built-in\n")
-	index := (&BricksIndex{
+	index := &BricksIndex{
 		platform:      platform.Platform{BoardName: "unoq"},
 		AppBricks:     []Brick{{ID: "acme:local", Name: "Local"}},
 		BuiltInBricks: []Brick{{ID: "arduino:builtin", Name: "Built-in"}},
-	}).WithInstalledBricks(bricksDir)
+		installed:     loadInstalledBricks(platform.Platform{BoardName: "unoq"}, bricksDir),
+	}
 
 	tests := []struct {
 		name, id, version string
@@ -1203,8 +1219,8 @@ func TestFindBrick(t *testing.T) {
 		platform:      platform.Platform{BoardName: "unoq"},
 		AppBricks:     []Brick{{ID: "acme:local", Name: "Local"}},
 		BuiltInBricks: []Brick{{ID: "arduino:builtin", Name: "Built-in"}},
+		installed:     loadInstalledBricks(platform.Platform{BoardName: "unoq"}, bricksDir),
 	}
-	index.WithInstalledBricks(bricksDir)
 
 	tests := []struct {
 		name, id, version string

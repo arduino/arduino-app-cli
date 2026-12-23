@@ -33,7 +33,7 @@ type ResponseLogs struct {
 func HandleAppLogs(
 	dockerClient command.Cli,
 	idProvider *appid.Provider,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	servicesIndex *servicesindex.ServicesIndex,
 	cfg config.Configuration,
 ) http.HandlerFunc {
@@ -92,7 +92,7 @@ func HandleAppLogs(
 		}
 		defer sseStream.Close()
 
-		messagesIter, err := orchestrator.AppLogs(r.Context(), app, appLogsRequest, dockerClient, bricksIndex, servicesIndex, cfg)
+		messagesIter, err := orchestrator.AppLogs(r.Context(), app, appLogsRequest, dockerClient, bricksLoader.Load(), servicesIndex, cfg)
 		if err != nil {
 			sseStream.SendError(render.SSEErrorData{
 				Code:    render.InternalServiceErr,

@@ -67,10 +67,11 @@ bricks:
 	err = assetDir.Join("examples").Join("examples.json").WriteFile([]byte(exampleJsonContent))
 	require.NoError(t, err)
 
-	brickIndex, err := bricksindex.Load(unoQPlatform, assetDir)
+	loader, err := bricksindex.NewLoader(unoQPlatform, assetDir, nil)
 	if err != nil {
 		t.Fatalf("failed to load bricks index: %v", err)
 	}
+	brickIndex := loader.Load()
 	t.Setenv("ARDUINO_APP_CLI__DATA_DIR", assetDir.String())
 
 	cfg, err := config.NewFromEnv()

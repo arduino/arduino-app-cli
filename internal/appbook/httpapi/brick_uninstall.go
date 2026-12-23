@@ -40,7 +40,7 @@ type BrickUninstallErrorResponse struct {
 // Both report to warn.
 func HandleUninstallBrick(
 	cfg config.Configuration,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	checkNotInUse func(ctx context.Context, id string, version *semver.Version) error,
 	removeImages func(ctx context.Context, imagesByVersion map[string][]string, uninstalled []string, warn func(string)),
 ) http.HandlerFunc {
@@ -50,6 +50,7 @@ func HandleUninstallBrick(
 			render.EncodeResponse(w, http.StatusBadRequest, render.ErrorResponse{Details: err.Error()})
 			return
 		}
+		bricksIndex := bricksLoader.Load()
 		if bricksIndex.IsBuiltIn(id) {
 			render.EncodeResponse(w, http.StatusBadRequest, render.ErrorResponse{Details: fmt.Sprintf("the brick %s is built-in and cannot be uninstalled", id)})
 			return

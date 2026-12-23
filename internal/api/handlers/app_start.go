@@ -29,7 +29,7 @@ func HandleAppStart(
 	dockerCli command.Cli,
 	provisioner *orchestrator.Provision,
 	modelsIndex *modelsindex.ModelsIndex,
-	bricksIndex *bricksindex.BricksIndex,
+	bricksLoader *bricksindex.Loader,
 	servicesIndex *servicesindex.ServicesIndex,
 	idProvider *appid.Provider,
 	cfg config.Configuration,
@@ -78,7 +78,7 @@ func HandleAppStart(
 		// An editable app is prepared by its start, downloading what it is missing; a
 		// release is not, so a start of one that is not prepared fails as not prepared.
 		prepare := !app.IsRelease()
-		if err := orchestrator.StartApp(r.Context(), dockerCli, provisioner, modelsIndex, bricksIndex, servicesIndex, app, cfg, platform, verbose, prepare, func(item orchestrator.StreamMessage) {
+		if err := orchestrator.StartApp(r.Context(), dockerCli, provisioner, modelsIndex, bricksLoader, servicesIndex, app, cfg, platform, verbose, prepare, func(item orchestrator.StreamMessage) {
 			switch item.GetType() {
 			case orchestrator.ProgressType:
 				sseStream.Send(render.SSEEvent{Type: render.ProgressEvent, Data: progress(*item.GetProgress())})
