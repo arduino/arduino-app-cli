@@ -253,3 +253,42 @@ func TestLoaderRemoteIndex(t *testing.T) {
 	_, err = loader.Load().Remote().FindBrick("acme:camera")
 	require.ErrorIs(t, err, ErrBrickNotFound)
 }
+
+func TestReleaseLoader(t *testing.T) {
+	dir := paths.New(t.TempDir())
+	require.NoError(t, WriteBricksList(dir, []Brick{{ID: "arduino:web_ui", Name: "Web UI"}}))
+	require.NoError(t, WriteFrozenBricksConfig(dir, []Brick{{ID: "acme:hello", Name: "Hello", Source: Index, Version: "1.0.0"}}))
+	require.NoError(t, dir.Join(frozenBricksIndexFileName).WriteFile([]byte(validIndex)))
+	bricksDir := paths.New(t.TempDir())
+	loader, err := NewReleaseLoader(platform.Platform{}, dir, bricksDir)
+	require.NoError(t, err)
+
+	// The release answers with its bricks and the part of the bricks index it froze.
+	index := loader.Load()
+	require.True(t, index.IsBuiltIn("arduino:web_ui"))
+	_, found := index.FindBrick("acme:hello", "1.0.0")
+	require.True(t, found)
+	require.False(t, index.IsInstalled("acme:hello", "1.0.0"))
+	brick, err := index.Remote().FindBrick("acme:camera")
+	require.NoError(t, err)
+	require.Equal(t, "Camera Brick", brick.Name)
+
+	// A brick installed after a load is in the next load only.
+	writeInstalledBrick(t, bricksDir, "acme/hello/1.0.0", "id: acme:hello\nname: Hello\n")
+	require.False(t, index.IsInstalled("acme:hello", "1.0.0"))
+	require.True(t, loader.Load().IsInstalled("acme:hello", "1.0.0"))
+
+	// A missing or invalid frozen bricks index: no remote bricks, and no other index instead.
+	for name, content := range map[string]string{"missing": "", "invalid": "{"} {
+		t.Run(name, func(t *testing.T) {
+			dir := paths.New(t.TempDir())
+			if content != "" {
+				require.NoError(t, dir.Join(frozenBricksIndexFileName).WriteFile([]byte(content)))
+			}
+			loader, err := NewReleaseLoader(platform.Platform{}, dir, nil)
+			require.NoError(t, err)
+			_, err = loader.Load().Remote().FindBrick("acme:camera")
+			require.ErrorIs(t, err, ErrBrickNotFound)
+		})
+	}
+}

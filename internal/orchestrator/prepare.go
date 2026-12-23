@@ -8,6 +8,7 @@ package orchestrator
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -110,11 +111,12 @@ func prepareReleaseBricks(ctx context.Context, arduinoApp app.ArduinoApp, cfg co
 	if len(missing) == 0 {
 		return nil
 	}
-	frozenIndex, err := bricksindex.LoadFrozenBricksIndex(arduinoApp.ProvisioningStateDir())
-	if err != nil {
-		return fmt.Errorf("cannot read the bricks index the release froze: %w", err)
+	// A build always freezes the bricks it pins: an empty index is one that is missing or invalid.
+	remote := bricksIndex.Remote()
+	if len(remote.Bricks) == 0 {
+		return errors.New("cannot read the bricks index the release froze")
 	}
-	if err := installBricks(ctx, nil, cfg, nil, frozenIndex, plat, missing, false, cb); err != nil {
+	if err := installBricks(ctx, nil, cfg, nil, remote, plat, missing, false, cb); err != nil {
 		return fmt.Errorf("failed to install the bricks of the release: %w", err)
 	}
 	return nil

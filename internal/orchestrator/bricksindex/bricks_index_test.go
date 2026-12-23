@@ -509,7 +509,7 @@ func TestLoadRelease(t *testing.T) {
 	assert.NotContains(t, string(data), "acme:hello", "the bricks list holds the built-in bricks only")
 	assert.NotContains(t, string(data), "version:")
 
-	index, err := LoadRelease(platform.Platform{}, dir, nil)
+	index, err := loadRelease(dir, nil)
 	require.NoError(t, err)
 	assert.True(t, index.IsBuiltIn("arduino:web_ui"))
 	assert.False(t, index.IsBuiltIn("acme:hello"))
@@ -533,9 +533,18 @@ func TestLoadRelease(t *testing.T) {
 	// A release without bricks from the bricks index has no frozen config.
 	other := paths.New(t.TempDir())
 	require.NoError(t, WriteBricksList(other, []Brick{{ID: "arduino:web_ui", Name: "Web UI"}}))
-	index, err = LoadRelease(platform.Platform{}, other, nil)
+	index, err = loadRelease(other, nil)
 	require.NoError(t, err)
 	assert.Empty(t, index.frozenBricks)
+}
+
+// loadRelease loads the bricks a release froze in dir, as a board does.
+func loadRelease(dir, bricksDir *paths.Path) (*BricksIndex, error) {
+	loader, err := NewReleaseLoader(platform.Platform{}, dir, bricksDir)
+	if err != nil {
+		return nil, err
+	}
+	return loader.Load(), nil
 }
 
 func TestWriteFrozenBricksConfigRejectsBricksNotFromTheIndex(t *testing.T) {
@@ -551,7 +560,7 @@ func TestLoadReleaseInvalidFrozenConfig(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := paths.New(t.TempDir())
 			require.NoError(t, dir.Join(frozenBricksConfigFileName).WriteFile([]byte(content)))
-			_, err := LoadRelease(platform.Platform{}, dir, nil)
+			_, err := loadRelease(dir, nil)
 			require.ErrorContains(t, err, "invalid "+frozenBricksConfigFileName)
 		})
 	}
@@ -567,7 +576,7 @@ func TestFrozenBrickWithInstalledFiles(t *testing.T) {
 	// The installed copy declares another config: the frozen one counts.
 	writeInstalledBrick(t, bricksDir, "acme/hello/1.0.0", "id: acme:hello\nname: Installed\nvariables:\n  - name: OTHER\n")
 	writeInstalledBrick(t, bricksDir, "acme/hello/2.0.0", "id: acme:hello\nname: Newer\n")
-	index, err := LoadRelease(platform.Platform{}, dir, bricksDir)
+	index, err := loadRelease(dir, bricksDir)
 	require.NoError(t, err)
 
 	brick, found := index.FindBrick("acme:hello", "1.0.0")
@@ -1061,7 +1070,7 @@ func TestFindAppBrick(t *testing.T) {
 		platform:      platform.Platform{BoardName: "unoq"},
 		AppBricks:     []Brick{{ID: "acme:local", Name: "Local"}},
 		BuiltInBricks: []Brick{{ID: "arduino:builtin", Name: "Built-in"}},
-		// The configs a release froze, as LoadRelease reads them.
+		// The configs a release froze, as NewReleaseLoader reads them.
 		frozenBricks: []Brick{
 			{ID: "acme:hello", Name: "Hello", Source: Index, Version: "1.0.0"},
 			{ID: "acme:mic", Name: "Mic", Source: Index, Version: "1.0.0"},

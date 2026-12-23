@@ -279,8 +279,9 @@ handlers:
 	assert.Len(t, bricks.Bricks, 3)
 
 	// The board reads the frozen bricks back as the release ships them.
-	frozenBricks, err := bricksindex.LoadRelease(platform.Platform{}, prebuildDir, nil)
+	releaseLoader, err := bricksindex.NewReleaseLoader(platform.Platform{}, prebuildDir, nil)
 	require.NoError(t, err)
+	frozenBricks := releaseLoader.Load()
 	hello, found := frozenBricks.FindBrick("acme:hello", "1.0.0")
 	require.True(t, found)
 	assert.Equal(t, []bricksindex.BrickVariable{{Name: "GREETING", DefaultValue: "hi"}}, hello.Variables)

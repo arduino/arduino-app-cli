@@ -19,12 +19,13 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/platform"
 )
 
-// Loader loads the bricks index of a board.
+// Loader loads the bricks index of a board, or the one of a release.
 type Loader struct {
-	platform  platform.Platform
-	builtIn   []Brick
-	bricksDir *paths.Path
-	remoteDir *paths.Path
+	platform   platform.Platform
+	builtIn    []Brick
+	bricksDir  *paths.Path
+	remoteDir  *paths.Path
+	releaseDir *paths.Path
 }
 
 // NewLoader returns the loader of the bricks for platform: including built-in ones, the ones
@@ -37,16 +38,39 @@ func NewLoader(platform platform.Platform, assetDir, bricksDir, remoteDir *paths
 	return &Loader{platform: platform, builtIn: builtIn, bricksDir: bricksDir, remoteDir: remoteDir}, nil
 }
 
+// NewReleaseLoader returns the loader of the bricks a release froze.
+func NewReleaseLoader(platform platform.Platform, dir, bricksDir *paths.Path) (*Loader, error) {
+	loader, err := NewLoader(platform, dir, bricksDir, nil)
+	if err != nil {
+		return nil, err
+	}
+	// Load cannot fail: the frozen configs are checked here.
+	if _, err := loadFrozenBricks(platform, dir); err != nil {
+		return nil, err
+	}
+	loader.releaseDir = dir
+	return loader, nil
+}
+
 // Load returns the bricks index as it is now: a brick installed later is in the index of the next Load.
 // The same holds for the remote bricks index, if it is updated later.
 func (l *Loader) Load() *BricksIndex {
-	return &BricksIndex{
+	index := &BricksIndex{
 		BuiltInBricks: l.builtIn,
 		installed:     loadInstalledBricks(l.platform, l.bricksDir),
 		installedDir:  l.bricksDir,
 		remote:        loadRemoteBricks(l.remoteDir),
 		platform:      l.platform,
 	}
+	if l.releaseDir != nil {
+		frozen, err := loadFrozenBricks(l.platform, l.releaseDir)
+		if err != nil {
+			slog.Warn("cannot read the bricks the release froze", "error", err)
+		}
+		index.frozenBricks = frozen
+		index.remote = loadFrozenRemoteBricks(l.releaseDir)
+	}
+	return index
 }
 
 // loadBuiltInBricks reads the bricks list in path, keeping the bricks that support the board.

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 
 	"github.com/arduino/go-paths-helper"
 	yaml "github.com/goccy/go-yaml"
@@ -33,7 +34,7 @@ type frozenBricksConfig struct {
 }
 
 // WriteFrozenBricksConfig writes into dir the configs of the bricks installed from the bricks
-// index, each with the version it is installed in, as LoadRelease reads them back.
+// index, each with the version it is installed in, as NewReleaseLoader reads them back.
 func WriteFrozenBricksConfig(dir *paths.Path, bricks []Brick) error {
 	config := frozenBricksConfig{Bricks: make([]frozenBrick, 0, len(bricks))}
 	for _, brick := range bricks {
@@ -76,20 +77,15 @@ func LoadFrozenBricksIndex(dir *paths.Path) (*RemoteIndex, error) {
 	return parseRemoteIndex(data)
 }
 
-// LoadRelease reads the bricks a release froze in dir: the built-in ones of the bricks list,
-// and the configs of the ones from the bricks index.
-func LoadRelease(platform platform.Platform, dir, bricksDir *paths.Path) (*BricksIndex, error) {
-	loader, err := NewLoader(platform, dir, bricksDir, nil)
+// loadFrozenRemoteBricks reads the bricks of the index a release froze in dir: none if it is
+// missing or invalid.
+func loadFrozenRemoteBricks(dir *paths.Path) []RemoteBrick {
+	index, err := LoadFrozenBricksIndex(dir)
 	if err != nil {
-		return nil, err
+		slog.Warn("cannot read the bricks index the release froze", "error", err)
+		return nil
 	}
-	configs, err := loadFrozenBricks(platform, dir)
-	if err != nil {
-		return nil, err
-	}
-	index := loader.Load()
-	index.frozenBricks = configs
-	return index, nil
+	return index.Bricks
 }
 
 // loadFrozenBricks reads the configs frozen in dir. A missing file is a release without bricks

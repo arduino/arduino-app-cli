@@ -320,7 +320,11 @@ func (a *ArduinoApp) FindBrick(index *bricksindex.BricksIndex, id string) (*bric
 // The release ships only the configs of the bricks from the bricks index it is pinned to, and
 // they are the ones that count: their files are the ones installed in bricksDir, on the board.
 func (a *ArduinoApp) ReleaseBricks(bricksDir *paths.Path) (*bricksindex.BricksIndex, error) {
-	return bricksindex.LoadRelease(platform.Platform{}, a.ProvisioningStateDir(), bricksDir)
+	loader, err := bricksindex.NewReleaseLoader(platform.Platform{}, a.ProvisioningStateDir(), bricksDir)
+	if err != nil {
+		return nil, err
+	}
+	return loader.Load(), nil
 }
 
 func (a *ArduinoApp) AppComposeTemplateFilePath() *paths.Path {
