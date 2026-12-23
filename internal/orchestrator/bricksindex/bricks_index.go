@@ -153,6 +153,145 @@ func (b *BricksIndex) FindAppBrick(id, version string) (*Brick, AppBrickStatus) 
 	return brick, AppBrickInstalled
 }
 
+// BrickInfo is an entry of the catalog: the definition of a brick, if found locally (built-in,
+// the app's or installed), and its entry in the remote bricks index, if any.
+type BrickInfo struct {
+	Brick    *Brick
+	Remote   *RemoteBrick
+	Versions []BrickVersion
+	Orphan   bool
+}
+
+// ID returns the id of a brick that is found locally or in the remote bricks index.
+func (i BrickInfo) ID() string {
+	if i.Brick != nil {
+		return i.Brick.ID
+	}
+	return i.Remote.ID
+}
+
+// Source returns the source of the definition, Index for a brick found only in the remote bricks index.
+func (i BrickInfo) Source() Source {
+	if i.Brick != nil {
+		return i.Brick.Source
+	}
+	return Index
+}
+
+// Name returns the name of a brick that is found, of its definition if it is found locally.
+func (i BrickInfo) Name() string {
+	if i.Brick != nil {
+		return i.Brick.Name
+	}
+	return i.Remote.Name
+}
+
+// Catalog returns the bricks of ListBricks and the bricks of the remote bricks index that are not
+// listed, that contain every word of query, ignoring case, sorted by name. A brick installed from
+// the remote bricks index matches on its own fields and on the ones of its entry in the index.
+// The remote bricks must have a release that supports platform.
+func (b *BricksIndex) Catalog(query string, platform platform.Platform) []BrickInfo {
+	res := []BrickInfo{}
+	listed := make(map[string]bool)
+	for _, brick := range b.ListBricks() {
+		listed[brick.ID] = true
+		info := b.localInfo(brick, platform)
+		fields := []string{brick.ID, brick.Name, brick.Namespace, brick.Author, brick.Description}
+		if r := info.Remote; r != nil {
+			fields = append(fields, r.ID, r.Name, r.Namespace, r.Author, r.Description)
+		}
+		if MatchesQuery(query, fields...) {
+			res = append(res, info)
+		}
+	}
+	for _, remote := range b.Remote().Search(query, platform) {
+		if !listed[remote.ID] {
+			res = append(res, remoteInfo(remote, platform))
+		}
+	}
+	slices.SortFunc(res, func(a, b BrickInfo) int {
+		return cmp.Or(strings.Compare(a.Name(), b.Name()), strings.Compare(a.ID(), b.ID()))
+	})
+	return res
+}
+
+// CatalogBrick returns the brick of Catalog with the given id, if any.
+func (b *BricksIndex) CatalogBrick(id string, platform platform.Platform) (BrickInfo, bool) {
+	if brick, found := b.FindBrickByID(id); found {
+		return b.localInfo(*brick, platform), true
+	}
+	remote, err := b.Remote().FindBrick(id)
+	if err != nil || remote.Latest(platform) == nil {
+		return BrickInfo{}, false
+	}
+	return remoteInfo(remote, platform), true
+}
+
+// ResolveAppBrick returns a brick of an app, in the version the app pins it to, as FindAppBrick.
+// If it is not found locally, it returns its entry in the remote bricks index with status
+// AppBrickNotInstalled, or AppBrickNotFound if it is not there either.
+func (b *BricksIndex) ResolveAppBrick(id, version string) (*Brick, *RemoteBrick, AppBrickStatus) {
+	brick, status := b.FindAppBrick(id, version)
+	if status != AppBrickNotFound {
+		return brick, nil, status
+	}
+	remote, err := b.Remote().FindBrick(id)
+	if err != nil {
+		return nil, nil, AppBrickNotFound
+	}
+	return nil, remote, AppBrickNotInstalled
+}
+
+// localInfo returns the info of a brick found locally. A brick installed from the remote bricks
+// index has its entry in it, its versions and the orphan flag.
+func (b *BricksIndex) localInfo(brick Brick, platform platform.Platform) BrickInfo {
+	info := BrickInfo{Brick: &brick}
+	if !brick.Source.IsIndex() {
+		return info
+	}
+	var releases []*RemoteRelease
+	if remote, err := b.Remote().FindBrick(brick.ID); err == nil {
+		info.Remote = remote
+		releases = remote.SupportedReleases(platform)
+	}
+	info.Orphan = b.Remote().IsOrphan(brick)
+	info.Versions = mergeVersions(b.InstalledVersions(brick.ID), releases)
+	return info
+}
+
+// remoteInfo returns the info of a brick of the remote bricks index that is not installed: its
+// versions are the releases for the board, from the newest.
+func remoteInfo(remote *RemoteBrick, platform platform.Platform) BrickInfo {
+	return BrickInfo{Remote: remote, Versions: mergeVersions(nil, remote.SupportedReleases(platform))}
+}
+
+// mergeVersions merges the installed versions and the releases in the index for the board, sorted
+// from the newest. A version in both lists keeps the spelling and the size of the release.
+// Installed versions that are not valid are skipped. releases are nil if the brick is not in the index.
+func mergeVersions(installed []string, released []*RemoteRelease) []BrickVersion {
+	versionsCatalog := make([]BrickVersion, len(released))
+	for i, release := range released {
+		versionsCatalog[i] = BrickVersion{Version: release.Version.String(), Size: release.Size}
+	}
+
+	for _, v := range installed {
+		version, err := semver.Parse(v)
+		if err != nil {
+			continue
+		}
+		isVersionInstalled := func(r BrickVersion) bool { return semver.MustParse(r.Version).Equal(version) }
+		if i := slices.IndexFunc(versionsCatalog, isVersionInstalled); i != -1 {
+			versionsCatalog[i].Installed = true
+		} else {
+			versionsCatalog = append(versionsCatalog, BrickVersion{Version: v, Installed: true, Orphan: true})
+		}
+	}
+	slices.SortFunc(versionsCatalog, func(a, b BrickVersion) int {
+		return semver.MustParse(b.Version).CompareTo(semver.MustParse(a.Version))
+	})
+	return versionsCatalog
+}
+
 // ListBricks returns the bricks of the app, the built-in ones and the installed ones, sorted by name.
 // TODO: use iterator instead of returning a slice
 func (b *BricksIndex) ListBricks() []Brick {

@@ -8,6 +8,7 @@ package bricksindex
 import (
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/arduino/go-paths-helper"
@@ -16,6 +17,7 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.bug.st/f"
 	semver "go.bug.st/relaxed-semver"
 
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/peripherals"
@@ -1324,4 +1326,160 @@ func TestBricksIndexRemote(t *testing.T) {
 	remote := (&BricksIndex{}).Remote()
 	require.NotNil(t, remote)
 	require.Empty(t, remote.Bricks)
+}
+
+func TestMergeVersions(t *testing.T) {
+	v := semver.MustParse
+	releases := []*RemoteRelease{{Version: v("1.0.0"), Size: 100}, {Version: v("1.2.0"), Size: 120}} // from the oldest, as SupportedReleases
+
+	t.Run("not installed lists the releases from the newest", func(t *testing.T) {
+		require.Equal(t, []BrickVersion{
+			{Version: "1.2.0", Size: 120},
+			{Version: "1.0.0", Size: 100},
+		}, mergeVersions(nil, releases))
+	})
+
+	t.Run("installed versions are marked, also the ones not released", func(t *testing.T) {
+		require.Equal(t, []BrickVersion{
+			{Version: "1.2.0", Size: 120},
+			{Version: "1.0.0", Installed: true, Size: 100},
+			{Version: "0.9.0", Installed: true, Orphan: true},
+		}, mergeVersions([]string{"1.0.0", "0.9.0"}, releases))
+	})
+
+	t.Run("equal versions are merged, keeping the one of the index", func(t *testing.T) {
+		require.Equal(t, []BrickVersion{
+			{Version: "1.2.0", Installed: true, Size: 120},
+			{Version: "1.0.0", Size: 100},
+		}, mergeVersions([]string{"1.2"}, releases))
+	})
+
+	t.Run("an installed version newer than the releases comes first", func(t *testing.T) {
+		require.Equal(t, []BrickVersion{
+			{Version: "2.0.0", Installed: true, Orphan: true},
+			{Version: "1.2.0", Size: 120},
+			{Version: "1.0.0", Installed: true, Size: 100},
+		}, mergeVersions([]string{"2.0.0", "1.0.0"}, releases))
+	})
+
+	t.Run("a brick not in the index has only its installed versions, all orphan", func(t *testing.T) {
+		require.Equal(t, []BrickVersion{
+			{Version: "1.0.0", Installed: true, Orphan: true},
+		}, mergeVersions([]string{"1.0.0"}, nil))
+	})
+
+	t.Run("invalid versions are skipped", func(t *testing.T) {
+		require.Equal(t, []BrickVersion{
+			{Version: "1.0.0", Installed: true, Orphan: true},
+		}, mergeVersions([]string{"1.0.0", "not-a-version"}, nil))
+	})
+}
+
+// catalogIndex is an index with a brick of every source: built-in, local, installed (one of them
+// no longer in the remote bricks index) and only in the remote bricks index.
+func catalogIndex(t *testing.T) *BricksIndex {
+	bricksDir := paths.New(t.TempDir())
+	writeInstalledBrick(t, bricksDir, "acme/weather/1.0.0", "id: acme:weather\nname: Weather\n")
+	writeInstalledBrick(t, bricksDir, "acme/old/1.0.0", "id: acme:old\nname: Old\n")
+	release := func(version string, boards ...string) RemoteRelease {
+		return RemoteRelease{Version: semver.MustParse(version), Size: 10, SupportedBoards: boards}
+	}
+	unoq := platform.Platform{BoardName: "unoq"}
+	return &BricksIndex{
+		BuiltInBricks: []Brick{{ID: "arduino:camera", Name: "Camera", Source: BuiltIn}},
+		AppBricks:     []Brick{{ID: "my_local", Name: "Local", Source: Local}},
+		installed:     loadInstalledBricks(unoq, bricksDir),
+		remote: []RemoteBrick{
+			{ID: "acme:weather", Name: "Weather", Description: "forecast", Releases: []RemoteRelease{release("1.0.0"), release("1.2.0")}},
+			{ID: "acme:radio", Name: "Radio", Releases: []RemoteRelease{release("0.1.0")}},
+			{ID: "acme:audio", Name: "Audio", Releases: []RemoteRelease{release("1.0.0", "ventunoq")}},
+		},
+		platform: unoq,
+	}
+}
+
+// describe returns the id, the source, the orphan flag and the versions of a brick of the catalog,
+// with a * for the installed ones.
+func describe(info BrickInfo) string {
+	versions := make([]string, len(info.Versions))
+	for i, v := range info.Versions {
+		versions[i] = v.Version
+		if v.Installed {
+			versions[i] += "*"
+		}
+	}
+	return fmt.Sprintf("%s %s orphan=%v [%s]", info.ID(), info.Source(), info.Orphan, strings.Join(versions, " "))
+}
+
+func TestCatalog(t *testing.T) {
+	index := catalogIndex(t)
+	unoq := platform.Platform{BoardName: "unoq"}
+
+	require.Equal(t, []string{
+		"arduino:camera builtin orphan=false []",
+		"my_local local orphan=false []",
+		"acme:old index orphan=true [1.0.0*]",
+		"acme:radio index orphan=false [0.1.0]",
+		"acme:weather index orphan=false [1.2.0 1.0.0*]",
+	}, f.Map(index.Catalog("", unoq), describe), "sorted by name; acme:audio has no release for the board")
+
+	// An installed brick matches on its entry in the remote bricks index too.
+	require.Equal(t, []string{"acme:weather index orphan=false [1.2.0 1.0.0*]"}, f.Map(index.Catalog("forecast", unoq), describe))
+	require.Equal(t, []string{"acme:radio index orphan=false [0.1.0]"}, f.Map(index.Catalog("radio", unoq), describe))
+	require.Empty(t, index.Catalog("nothing", unoq))
+
+	weather := index.Catalog("weather", unoq)[0]
+	require.Equal(t, "Weather", weather.Brick.Name)
+	require.Equal(t, "forecast", weather.Remote.Description)
+}
+
+func TestCatalogBrick(t *testing.T) {
+	index := catalogIndex(t)
+	unoq := platform.Platform{BoardName: "unoq"}
+
+	weather, found := index.CatalogBrick("acme:weather", unoq)
+	require.True(t, found)
+	require.Equal(t, "acme:weather index orphan=false [1.2.0 1.0.0*]", describe(weather))
+	require.NotNil(t, weather.Brick)
+	require.NotNil(t, weather.Remote)
+
+	radio, found := index.CatalogBrick("acme:radio", unoq)
+	require.True(t, found)
+	require.Nil(t, radio.Brick, "not installed")
+	require.Equal(t, "acme:radio index orphan=false [0.1.0]", describe(radio))
+
+	_, found = index.CatalogBrick("acme:audio", unoq)
+	require.False(t, found, "no release for the board")
+	_, found = index.CatalogBrick("acme:missing", unoq)
+	require.False(t, found)
+}
+
+func TestResolveAppBrick(t *testing.T) {
+	index := catalogIndex(t)
+	tests := []struct {
+		id, version string
+		want        string // name, source and status
+	}{
+		{"arduino:camera", "", "Camera builtin installed"},
+		{"my_local", "", "Local local installed"},
+		{"acme:weather", "1.0.0", "Weather index installed"},
+		{"acme:weather", "1.2.0", "remote:Weather index not_installed"}, // a version that is not installed
+		{"acme:radio", "", "remote:Radio index not_installed"},
+		{"acme:missing", "", "  not_found"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id+"@"+tt.version, func(t *testing.T) {
+			brick, remote, status := index.ResolveAppBrick(tt.id, tt.version)
+			var name string
+			var source Source
+			switch {
+			case brick != nil:
+				name, source = brick.Name, brick.Source
+				require.Nil(t, remote)
+			case remote != nil:
+				name, source = "remote:"+remote.Name, Index
+			}
+			require.Equal(t, tt.want, fmt.Sprintf("%s %s %s", name, source, status))
+		})
+	}
 }
