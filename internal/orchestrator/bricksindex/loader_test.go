@@ -6,7 +6,6 @@
 package bricksindex
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/arduino/go-paths-helper"
@@ -26,15 +25,6 @@ func writeInstalledBrick(t *testing.T, bricksDir *paths.Path, folder, config str
 		require.NoError(t, srcDir.MkdirAll())
 		require.NoError(t, srcDir.Join(brickConfigFileName).WriteFile([]byte(config)))
 	}
-}
-
-// versionsOf returns the versions of the brick, comma separated.
-func versionsOf(b Brick) string {
-	versions := make([]string, len(b.Versions))
-	for i, v := range b.Versions {
-		versions[i] = v.Version
-	}
-	return strings.Join(versions, ",")
 }
 
 func TestInstalledBricks(t *testing.T) {
@@ -57,11 +47,11 @@ func TestInstalledBricks(t *testing.T) {
 	got := make([]string, 0, len(installed))
 	for _, b := range installed {
 		require.Equal(t, Index, b.Source)
-		got = append(got, b.ID+"@"+versionsOf(b)+" "+b.Name)
+		got = append(got, b.ID+"@"+b.Version+" "+b.Name)
 	}
 	require.Equal(t, []string{
 		"acme:audio@1.0.0 Audio",
-		"acme:camera@1.10.0,1.2.0 Camera",
+		"acme:camera@1.10.0 Camera",
 	}, got)
 	audioDir := bricksDir.Join("acme", "audio", "1.0.0")
 	require.Equal(t, audioDir.Join("src", "acme", "audio").String(), installed[0].FullPath.String())
@@ -90,7 +80,7 @@ func TestBricksIndexInstalledBricks(t *testing.T) {
 	t.Run("latest supported version", func(t *testing.T) {
 		brick, ok := index.FindBrickByID("acme:camera")
 		require.True(t, ok)
-		require.Equal(t, "1.10.0", brick.Versions[0].Version)
+		require.Equal(t, "1.10.0", brick.Version)
 		require.Equal(t, Index, brick.Source)
 	})
 
@@ -109,16 +99,22 @@ func TestBricksIndexInstalledBricks(t *testing.T) {
 		bricks := index.ListBricks()
 		got := make([]string, 0, len(bricks))
 		for _, b := range bricks {
-			got = append(got, b.ID+"@"+versionsOf(b))
+			got = append(got, b.ID+"@"+b.Version)
 		}
-		require.Equal(t, []string{"arduino:builtin@", "acme:camera@1.10.0,1.2.0"}, got)
+		require.Equal(t, []string{"arduino:builtin@", "acme:camera@1.10.0"}, got)
+	})
+
+	t.Run("installed versions", func(t *testing.T) {
+		require.Equal(t, []string{"1.10.0", "1.2.0"}, index.InstalledVersions("acme:camera"), "2.0.0 does not support the board")
+		require.Empty(t, index.InstalledVersions("acme:other_board"))
+		require.Empty(t, index.InstalledVersions("acme:missing"))
 	})
 
 	t.Run("all installed versions", func(t *testing.T) {
 		bricks := index.AllInstalledBricks()
 		got := make([]string, 0, len(bricks))
 		for _, b := range bricks {
-			got = append(got, b.ID+"@"+b.Versions[0].Version)
+			got = append(got, b.ID+"@"+b.Version)
 		}
 		require.Equal(t, []string{
 			"acme:camera@1.2.0", "acme:camera@1.10.0", "acme:camera@2.0.0",

@@ -153,7 +153,7 @@ func Install(ctx context.Context, config downloader.Config, bricksDir *paths.Pat
 		if err != nil {
 			return InstallResult{}, fmt.Errorf("brick %s: %w", ref, err)
 		}
-		extracted.Versions = []BrickVersion{{Version: release.Version.String(), Installed: true}}
+		extracted.Version = release.Version.String()
 		if err := prepare(extracted); err != nil {
 			return InstallResult{}, fmt.Errorf("installing brick %s: %w", ref, err)
 		}

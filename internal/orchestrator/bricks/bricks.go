@@ -84,7 +84,8 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 	res := BrickListResult{Bricks: []BrickListItem{}}
 	installed := make(map[string]bool)
 
-	for _, brick := range s.bricksLoader.Load().ListBricks() {
+	bricksIndex := s.bricksLoader.Load()
+	for _, brick := range bricksIndex.ListBricks() {
 		installed[brick.ID] = true
 		fields := []string{brick.ID, brick.Name, brick.Namespace, brick.Author, brick.Description}
 		var releases []*bricksindex.RemoteRelease
@@ -111,7 +112,7 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 		}
 		if brick.Source.IsIndex() {
 			item.Orphan = s.remoteIndex.IsOrphan(brick)
-			item.Versions = mergeVersions(brick.Versions, releases)
+			item.Versions = mergeVersions(bricksIndex.InstalledVersions(brick.ID), releases)
 		}
 		res.Bricks = append(res.Bricks, item)
 	}
@@ -144,14 +145,14 @@ func (s *Service) Search(query string, platform platform.Platform) BrickListResu
 // mergeVersions merges the installed versions and the releases in the index for the board, sorted
 // from the newest. A version in both lists keeps the spelling and the size of the release.
 // Installed versions that are not valid are skipped. releases are nil if the brick is not in the index.
-func mergeVersions(installed []BrickVersion, released []*bricksindex.RemoteRelease) []BrickVersion {
+func mergeVersions(installed []string, released []*bricksindex.RemoteRelease) []BrickVersion {
 	versionsCatalog := make([]BrickVersion, len(released))
 	for i, release := range released {
 		versionsCatalog[i] = BrickVersion{Version: release.Version.String(), Size: release.Size}
 	}
 
 	for _, v := range installed {
-		version, err := semver.Parse(v.Version)
+		version, err := semver.Parse(v)
 		if err != nil {
 			continue
 		}
@@ -159,7 +160,7 @@ func mergeVersions(installed []BrickVersion, released []*bricksindex.RemoteRelea
 		if i := slices.IndexFunc(versionsCatalog, isVersionInstalled); i != -1 {
 			versionsCatalog[i].Installed = true
 		} else {
-			versionsCatalog = append(versionsCatalog, BrickVersion{Version: v.Version, Installed: true, Orphan: true})
+			versionsCatalog = append(versionsCatalog, BrickVersion{Version: v, Installed: true, Orphan: true})
 		}
 	}
 	slices.SortFunc(versionsCatalog, func(a, b BrickVersion) int {
@@ -211,7 +212,7 @@ func (s *Service) AppBrickInstancesList(a *app.ArduinoApp) AppBrickInstancesResu
 			License:         brick.License,
 			Status:          string(status),
 			Source:          brick.Source,
-			Version:         brick.Version(),
+			Version:         brick.Version,
 			RequireModel:    brick.RequireModel,
 			ModelID:         modelid.Encode(cmp.Or(brickInstance.Model, brick.ModelName)),
 			Variables:       variablesMap,
@@ -294,7 +295,7 @@ func (s *Service) AppBrickInstanceDetails(ctx context.Context, a *app.ArduinoApp
 		License:          brick.License,
 		Status:           string(status),
 		Source:           brick.Source,
-		Version:          brick.Version(),
+		Version:          brick.Version,
 		RequireModel:     brick.RequireModel,
 		Variables:        variables,
 		ConfigVariables:  configVariables,
@@ -335,7 +336,8 @@ func getInstanceBrickConfigVariableDetails(
 
 func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appid.Provider,
 	cfg config.Configuration, platform platform.Platform) (BrickDetailsResult, error) {
-	brick, found := s.bricksLoader.Load().FindBrickByID(id)
+	bricksIndex := s.bricksLoader.Load()
+	brick, found := bricksIndex.FindBrickByID(id)
 	if !found {
 		remoteBrick, err := s.remoteIndex.FindBrick(id)
 		if err != nil {
@@ -394,7 +396,7 @@ func (s *Service) BricksDetails(ctx context.Context, id string, idProvider *appi
 			releases = remoteBrick.SupportedReleases(platform)
 		}
 		orphan = s.remoteIndex.IsOrphan(*brick)
-		versions = mergeVersions(brick.Versions, releases)
+		versions = mergeVersions(bricksIndex.InstalledVersions(brick.ID), releases)
 	}
 	codeExamples := getBrickExamplesInfo(idProvider, examplesDir)
 

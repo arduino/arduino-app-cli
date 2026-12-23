@@ -497,9 +497,8 @@ func TestLoadBrickYamlBrickIndex(t *testing.T) {
 func TestLoadRelease(t *testing.T) {
 	dir := paths.New(t.TempDir())
 	require.NoError(t, WriteBricksList(dir, []Brick{{ID: "arduino:web_ui", Name: "Web UI"}}))
-	installed := []BrickVersion{{Version: "1.2.0", Installed: true}}
 	require.NoError(t, WriteFrozenBricksConfig(dir, []Brick{{
-		ID: "acme:hello", Name: "Hello", Source: Index, Versions: installed,
+		ID: "acme:hello", Name: "Hello", Source: Index, Version: "1.2.0",
 		Variables: []BrickVariable{{Name: "GREETING", DefaultValue: "hi"}, {Name: "TOKEN", Secret: true}},
 	}}))
 
@@ -520,7 +519,7 @@ func TestLoadRelease(t *testing.T) {
 	assert.Equal(t, "Hello", brick.Name)
 	assert.Equal(t, Index, brick.Source)
 	assert.Equal(t, "acme", brick.Namespace)
-	assert.Equal(t, []BrickVersion{{Version: "1.2.0"}}, brick.Versions, "a frozen config is not installed")
+	assert.Equal(t, "1.2.0", brick.Version)
 	assert.Equal(t, []BrickVariable{{Name: "GREETING", DefaultValue: "hi"}, {Name: "TOKEN", Secret: true}}, brick.Variables)
 	assert.Nil(t, brick.FullPath, "a frozen config comes without files")
 	_, found = index.FindBrick("acme:hello", "1.0.0")
@@ -559,7 +558,7 @@ func TestLoadReleaseInvalidFrozenConfig(t *testing.T) {
 func TestFrozenBrickWithInstalledFiles(t *testing.T) {
 	dir := paths.New(t.TempDir())
 	require.NoError(t, WriteFrozenBricksConfig(dir, []Brick{{
-		ID: "acme:hello", Name: "Frozen", Source: Index, Versions: []BrickVersion{{Version: "1.0.0", Installed: true}},
+		ID: "acme:hello", Name: "Frozen", Source: Index, Version: "1.0.0",
 		Variables: []BrickVariable{{Name: "GREETING", DefaultValue: "hi"}},
 	}}))
 	bricksDir := paths.New(t.TempDir())
@@ -574,7 +573,7 @@ func TestFrozenBrickWithInstalledFiles(t *testing.T) {
 	assert.Equal(t, "Frozen", brick.Name)
 	assert.Equal(t, []BrickVariable{{Name: "GREETING", DefaultValue: "hi"}}, brick.Variables)
 	assert.Equal(t, bricksDir.Join("acme", "hello", "1.0.0", releaseSrcDir, "acme", "hello"), brick.FullPath, "the files are of the installed version")
-	assert.Equal(t, []BrickVersion{{Version: "1.0.0", Installed: true}}, brick.Versions)
+	assert.Equal(t, "1.0.0", brick.Version)
 	assert.True(t, brick.Source.IsIndex())
 	assert.True(t, index.IsInstalled("acme:hello", "1.0.0"))
 
@@ -1062,8 +1061,8 @@ func TestFindAppBrick(t *testing.T) {
 		BuiltInBricks: []Brick{{ID: "arduino:builtin", Name: "Built-in"}},
 		// The configs a release froze, as LoadRelease reads them.
 		frozenBricks: []Brick{
-			{ID: "acme:hello", Name: "Hello", Source: Index, Versions: []BrickVersion{{Version: "1.0.0"}}},
-			{ID: "acme:mic", Name: "Mic", Source: Index, Versions: []BrickVersion{{Version: "1.0.0"}}},
+			{ID: "acme:hello", Name: "Hello", Source: Index, Version: "1.0.0"},
+			{ID: "acme:mic", Name: "Mic", Source: Index, Version: "1.0.0"},
 		},
 		installed: loadInstalledBricks(platform.Platform{BoardName: "unoq"}, bricksDir),
 	}
@@ -1150,7 +1149,7 @@ func TestCheckAppBrick(t *testing.T) {
 				return
 			}
 			require.NotNil(t, brick)
-			require.Equal(t, test.want, brick.Name+"@"+brick.Version())
+			require.Equal(t, test.want, brick.Name+"@"+brick.Version)
 		})
 	}
 }
@@ -1247,11 +1246,7 @@ func TestFindBrick(t *testing.T) {
 				return
 			}
 			require.True(t, found)
-			var version string
-			if len(brick.Versions) > 0 {
-				version = brick.Versions[0].Version
-			}
-			require.Equal(t, test.want, brick.Name+"@"+version)
+			require.Equal(t, test.want, brick.Name+"@"+brick.Version)
 		})
 	}
 }

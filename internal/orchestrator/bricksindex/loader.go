@@ -127,7 +127,7 @@ func loadInstalledBricks(platform platform.Platform, bricksDir *paths.Path) []Br
 				slog.Warn("skipping invalid installed brick", "path", brickDir, "error", err)
 				continue
 			}
-			brick.Versions = []BrickVersion{{Version: version.String(), Installed: true}}
+			brick.Version = version.String()
 			res = append(res, brick)
 		}
 	}

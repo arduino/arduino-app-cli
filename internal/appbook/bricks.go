@@ -31,15 +31,15 @@ func InstalledBrickImages(cfg config.Configuration, bricksIndex *bricksindex.Bri
 	}
 	res := map[string][]string{}
 	for _, brick := range bricksIndex.AllInstalledBricks() {
-		if brick.ID != id || !wanted[brick.Versions[0].Version] {
+		if brick.ID != id || !wanted[brick.Version] {
 			continue
 		}
 		images, err := brick.ComposeImages()
 		if err != nil {
-			warn(fmt.Sprintf("the images of %s@%s are not removed: %v", id, brick.Versions[0].Version, err))
+			warn(fmt.Sprintf("the images of %s@%s are not removed: %v", id, brick.Version, err))
 			continue
 		}
-		res[brick.Versions[0].Version] = images
+		res[brick.Version] = images
 	}
 	return res, nil
 }

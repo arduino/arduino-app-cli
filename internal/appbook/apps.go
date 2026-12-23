@@ -247,7 +247,7 @@ func AppDetails(
 			res.Source = bi.Source
 			res.Category = bi.Category
 			res.RequireModel = bi.RequireModel
-			res.Version = bi.Version()
+			res.Version = bi.Version
 			return res
 		}),
 	}, nil

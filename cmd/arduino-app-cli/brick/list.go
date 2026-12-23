@@ -29,12 +29,17 @@ func newBricksListCmd() *cobra.Command {
 }
 
 func bricksListHandler() {
-	res := servicelocator.GetBricksIndex().ListBricks()
-	feedback.PrintResult(brickListResult{Bricks: res})
+	bricksIndex := servicelocator.GetBricksIndex()
+	res := brickListResult{Bricks: bricksIndex.ListBricks(), installedVersions: map[string][]string{}}
+	for _, brick := range res.Bricks {
+		res.installedVersions[brick.ID] = bricksIndex.InstalledVersions(brick.ID)
+	}
+	feedback.PrintResult(res)
 }
 
 type brickListResult struct {
-	Bricks []bricksindex.Brick
+	Bricks            []bricksindex.Brick
+	installedVersions map[string][]string
 }
 
 func (r brickListResult) String() string {
@@ -47,24 +52,18 @@ func (r brickListResult) String() string {
 			brick.ID,
 			brick.Name,
 			brick.Author,
-			versionsColumns(brick),
+			versionsColumns(brick, r.installedVersions[brick.ID]),
 		})
 	}
 	return t.Render()
 }
 
 // versionsColumns returns the installed versions of the brick or "builtin".
-func versionsColumns(brick bricksindex.Brick) string {
+func versionsColumns(brick bricksindex.Brick, installedVersions []string) string {
 	if brick.Source.IsBuiltIn() {
 		return "builtin"
 	}
-	var versions []string
-	for _, v := range brick.Versions {
-		if v.Installed {
-			versions = append(versions, v.Version)
-		}
-	}
-	return strings.Join(versions, ", ")
+	return strings.Join(installedVersions, ", ")
 }
 
 func (r brickListResult) Data() any {

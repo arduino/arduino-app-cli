@@ -217,7 +217,7 @@ func (b *BricksIndex) IsInstalled(id, version string) bool {
 // findFrozenBrick returns the frozen config of the brick in the given version.
 func (b *BricksIndex) findFrozenBrick(id string, v *semver.Version) (Brick, bool) {
 	idx := slices.IndexFunc(b.frozenBricks, func(brick Brick) bool {
-		frozen, err := semver.Parse(brick.Version())
+		frozen, err := semver.Parse(brick.Version)
 		return brick.ID == id && err == nil && frozen.Equal(v)
 	})
 	if idx == -1 {
@@ -230,7 +230,7 @@ func (b *BricksIndex) findFrozenBrick(id string, v *semver.Version) (Brick, bool
 // version it is pinned to is installed. The config is the frozen one even if the installed
 // copy declares another: the release runs as the app it was built from.
 func (b *BricksIndex) withInstalledFiles(frozen Brick) Brick {
-	v, err := semver.Parse(frozen.Version())
+	v, err := semver.Parse(frozen.Version)
 	if err != nil {
 		return frozen
 	}
@@ -244,7 +244,6 @@ func (b *BricksIndex) withInstalledFiles(frozen Brick) Brick {
 	frozen.ExamplesPath = installed.ExamplesPath
 	frozen.DocsAPIPath = installed.DocsAPIPath
 	frozen.containerPorts = installed.containerPorts
-	frozen.Versions = installed.Versions
 	return frozen
 }
 
@@ -268,25 +267,25 @@ func (b *BricksIndex) AllInstalledBricks() []Brick {
 	return slices.Clone(b.installed)
 }
 
-// findInstalledBrick returns the installed brick with every installed version that supports the board.
-// The files are of the latest one. Versions that are not valid installed bricks are skipped.
+// findInstalledBrick returns the latest installed version of the brick that supports the board.
 func (b *BricksIndex) findInstalledBrick(id string) (Brick, bool) {
-	var res Brick
-	var installed []BrickVersion
 	for _, brick := range slices.Backward(b.installed) {
-		if brick.ID != id || !brick.SupportsBoard(b.platform) {
-			continue
+		if brick.ID == id && brick.SupportsBoard(b.platform) {
+			return brick, true
 		}
-		if installed == nil {
-			res = brick
+	}
+	return Brick{}, false
+}
+
+// InstalledVersions returns the installed versions of the brick that support the board, from the newest.
+func (b *BricksIndex) InstalledVersions(id string) []string {
+	var res []string
+	for _, brick := range slices.Backward(b.installed) {
+		if brick.ID == id && brick.SupportsBoard(b.platform) {
+			res = append(res, brick.Version)
 		}
-		installed = append(installed, BrickVersion{Version: brick.Version(), Installed: true})
 	}
-	if installed == nil {
-		return Brick{}, false
-	}
-	res.Versions = installed
-	return res, true
+	return res
 }
 
 // findInstalledVersion returns the installed brick in the given version, if it supports the board.
@@ -296,7 +295,7 @@ func (b *BricksIndex) findInstalledVersion(id string, v *semver.Version) (*Brick
 		if brick.ID != id {
 			continue
 		}
-		if installed, err := semver.Parse(brick.Version()); err != nil || !installed.Equal(v) {
+		if installed, err := semver.Parse(brick.Version); err != nil || !installed.Equal(v) {
 			continue
 		}
 		if !brick.SupportsBoard(b.platform) {
@@ -315,15 +314,6 @@ type BrickVersion struct {
 	Size int64 `json:"size,omitempty"`
 	// Orphan reports whether the version is installed but no longer released in the index.
 	Orphan bool `json:"orphan"`
-}
-
-// Version returns the version the files of the brick are of, empty if it is not installed from
-// the remote bricks index.
-func (b Brick) Version() string {
-	if len(b.Versions) == 0 {
-		return ""
-	}
-	return b.Versions[0].Version
 }
 
 type BrickVariable struct {
@@ -402,8 +392,7 @@ type Brick struct {
 
 	Source    Source `yaml:"-"`
 	Namespace string `yaml:"-"`
-	// Versions are sorted from the newest; the files of the brick are of the first one.
-	Versions []BrickVersion `yaml:"-"`
+	Version   string `yaml:"-"`
 
 	FullPath     *paths.Path `yaml:"-"`
 	ComposeFile  *paths.Path `yaml:"-"` // brick_compose.yaml file path, optional

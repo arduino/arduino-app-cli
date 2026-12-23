@@ -40,7 +40,7 @@ func WriteFrozenBricksConfig(dir *paths.Path, bricks []Brick) error {
 		if !brick.Source.IsIndex() {
 			return fmt.Errorf("brick %q is not installed from the bricks index", brick.ID)
 		}
-		config.Bricks = append(config.Bricks, frozenBrick{Brick: brick, Version: brick.Version()})
+		config.Bricks = append(config.Bricks, frozenBrick{Brick: brick, Version: brick.Version})
 	}
 	data, err := yaml.Marshal(config)
 	if err != nil {
@@ -120,7 +120,7 @@ func loadFrozenBricks(platform platform.Platform, dir *paths.Path) ([]Brick, err
 		}
 		brick.Source = Index
 		brick.Namespace = namespace
-		brick.Versions = []BrickVersion{{Version: frozen.Version}}
+		brick.Version = frozen.Version
 		brick.resolveModel(platform)
 		if brick.SupportsBoard(platform) {
 			bricks = append(bricks, brick)
