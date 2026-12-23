@@ -45,7 +45,7 @@ func (s *Service) ListUpgradablePackages(ctx context.Context, matcher func(updat
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
-	// Attempt to fix dpkg database in case an upgrade was interrupted in the middle.
+	// Attempt to fix dpkg database in case an update was interrupted in the middle.
 	if err := runDpkgConfigureCommand(ctx); err != nil {
 		slog.Warn("error running dpkg configure command, skipped", "error", err)
 	}
@@ -56,7 +56,7 @@ func (s *Service) ListUpgradablePackages(ctx context.Context, matcher func(updat
 	}
 
 	// Probe the lock here so a held lock is reported now, instead of later in
-	// Upgrade, where apt may block for a long time (e.g. lock::timeout=-1).
+	// Update, where apt may block for a long time (e.g. lock::timeout=-1).
 	if err := checkAptLockHeld(ctx); err != nil {
 		return nil, err
 	}
@@ -80,8 +80,8 @@ const (
 )
 
 // UpgradePackages upgrades the specified packages using the `apt-get upgrade` command.
-// It publishes events to subscribers during the upgrade process.
-// It returns an error if the upgrade is already in progress or if the upgrade command fails.
+// It publishes events to subscribers during the update process.
+// It returns an error if the update is already in progress or if the update command fails.
 func (s *Service) UpgradePackages(ctx context.Context, packages []update.PackageInfo, eventCB update.EventCallback) error {
 	s.lock.Lock()
 	defer s.lock.Unlock()
@@ -164,7 +164,7 @@ func (s *Service) UpgradePackages(ctx context.Context, packages []update.Package
 	return nil
 }
 
-// runDpkgConfigureCommand is need in case an upgrade was interrupted in the middle
+// runDpkgConfigureCommand is need in case an update was interrupted in the middle
 // and the dpkg database is in an inconsistent state.
 func runDpkgConfigureCommand(ctx context.Context) error {
 	cmd, err := sudo.DpkgConfigure.Process()
@@ -242,7 +242,7 @@ func runAptUpgradeCommand(ctx context.Context, names []string, onLine func(strin
 		"-o", "Acquire::Retries=3",
 		"-o", "Acquire::http::Timeout=30",
 		"-o", "Acquire::https::Timeout=30",
-		// A changed conffile must not open a prompt and stop the upgrade.
+		// A changed conffile must not open a prompt and stop the update.
 		"-o", "Dpkg::Options::=--force-confdef",
 		"-o", "Dpkg::Options::=--force-confold",
 	}
@@ -369,8 +369,8 @@ func cleanupDockerContainers(ctx context.Context) iter.Seq2[string, error] {
 	}
 }
 
-// listUpgradablePackages returns the packages a dry-run upgrade would install:
-// packages apt holds back as not installable are left out, an upgrade that needs a
+// listUpgradablePackages returns the packages a dry-run update would install:
+// packages apt holds back as not installable are left out, an update that needs a
 // new dependency is kept in, and nothing is ever removed.
 func listUpgradablePackages(ctx context.Context, matcher func(update.UpgradablePackage) bool) ([]update.UpgradablePackage, error) {
 	simulateUpgrade, err := paths.NewProcess(nil, "apt-get", "-s", "upgrade", "--with-new-pkgs")

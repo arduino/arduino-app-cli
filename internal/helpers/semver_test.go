@@ -22,7 +22,7 @@ func TestSelectBestVersion(t *testing.T) {
 		expectNil   bool
 	}{
 		{
-			name:        "Standard upgrade within constraint",
+			name:        "Standard update within constraint",
 			available:   []string{"1.0.0", "1.1.0", "1.2.0"},
 			installed:   "1.0.0",
 			constraint:  "^1.0.0",
@@ -30,7 +30,7 @@ func TestSelectBestVersion(t *testing.T) {
 			expectNil:   false,
 		},
 		{
-			name:        "Upgrade available but blocked by constraint",
+			name:        "Update available but blocked by constraint",
 			available:   []string{"2.0.0"},
 			installed:   "1.0.0",
 			constraint:  "^1.0.0",
@@ -38,7 +38,7 @@ func TestSelectBestVersion(t *testing.T) {
 			expectNil:   true,
 		},
 		{
-			name:        "Major upgrade allowed by constraint (<3.0.0)",
+			name:        "Major update allowed by constraint (<3.0.0)",
 			available:   []string{"2.0.0"},
 			installed:   "1.0.0",
 			constraint:  "<3.0.0",
@@ -86,7 +86,7 @@ func TestSelectBestVersion(t *testing.T) {
 			expectNil:   false,
 		},
 		{
-			name:        "No upgrade found (all available are older)",
+			name:        "No update found (all available are older)",
 			available:   []string{"1.0.0", "1.1.0"},
 			installed:   "1.5.0",
 			constraint:  "^1.0.0",
