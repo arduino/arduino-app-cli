@@ -25,7 +25,7 @@ func appContainerSummary(state container.ContainerState, isMain bool, status str
 	}
 }
 
-func TestAppStatusFromContainersWithAction(t *testing.T) {
+func TestAppStatusFromContainersEventAction(t *testing.T) {
 	runningMain := appContainerSummary(container.StateRunning, true, "Up 5 minutes")
 	runningDependency := appContainerSummary(container.StateRunning, false, "Up 5 minutes")
 	createdMain := appContainerSummary(container.StateCreated, true, "Created")
@@ -199,7 +199,7 @@ func TestAppStatusFromContainersWithAction(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, appStatusFromContainersWithAction(tt.containers, tt.action))
+			assert.Equal(t, tt.want, appStatusFromContainers(tt.containers, tt.action))
 		})
 	}
 }

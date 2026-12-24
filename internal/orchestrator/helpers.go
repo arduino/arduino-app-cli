@@ -39,9 +39,9 @@ func AppsStatus(ctx context.Context, docker command.Cli) (map[string]Status, err
 	return res, err
 }
 
-// parseAppStatus takes all the containers that match the DockerAppLabel,
+// parseAppStatuses takes all the containers that match the DockerAppLabel,
 // groups them by app and computes the status of each app from its containers.
-func parseAppStatus(containers []container.Summary) []AppStatusInfo {
+func parseAppStatuses(containers []container.Summary) []AppStatusInfo {
 	apps := make([]AppStatusInfo, 0, len(containers))
 	appContainersMap := make(map[string][]container.Summary)
 	for _, c := range containers {
@@ -55,11 +55,24 @@ func parseAppStatus(containers []container.Summary) []AppStatusInfo {
 	for appPath, appContainers := range appContainersMap {
 		apps = append(apps, AppStatusInfo{
 			AppPath: paths.New(appPath),
-			Status:  appStatusFromContainers(appContainers),
+			Status:  appStatusFromContainers(appContainers, appStatusNoAction),
 		})
 	}
 
 	return apps
+}
+
+func getAppStatus(
+	ctx context.Context,
+	docker dockerClient.APIClient,
+	app app.ArduinoApp,
+	action events.Action,
+) (Status, error) {
+	containers, err := dockerhelper.Containers(ctx, docker, DockerAppPathLabel+"="+app.FullPath.String())
+	if err != nil {
+		return "", err
+	}
+	return appStatusFromContainers(containers, action), nil
 }
 
 func getAppsStatus(
@@ -73,39 +86,7 @@ func getAppsStatus(
 	if len(containers) == 0 {
 		return nil, nil, nil
 	}
-	return parseAppStatus(containers), containers, nil
-}
-
-func getAppStatus(
-	ctx context.Context,
-	docker dockerClient.APIClient,
-	app app.ArduinoApp,
-) (AppStatusInfo, error) {
-	return getAppStatusWithAction(ctx, docker, app, "")
-}
-
-func getAppStatusWithAction(
-	ctx context.Context,
-	docker dockerClient.APIClient,
-	app app.ArduinoApp,
-	action events.Action,
-) (AppStatusInfo, error) {
-	containers, err := dockerhelper.Containers(ctx, docker, DockerAppPathLabel+"="+app.FullPath.String())
-	if err != nil {
-		return AppStatusInfo{}, err
-	}
-
-	if len(containers) == 0 {
-		return AppStatusInfo{
-			AppPath: app.FullPath,
-			Status:  StatusUninitialized,
-		}, nil
-	}
-
-	return AppStatusInfo{
-		AppPath: app.FullPath,
-		Status:  appStatusFromContainersWithAction(containers, action),
-	}, nil
+	return parseAppStatuses(containers), containers, nil
 }
 
 func getRunningApp(
