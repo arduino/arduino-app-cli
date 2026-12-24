@@ -10,15 +10,14 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"strconv"
 
 	rpc "github.com/arduino/arduino-cli/rpc/cc/arduino/cli/commands/v1"
 	"github.com/arduino/go-paths-helper"
 	"github.com/docker/cli/cli/command"
 	"github.com/gosimple/slug"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/events"
 	dockerClient "github.com/moby/moby/client"
-	"go.bug.st/f"
 
 	"github.com/arduino/arduino-app-cli/internal/dockerhelper"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
@@ -40,68 +39,40 @@ func AppsStatus(ctx context.Context, docker command.Cli) (map[string]Status, err
 	return res, err
 }
 
-// parseAppStatus takes all the containers that matches the DockerAppLabel,
-// and construct a map of the state of an app and all its dependencies state.
-// For app that have at least 1 dependency, we calculate the overall state
-// as follow:
-//
-//	running: all running
-//	stopped: all stopped
-//	failed: at least one failed
-//	stopping: at least one stopping
-//	starting: at least one starting
-func parseAppStatus(containers []container.Summary) []AppStatusInfo {
+// parseAppStatuses takes all the containers that match the DockerAppLabel,
+// groups them by app and computes the status of each app from its containers.
+func parseAppStatuses(containers []container.Summary) []AppStatusInfo {
 	apps := make([]AppStatusInfo, 0, len(containers))
-	appsStatusMap := make(map[string][]Status)
+	appContainersMap := make(map[string][]container.Summary)
 	for _, c := range containers {
 		appPath, ok := c.Labels[DockerAppPathLabel]
 		if !ok {
 			continue
 		}
-		isMain, _ := strconv.ParseBool(c.Labels[DockerAppMainLabel])
-		appsStatusMap[appPath] = append(appsStatusMap[appPath], StatusFromDockerState(c.State, c.Status, isMain))
+		appContainersMap[appPath] = append(appContainersMap[appPath], c)
 	}
 
-	appendResult := func(appPath *paths.Path, status Status) {
+	for appPath, appContainers := range appContainersMap {
 		apps = append(apps, AppStatusInfo{
-			AppPath: appPath,
-			Status:  status,
+			AppPath: paths.New(appPath),
+			Status:  appStatusFromContainers(appContainers, appStatusNoAction),
 		})
 	}
 
-	for appPath, s := range appsStatusMap {
-		f.Assert(len(s) != 0, "status slice is zero")
-
-		appPath := paths.New(appPath)
-
-		//	running: all running
-		if !slices.ContainsFunc(s, func(v Status) bool { return v != StatusRunning }) {
-			appendResult(appPath, StatusRunning)
-			continue
-		}
-		//	stopped: all stopped
-		if !slices.ContainsFunc(s, func(v Status) bool { return v != StatusStopped }) {
-			appendResult(appPath, StatusStopped)
-			continue
-		}
-
-		// ...else we have multiple different status we calculate the status
-		// among the possible left: {failed, stopping, starting}
-		if slices.ContainsFunc(s, func(v Status) bool { return v == StatusFailed }) {
-			appendResult(appPath, StatusFailed)
-			continue
-		}
-		if slices.ContainsFunc(s, func(v Status) bool { return v == StatusStopping }) {
-			appendResult(appPath, StatusStopping)
-			continue
-		}
-		if slices.ContainsFunc(s, func(v Status) bool { return v == StatusStarting }) {
-			appendResult(appPath, StatusStarting)
-			continue
-		}
-	}
-
 	return apps
+}
+
+func getAppStatus(
+	ctx context.Context,
+	docker dockerClient.APIClient,
+	app app.ArduinoApp,
+	action events.Action,
+) (Status, error) {
+	containers, err := dockerhelper.Containers(ctx, docker, DockerAppPathLabel+"="+app.FullPath.String())
+	if err != nil {
+		return "", err
+	}
+	return appStatusFromContainers(containers, action), nil
 }
 
 func getAppsStatus(
@@ -115,31 +86,7 @@ func getAppsStatus(
 	if len(containers) == 0 {
 		return nil, nil, nil
 	}
-	return parseAppStatus(containers), containers, nil
-}
-
-func getAppStatus(
-	ctx context.Context,
-	docker dockerClient.APIClient,
-	app app.ArduinoApp,
-) (AppStatusInfo, error) {
-	containers, err := dockerhelper.Containers(ctx, docker, DockerAppPathLabel+"="+app.FullPath.String())
-	if err != nil {
-		return AppStatusInfo{}, err
-	}
-
-	if len(containers) == 0 {
-		return AppStatusInfo{
-			AppPath: app.FullPath,
-			Status:  StatusUninitialized,
-		}, nil
-	}
-
-	appInfo := parseAppStatus(containers)
-	if len(appInfo) == 0 {
-		return AppStatusInfo{}, fmt.Errorf("no app status found for app at path %s", app.FullPath)
-	}
-	return appInfo[0], nil
+	return parseAppStatuses(containers), containers, nil
 }
 
 func getRunningApp(

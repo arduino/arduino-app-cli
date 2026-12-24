@@ -497,21 +497,22 @@ func AppDetails(
 // AppStatus is the status of the app in its details: stopped if it cannot be read, such as for
 // containers in states that make no app status.
 func AppStatus(ctx context.Context, docker command.Cli, a app.ArduinoApp) Status {
-	info, err := getAppStatus(ctx, docker.Client(), a)
+	status, err := getAppStatus(ctx, docker.Client(), a, appStatusNoAction)
 	if err != nil {
 		slog.Warn("unable to get app status", slog.String("error", err.Error()), slog.String("path", a.FullPath.String()))
 		return StatusStopped
 	}
-	return info.Status
+	return status
 }
 
 // CheckAppNotRunning returns ErrAppRunning if the app runs, starts or stops.
 func CheckAppNotRunning(ctx context.Context, docker command.Cli, a app.ArduinoApp) error {
-	status, err := getAppStatus(ctx, docker.Client(), a)
+	status, err := getAppStatus(ctx, docker.Client(), a, appStatusNoAction)
 	if err != nil {
 		return fmt.Errorf("failed to get app status: %w", err)
 	}
-	if status.Status == StatusRunning || status.Status == StatusStarting || status.Status == StatusStopping {
+
+	if status == StatusRunning || status == StatusStarting || status == StatusStopping {
 		return ErrAppRunning
 	}
 	return nil

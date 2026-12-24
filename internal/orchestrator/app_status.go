@@ -68,7 +68,7 @@ func parseDockerStatusEvent(ctx context.Context, cfg config.Configuration, docke
 			return AppInfo{}, err
 		}
 
-		appStatus, err := getAppStatus(ctx, docker.Client(), app)
+		appStatus, err := getAppStatus(ctx, docker.Client(), app, event.Action)
 		if err != nil {
 			return AppInfo{}, err
 		}
@@ -79,7 +79,7 @@ func parseDockerStatusEvent(ctx context.Context, cfg config.Configuration, docke
 		}
 
 		// FIXME: create an helper function to transform an app.ArduinoApp into an ortchestrator.AppInfo
-		id, err := idProvider.IDFromPath(appStatus.AppPath)
+		id, err := idProvider.IDFromPath(app.FullPath)
 		if err != nil {
 			return AppInfo{}, err
 		}
@@ -91,7 +91,7 @@ func parseDockerStatusEvent(ctx context.Context, cfg config.Configuration, docke
 			Name:        app.Descriptor.Name,
 			Description: app.Descriptor.Description,
 			Icon:        app.Descriptor.Icon,
-			Status:      appStatus.Status,
+			Status:      appStatus,
 			Example:     id.IsExample(),
 			Default:     isDefault,
 		}, nil
