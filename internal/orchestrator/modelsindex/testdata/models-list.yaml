@@ -50,3 +50,8 @@ models:
     deployment:
       handler: "my-handler"
       pre-loaded: false
+      platforms:
+        - ventunoq:
+            variables:
+              models_repository: "my-models"
+              model_directory: "a-model"
