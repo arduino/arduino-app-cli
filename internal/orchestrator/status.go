@@ -29,16 +29,15 @@ const (
 
 var ParseStatus = appbook.ParseStatus
 
-// appStatusFromContainers returns the overall status of an app from all of its containers.
-func appStatusFromContainers(containers []container.Summary) Status {
-	return appStatusFromContainersWithAction(containers, "")
-}
+// appStatusNoAction is used when the status is computed from a plain
+// containers snapshot rather than from a Docker event.
+const appStatusNoAction events.Action = ""
 
-// appStatusFromContainersWithAction computes the app status using the Docker event
+// appStatusFromContainers computes the app status using the Docker event
 // that triggered it, when available. A mix of running and stopped containers is
 // ambiguous: it can be a start, a stop or a failure. The event action disambiguates
 // it without changing the status computed from a plain snapshot.
-func appStatusFromContainersWithAction(containers []container.Summary, action events.Action) Status {
+func appStatusFromContainers(containers []container.Summary, action events.Action) Status {
 	if len(containers) == 0 {
 		return StatusUninitialized
 	}

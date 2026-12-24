@@ -136,7 +136,7 @@ func TestParseAppStatus(t *testing.T) {
 					Status: tc.statusMessage[i],
 				})
 			}
-			res := parseAppStatus(input)
+			res := parseAppStatuses(input)
 			require.Len(t, res, 1)
 			require.Equal(t, tc.want, res[0].Status)
 			require.Equal(t, "path1", res[0].AppPath.String())
@@ -145,7 +145,7 @@ func TestParseAppStatus(t *testing.T) {
 }
 
 func TestAppStatusFromContainers(t *testing.T) {
-	assert.Equal(t, StatusUninitialized, appStatusFromContainers(nil))
+	assert.Equal(t, StatusUninitialized, appStatusFromContainers(nil, appStatusNoAction))
 }
 
 func Test_parseAppStatus(t *testing.T) {
@@ -189,7 +189,7 @@ func Test_parseAppStatus(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseAppStatus(tt.containers)
+			got := parseAppStatuses(tt.containers)
 			assert.Equal(t, tt.want, got)
 		})
 	}

@@ -60,7 +60,6 @@ func AppStatusEvents(ctx context.Context, cfg config.Configuration, docker comma
 }
 
 func parseDockerStatusEvent(ctx context.Context, cfg config.Configuration, docker command.Cli, idProvider *appid.Provider, event events.Message) (AppInfo, error) {
-
 	if pathLabel, ok := event.Actor.Attributes[DockerAppPathLabel]; ok {
 		app, err := app.Load(paths.New(pathLabel))
 		if err != nil {
@@ -68,15 +67,14 @@ func parseDockerStatusEvent(ctx context.Context, cfg config.Configuration, docke
 			return AppInfo{}, err
 		}
 
-		appStatus, err := getAppStatusWithAction(ctx, docker.Client(), app, event.Action)
+		appStatus, err := getAppStatus(ctx, docker.Client(), app, event.Action)
 		if err != nil {
 			return AppInfo{}, err
 		}
 
-		return newAppInfo(cfg, idProvider, app, appStatus.Status)
+		return newAppInfo(cfg, idProvider, app, appStatus)
 	}
 	return AppInfo{}, fmt.Errorf("unable to find app path label in event")
-
 }
 
 func newAppInfo(cfg config.Configuration, idProvider *appid.Provider, app app.ArduinoApp, status Status) (AppInfo, error) {
