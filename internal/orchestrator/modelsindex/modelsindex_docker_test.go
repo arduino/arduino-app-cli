@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"iter"
@@ -40,6 +41,8 @@ type fakeDockerClient struct {
 	// runFuncEnv, when set, is called instead of runFunc and also receives the
 	// container's environment.
 	runFuncEnv func(image string, cmd, env []string) (stdout string, exitCode int)
+	// stderr, when set, is what every container writes to its stderr.
+	stderr string
 
 	mu        sync.Mutex
 	idCounter int
@@ -115,7 +118,10 @@ func (f *fakeDockerClient) ContainerStart(_ context.Context, id string, _ client
 			stdout, exitCode = f.runFunc(p.image, p.cmd)
 		}
 		if stdout != "" {
-			writeStdoutFrame(p.attachConn, stdout)
+			writeFrame(p.attachConn, stdcopy.Stdout, stdout)
+		}
+		if f.stderr != "" {
+			writeFrame(p.attachConn, stdcopy.Stderr, f.stderr)
 		}
 		p.attachConn.Close()
 		p.statusCh <- container.WaitResponse{StatusCode: int64(exitCode)}
@@ -147,11 +153,11 @@ func (f *fakeDockerClient) ImageInspect(_ context.Context, _ string, _ ...client
 	return client.ImageInspectResult{}, nil
 }
 
-// writeStdoutFrame multiplexes the payload the way the daemon does, which is what
+// writeFrame multiplexes the payload the way the daemon does, which is what
 // stdcopy.StdCopy unframes on the other side.
-func writeStdoutFrame(w io.Writer, payload string) {
+func writeFrame(w io.Writer, stream stdcopy.StdType, payload string) {
 	header := make([]byte, 8)
-	header[0] = byte(stdcopy.Stdout)
+	header[0] = byte(stream)
 	binary.BigEndian.PutUint32(header[4:], uint32(len(payload))) // nolint:gosec // a test payload is small
 	_, _ = w.Write(header)
 	_, _ = io.WriteString(w, payload)
@@ -558,4 +564,42 @@ func TestDownloadRefusesAModelWithNothingToDownload(t *testing.T) {
 	require.True(t, ok)
 	_, err = idx.runDownload(t.Context(), cli, *preLoaded, platform.Platform{BoardName: "ventunoq"}, func(StreamMessage) {})
 	require.ErrorIs(t, err, ErrNoHandler)
+}
+
+// The handlers give no error code for a full disk: it is known by the ENOSPC text, in the
+// error event or, when the handler does not catch the OSError, in its traceback.
+func TestDownloadTellsAFullDisk(t *testing.T) {
+	const noSpace = "OSError: [Errno 28] No space left on device: '/models/m.eim'"
+	tests := []struct {
+		name, stdout, stderr string
+		wantReported         bool
+	}{
+		{
+			name:         "error event",
+			stdout:       `{"event":"error","description":"Download failed: [Errno 28] No space left on device: '/models/m.eim'"}` + "\n",
+			wantReported: true,
+		},
+		{name: "traceback on stderr", stderr: "Traceback (most recent call last):\n" + noSpace + "\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cli := newFakeDockerClient(func(_ string, cmd []string) (string, int) {
+				if len(cmd) > 0 && strings.Contains(cmd[0], "ei_model_downloader.sh") {
+					return tt.stdout, 1
+				}
+				return "", 0
+			})
+			dir := paths.New("testdata/with-handlers")
+			idx, err := Load(platform.Platform{BoardName: "ventunoq"}, dir, paths.New("not-existing-path"), dir.Join("custom-models"), cli, config.Configuration{})
+			require.NoError(t, err)
+			cli.stderr = tt.stderr
+
+			model, ok := idx.known("ei:efficientnet-b4")
+			require.True(t, ok)
+			_, err = idx.runDownload(t.Context(), cli, *model, platform.Platform{BoardName: "ventunoq"}, func(StreamMessage) {})
+
+			require.ErrorIs(t, err, ErrInsufficientStorage)
+			assert.Equal(t, tt.wantReported, errors.Is(err, ErrDownloadReported))
+		})
+	}
 }

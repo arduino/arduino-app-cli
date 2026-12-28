@@ -9,6 +9,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"os"
@@ -600,13 +601,15 @@ func TestInstallReleaseRefusesBadArchives(t *testing.T) {
 		installed bool
 		wantErr   error
 		wantMsg   string
+		wantKind  error
 	}{
-		{name: "empty archive", wantErr: ErrBadRequest, wantMsg: "is empty"},
-		{name: "rooted outside", entries: []releaseEntry{{"../my-release/app.yaml", "x"}}, wantErr: ErrBadRequest, wantMsg: "not rooted at a single release folder"},
-		{name: "two roots", entries: []releaseEntry{manifest("unoq"), {"other/app.yaml", "x"}}, wantErr: ErrBadRequest, wantMsg: "not rooted at a single release folder"},
-		{name: "invalid name", entries: []releaseEntry{{"-my-release/app.yaml", "x"}}, wantErr: ErrBadRequest, wantMsg: "is not valid"},
-		{name: "no manifest", entries: validApp, wantErr: ErrBadRequest, wantMsg: "no release manifest"},
-		{name: "other board", entries: append([]releaseEntry{manifest("ventunoq")}, validApp...), wantErr: ErrBadRequest, wantMsg: "built for ventunoq"},
+		{name: "empty archive", wantErr: ErrBadRequest, wantMsg: "is empty", wantKind: ErrArchiveRejected},
+		{name: "rooted outside", entries: []releaseEntry{{"../my-release/app.yaml", "x"}}, wantErr: ErrBadRequest, wantMsg: "not rooted at a single release folder", wantKind: ErrArchiveRejected},
+		{name: "two roots", entries: []releaseEntry{manifest("unoq"), {"other/app.yaml", "x"}}, wantErr: ErrBadRequest, wantMsg: "not rooted at a single release folder", wantKind: ErrArchiveRejected},
+		{name: "invalid name", entries: []releaseEntry{{"-my-release/app.yaml", "x"}}, wantErr: ErrBadRequest, wantMsg: "is not valid", wantKind: ErrArchiveRejected},
+		{name: "no manifest", entries: validApp, wantErr: ErrBadRequest, wantMsg: "no release manifest", wantKind: ErrAppYamlInvalid},
+		{name: "other board", entries: append([]releaseEntry{manifest("ventunoq")}, validApp...), wantErr: ErrBadRequest, wantMsg: "built for ventunoq", wantKind: ErrAppNotCompatible},
+		{name: "duplicate entry", entries: []releaseEntry{validApp[0], validApp[0]}, wantErr: ErrExtraction, wantMsg: "failed to extract"},
 		{name: "already installed", entries: append([]releaseEntry{manifest("unoq")}, validApp...), installed: true, wantErr: ErrAppAlreadyExists},
 		// The archive holds no manifest: only a check before extracting can say it is installed.
 		{name: "already installed, refused before extracting", entries: validApp, installed: true, wantErr: ErrAppAlreadyExists},
@@ -623,6 +626,9 @@ func TestInstallReleaseRefusesBadArchives(t *testing.T) {
 			_, err := InstallRelease(t.Context(), nil, nil, archive, nil, cfg, unoQPlatform, false, nil)
 			require.ErrorIs(t, err, tc.wantErr)
 			assert.ErrorContains(t, err, tc.wantMsg)
+			if tc.wantKind != nil {
+				assert.ErrorIs(t, err, tc.wantKind)
+			}
 
 			left, err := cfg.ReleasesDir().ReadDir()
 			require.NoError(t, err)
@@ -680,6 +686,20 @@ func TestReadReleaseName(t *testing.T) {
 		require.NoError(t, archive.WriteFile(content[:20]))
 		_, err = readReleaseName(archive)
 		require.ErrorIs(t, err, ErrBadRequest)
+	})
+
+	t.Run("a file cut short is a rejected archive", func(t *testing.T) {
+		// Random content, so that half of the compressed file ends inside of it.
+		content := make([]byte, 1<<20)
+		_, _ = rand.Read(content)
+		archive := writeTestReleaseArchive(t, releaseEntry{name: "my-release/src/data.bin", content: string(content)})
+		compressed, err := archive.ReadFile()
+		require.NoError(t, err)
+		require.NoError(t, archive.WriteFile(compressed[:len(compressed)/2]))
+
+		err = extractRelease(archive, "my-release", paths.New(t.TempDir()), appLayout)
+		require.ErrorIs(t, err, ErrArchiveRejected)
+		assert.NotErrorIs(t, err, ErrExtraction)
 	})
 
 	t.Run("a read failure is not a bad request", func(t *testing.T) {

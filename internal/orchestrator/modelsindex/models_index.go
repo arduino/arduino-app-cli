@@ -13,6 +13,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/docker/cli/cli/command"
@@ -515,6 +516,7 @@ func (m *ModelsIndex) Install(ctx context.Context, dockerClient command.Cli, id 
 
 // runDownload runs one handler's download action and keeps the model its stream names. An
 // error event ends the run as ErrDownloadReported: publish has already carried it out.
+// In case of full disk, the returned error wraps a ErrInsufficientStorage.
 func (m *ModelsIndex) runDownload(ctx context.Context, cli client.APIClient, model AIModel, plat platform.Platform, publish func(e StreamMessage)) (*DownloadedModel, error) {
 	if model.NeedsNoDownload() {
 		// Guarded here too: the alternative is dereferencing a nil Deployment.
@@ -548,7 +550,7 @@ func (m *ModelsIndex) runDownload(ctx context.Context, cli client.APIClient, mod
 	}
 
 	var downloaded *DownloadedModel
-	var errorReported bool
+	var errorReported, noSpace bool
 	var lastPercent helpers.LastPercent
 	err := dockerhelper.Run(ctx, cli, dockerhelper.RunOptions{
 		Image: ResolveVars(handler.Image, envVars),
@@ -561,7 +563,10 @@ func (m *ModelsIndex) runDownload(ctx context.Context, cli client.APIClient, mod
 				if named := e.GetModel(); named != nil {
 					downloaded = named
 				}
-				errorReported = errorReported || e.GetType() == ErrorType
+				if e.GetType() == ErrorType {
+					errorReported = true
+					noSpace = noSpace || tellsNoSpace(e.GetError())
+				}
 				if p := e.GetProgress(); p != nil && !lastPercent.Moved(p.Current, p.Total) {
 					return
 				}
@@ -570,20 +575,32 @@ func (m *ModelsIndex) runDownload(ctx context.Context, cli client.APIClient, mod
 		}),
 		Stderr: f.NewCallbackWriter(func(line string) {
 			slog.Debug("handler stderr", "line", line)
+			// A handler that does not catch the OSError prints only its traceback.
+			noSpace = noSpace || tellsNoSpace(line)
 		}),
 	})
 	// The reported event comes first: a handler that prints one usually exits non-zero
 	// too, and the caller has already seen it. The exit is kept for the log.
 	if errorReported {
 		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrDownloadReported, err)
+			err = fmt.Errorf("%w: %w", ErrDownloadReported, err)
+		} else {
+			err = ErrDownloadReported
 		}
-		return nil, ErrDownloadReported
+	}
+	if err != nil && noSpace {
+		return nil, fmt.Errorf("%w: %w", ErrInsufficientStorage, err)
 	}
 	if err != nil {
 		return nil, err
 	}
 	return downloaded, nil
+}
+
+// tellsNoSpace reports whether a handler message is about a full disk. The handlers give
+// no error code for it: Python writes ENOSPC as "[Errno 28] No space left on device".
+func tellsNoSpace(message string) bool {
+	return strings.Contains(strings.ToLower(message), "no space left on device")
 }
 
 func (m *ModelsIndex) Delete(ctx context.Context, dockerClient command.Cli, platform platform.Platform, model AIModel) error {

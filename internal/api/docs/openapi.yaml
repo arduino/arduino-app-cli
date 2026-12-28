@@ -807,6 +807,15 @@ paths:
             Contains a JSON object with the details of an error.
             'event: error'
             'data: {"code":"INTERNAL_SERVER_ERROR","message":"An error occurred during operation"}'
+
+            The error code is one of:
+            - 'additional_resource_download_error_no_disk_space': a container, model or brick
+              cannot be downloaded because the disk is full.
+            - 'additional_resource_download_error': a container, model or brick cannot be
+              downloaded.
+            - 'bad_request': the app is not installed from a release.
+            - 'no_disk_space': the disk is full.
+            - 'INTERNAL_SERVER_ERROR': any other failure.
         "400":
           $ref: '#/components/responses/BadRequest'
         "412":
@@ -873,6 +882,13 @@ paths:
             When the containers or models the start needs are not on the board, the error code
             is 'not_prepared'.
             'data: {"code":"not_prepared","message":"the app is not prepared: the container \"...\" is not on the board"}'
+
+            The other error codes are:
+            - 'another_app_running': another app is running or starting.
+            - 'app_not_compatible': a brick, model or required variable is not valid, or a
+              required peripheral is not found.
+            - 'no_disk_space': the disk is full.
+            - 'INTERNAL_SERVER_ERROR': any other failure.
         "412":
           $ref: '#/components/responses/PreconditionFailed'
         "500":
@@ -929,6 +945,13 @@ paths:
             (PUT /v1/apps/{appID}/prepare); otherwise the missing model must be installed
             before the app is started again.
             'data: {"code":"not_prepared","message":"the app is not prepared: the container \"...\" is not on the board"}'
+
+            The other error codes are:
+            - 'another_app_running': another app is running or starting.
+            - 'app_not_compatible': a brick, model or required variable is not valid, or a
+              required peripheral is not found.
+            - 'no_disk_space': the disk is full.
+            - 'INTERNAL_SERVER_ERROR': any other failure.
         "412":
           $ref: '#/components/responses/PreconditionFailed'
         "500":
@@ -1159,6 +1182,24 @@ paths:
             Contains a JSON object with the details of an error.
             'event: error'
             'data: {"code":"INTERNAL_SERVER_ERROR","message":"An error occurred during operation"}'
+
+            The error code is one of:
+            - 'app_archive_rejected': the file is not a valid release archive.
+            - 'app_yaml_invalid': the release manifest or the app.yaml is missing or invalid.
+            - 'app_not_compatible': the release is for another board, or needs a newer cli.
+            - 'app_already_exists': the release is already installed.
+            - 'extraction_error': the archive cannot be extracted, a full disk included.
+            - 'no_disk_space': the disk is full.
+            - 'INTERNAL_SERVER_ERROR': any other failure.
+            With prepare=true, a release that is installed can also fail with:
+            - 'additional_resource_download_error_no_disk_space': a container, model or brick
+              cannot be downloaded because the disk is full.
+            - 'additional_resource_download_error': a container, model or brick cannot be
+              downloaded.
+
+            A failure before the stream opens is an HTTP error. Its code is 'no_disk_space'
+            when the disk has no room for the upload, or 'generic_error' for another failure
+            to save it.
         "400":
           $ref: '#/components/responses/BadRequest'
         "500":

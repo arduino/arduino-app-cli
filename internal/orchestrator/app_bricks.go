@@ -77,7 +77,7 @@ func ensureBricks(
 	}
 	if err := installBricks(ctx, docker, cfg, servicesIndex, remoteIndex, platform, missing, true, cb); err != nil {
 		if errors.Is(err, bricksindex.ErrBrickNotFound) || errors.Is(err, bricksindex.ErrReleaseNotFound) {
-			err = fmt.Errorf("%w: if it was published recently, run 'arduino-app-cli brick update-index'", err)
+			err = withKind(ErrAppNotCompatible, fmt.Errorf("%w: if it was published recently, run 'arduino-app-cli brick update-index'", err))
 		}
 		return fmt.Errorf("failed to install the bricks of the app: %w", err)
 	}

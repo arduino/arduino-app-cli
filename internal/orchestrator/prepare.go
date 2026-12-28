@@ -58,7 +58,7 @@ func PrepareRelease(
 			// The containers are the first half of a prepare, the models the second.
 			cb(StreamMessage{progress: &Progress{Name: label, Progress: float32(curr * 50 / total)}})
 		}); err != nil {
-		return fmt.Errorf("failed to download the containers of the release: %w", err)
+		return withKind(ErrResourceDownload, fmt.Errorf("failed to download the containers of the release: %w", err))
 	}
 
 	// The release ships the records of its models: the index of this board is not the one
@@ -90,7 +90,7 @@ func PrepareRelease(
 				}})
 			}
 		}); err != nil {
-			return fmt.Errorf("failed to download the model %q: %w", model.ID, err)
+			return withKind(ErrResourceDownload, fmt.Errorf("failed to download the model %q: %w", model.ID, err))
 		}
 	}
 
@@ -115,7 +115,7 @@ func prepareReleaseBricks(ctx context.Context, arduinoApp app.ArduinoApp, cfg co
 		return fmt.Errorf("cannot read the bricks index the release froze: %w", err)
 	}
 	if err := installBricks(ctx, nil, cfg, nil, frozenIndex, plat, missing, false, cb); err != nil {
-		return fmt.Errorf("failed to install the bricks of the release: %w", err)
+		return withKind(ErrResourceDownload, fmt.Errorf("failed to install the bricks of the release: %w", err))
 	}
 	return nil
 }

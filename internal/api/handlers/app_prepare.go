@@ -6,7 +6,6 @@
 package handlers
 
 import (
-	"errors"
 	"log/slog"
 	"net/http"
 
@@ -74,11 +73,7 @@ func HandleAppPrepare(
 				sseStream.Send(render.SSEEvent{Type: render.MessageEvent, Data: render.SSELog{Message: item.GetData()}})
 			}
 		}); err != nil {
-			code := render.InternalServiceErr
-			if errors.Is(err, orchestrator.ErrBadRequest) {
-				code = render.BadRequestErr
-			}
-			sseStream.SendError(render.SSEErrorData{Code: code, Message: err.Error()})
+			sseStream.SendError(render.SSEErrorData{Code: appErrorCode(err), Message: err.Error()})
 			return
 		}
 

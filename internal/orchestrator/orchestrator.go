@@ -148,7 +148,7 @@ func StartApp(
 			if err != nil {
 				return fmt.Errorf("failed to load running app: %w", err)
 			}
-			return fmt.Errorf("app %q is running", runningApp.Name)
+			return withKind(ErrAnotherAppRunning, fmt.Errorf("app %q is running", runningApp.Name))
 		case StatusFailed:
 			if s.AppPath.EqualsTo(appToStart.FullPath) {
 				continue
@@ -356,7 +356,7 @@ func RestartApp(
 
 	if runningApp != nil {
 		if runningApp.FullPath.String() != appToStart.FullPath.String() {
-			return fmt.Errorf("another app %q is running", runningApp.Name)
+			return withKind(ErrAnotherAppRunning, fmt.Errorf("another app %q is running", runningApp.Name))
 		}
 
 		// The quicker reload operation is skipped if requested (force), or if the app is a release.
