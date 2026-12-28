@@ -10,10 +10,10 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/arduino/arduino-app-cli/internal/appbook"
-
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/events"
+
+	"github.com/arduino/arduino-app-cli/internal/appbook"
 )
 
 type Status = appbook.Status
@@ -34,9 +34,11 @@ var ParseStatus = appbook.ParseStatus
 const appStatusNoAction events.Action = ""
 
 // appStatusFromContainers computes the app status using the Docker event
-// that triggered it, when available. A mix of running and stopped containers is
-// ambiguous: it can be a start, a stop or a failure. The event action disambiguates
-// it without changing the status computed from a plain snapshot.
+// that triggered it, when available. It must be called with the whole list of
+// all containers of an app: a subset can produce a different status. A mix of
+// running and stopped containers is ambiguous: it can be a start, a stop or a
+// failure. The event action disambiguates it without changing the status computed
+// from a plain snapshot.
 func appStatusFromContainers(containers []container.Summary, action events.Action) Status {
 	if len(containers) == 0 {
 		return StatusUninitialized
