@@ -2106,8 +2106,6 @@ components:
       type: object
     AppBrickInstanceDetails:
       properties:
-        author:
-          type: string
         category:
           type: string
         compatible_models:
@@ -2119,21 +2117,13 @@ components:
           items:
             $ref: '#/components/schemas/BrickConfigVariable'
           type: array
-        description:
-          type: string
         id:
-          type: string
-        license:
           type: string
         model:
           type: string
         name:
           type: string
-        namespace:
-          type: string
         readme:
-          type: string
-        repo_url:
           type: string
         require_model:
           type: boolean
@@ -2152,8 +2142,6 @@ components:
       type: object
     AppBrickInstanceListItem:
       properties:
-        author:
-          type: string
         category:
           type: string
         compatible_models:
@@ -2168,19 +2156,11 @@ components:
           items:
             $ref: '#/components/schemas/BrickConfigVariable'
           type: array
-        description:
-          type: string
         id:
-          type: string
-        license:
           type: string
         model:
           type: string
         name:
-          type: string
-        namespace:
-          type: string
-        repo_url:
           type: string
         require_model:
           type: boolean
