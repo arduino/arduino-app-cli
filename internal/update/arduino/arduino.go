@@ -131,7 +131,7 @@ func (a *ArduinoPlatformUpdater) ListUpgradablePackages(ctx context.Context, _ f
 	}}, nil
 }
 
-// UpgradePackages implements ServiceUpdater.
+// UpgradePackages upgrades the board platform to the requested version and burns the bootloader of the micro.
 func (a *ArduinoPlatformUpdater) UpgradePackages(ctx context.Context, packages []update.PackageInfo, eventCB update.EventCallback) error {
 	a.lock.Lock()
 	defer a.lock.Unlock()
@@ -196,6 +196,8 @@ func (a *ArduinoPlatformUpdater) UpgradePackages(ctx context.Context, packages [
 		inst = resp.GetInstance()
 	}
 	defer func() {
+		// The cleanup must run also after a cancel.
+		ctx := context.WithoutCancel(ctx)
 		_, err := srv.CleanDownloadCacheDirectory(ctx, &rpc.CleanDownloadCacheDirectoryRequest{})
 		if err != nil {
 			slog.Error("Error cleaning cache directory", slog.Any("error", err))
@@ -237,6 +239,8 @@ func (a *ArduinoPlatformUpdater) UpgradePackages(ctx context.Context, packages [
 		eventCB(update.NewDataEvent(update.UpgradeLineEvent, line))
 	})
 
+	// Ignore a context cancel when burning the bootloader. This operation should not be interrupted.
+	// If interrupted it would not be run again, because the platform is now installed.
 	eventCB(update.NewProgressEvent("burn bootloader", bootloaderProgress))
 	err = srv.BurnBootloader(
 		&rpc.BurnBootloaderRequest{
@@ -244,7 +248,7 @@ func (a *ArduinoPlatformUpdater) UpgradePackages(ctx context.Context, packages [
 			Fqbn:       a.platform.FQBN,
 			Programmer: "jlink",
 		},
-		commands.BurnBootloaderToServerStreams(ctx, cbw, cbw),
+		commands.BurnBootloaderToServerStreams(context.WithoutCancel(ctx), cbw, cbw),
 	)
 	if err != nil {
 		return fmt.Errorf("error burning bootloader: %w", err)
