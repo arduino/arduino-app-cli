@@ -20,7 +20,7 @@ import (
 
 const indexUpdateInterval = 10 * time.Minute
 
-// IndexMaxAge is the age after which system init and the platform upgrade download an index again.
+// IndexMaxAge is the age after which system init and the platform update download an index again.
 const IndexMaxAge = 20 * time.Minute
 
 func AddSketchLibrary(ctx context.Context, arduinoApp app.Editable, libRef LibraryReleaseID, addDeps bool) ([]LibraryReleaseID, error) {

@@ -116,7 +116,7 @@ func newUpdateCmd(cfg config.Configuration) *cobra.Command {
 			}
 
 			if !forceYes {
-				yes, err := feedback.Confirm("Do you want to upgrade these packages? (yes/no)")
+				yes, err := feedback.Confirm("Do you want to update these packages? (yes/no)")
 				if err != nil {
 					return err
 				}
@@ -151,7 +151,7 @@ func newUpdateCmd(cfg config.Configuration) *cobra.Command {
 		},
 	}
 
-	cmd.PersistentFlags().BoolVar(&onlyArduino, "only-arduino", false, "Only upgrades Arduino specific packages")
+	cmd.PersistentFlags().BoolVar(&onlyArduino, "only-arduino", false, "Only updates Arduino specific packages")
 	cmd.PersistentFlags().BoolVar(&forceYes, "yes", false, "Automatically confirm all prompts")
 
 	return cmd
