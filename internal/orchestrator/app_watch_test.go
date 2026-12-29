@@ -6,12 +6,14 @@
 package orchestrator
 
 import (
+	"encoding/base64"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/arduino/go-paths-helper"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
@@ -32,7 +34,7 @@ func newCreatedAppsConfig(t *testing.T) (config.Configuration, *appid.Provider) 
 func watchCreatedApps(t *testing.T, cfg config.Configuration, idProvider *appid.Provider) <-chan AppInfo {
 	t.Helper()
 	events := make(chan AppInfo, 10)
-	stop := WatchCreatedApps(t.Context(), cfg, idProvider, func(info AppInfo) { events <- info })
+	stop := WatchApps(t.Context(), cfg, idProvider, func(info AppInfo) { events <- info }, func(appid.ID) {})
 	t.Cleanup(stop)
 	return events
 }
@@ -70,7 +72,7 @@ func requireCreated(t *testing.T, events <-chan AppInfo, idProvider *appid.Provi
 	}
 }
 
-func TestWatchCreatedApps(t *testing.T) {
+func TestWatchAppsCreated(t *testing.T) {
 	t.Run("created", func(t *testing.T) {
 		t.Parallel()
 		cfg, idProvider := newCreatedAppsConfig(t)
@@ -189,7 +191,103 @@ func TestWatchCreatedApps(t *testing.T) {
 	})
 }
 
-func TestWatchCreatedAppsStop(t *testing.T) {
+func TestWatchAppsDeleted(t *testing.T) {
+	const deleted, created = "app_deleted ", "app_created "
+
+	tests := []struct {
+		name   string
+		change func(t *testing.T, cfg config.Configuration)
+		want   []string
+	}{
+		{
+			name: "app deleted",
+			change: func(t *testing.T, cfg config.Configuration) {
+				require.NoError(t, cfg.AppsDir().Join("blink").RemoveAll())
+			},
+			want: []string{deleted + "user:blink"},
+		},
+		{
+			name: "release deleted",
+			change: func(t *testing.T, cfg config.Configuration) {
+				require.NoError(t, cfg.ReleasesDir().Join("blink-v1").RemoveAll())
+			},
+			want: []string{deleted + "release:blink-v1"},
+		},
+		{
+			name: "app renamed",
+			change: func(t *testing.T, cfg config.Configuration) {
+				require.NoError(t, cfg.AppsDir().Join("blink").Rename(cfg.AppsDir().Join("new")))
+			},
+			want: []string{deleted + "user:blink", created + "user:new"},
+		},
+		{
+			name: "app deleted and created again",
+			change: func(t *testing.T, cfg config.Configuration) {
+				require.NoError(t, cfg.AppsDir().Join("blink").RemoveAll())
+				writeAppFiles(t, cfg.AppsDir().Join("blink"), "Blink")
+			},
+			want: []string{deleted + "user:blink", created + "user:blink"},
+		},
+		{
+			name: "temporary folder deleted",
+			change: func(t *testing.T, cfg config.Configuration) {
+				require.NoError(t, cfg.AppsDir().Join(".tmp_123").RemoveAll())
+			},
+		},
+		{
+			name: "file deleted inside an app",
+			change: func(t *testing.T, cfg config.Configuration) {
+				require.NoError(t, cfg.AppsDir().Join("blink", "python", "main.py").Remove())
+				require.NoError(t, cfg.AppsDir().Join("blink", "app.yaml").Remove())
+			},
+		},
+		{
+			name: "watched folders deleted",
+			change: func(t *testing.T, cfg config.Configuration) {
+				require.NoError(t, cfg.AppsDir().RemoveAll())
+				require.NoError(t, cfg.ReleasesDir().RemoveAll())
+			},
+			want: []string{deleted + "user:blink", deleted + "release:blink-v1"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, idProvider := newCreatedAppsConfig(t)
+			writeAppFiles(t, cfg.AppsDir().Join("blink"), "Blink")
+			writeAppFiles(t, cfg.ReleasesDir().Join("blink-v1"), "Blink")
+			require.NoError(t, cfg.AppsDir().Join(".tmp_123").Mkdir())
+
+			events := make(chan string, 10)
+			send := func(event string, id appid.ID) {
+				decoded, err := base64.RawURLEncoding.DecodeString(id.String())
+				assert.NoError(t, err)
+				events <- event + string(decoded)
+			}
+			t.Cleanup(WatchApps(t.Context(), cfg, idProvider,
+				func(info AppInfo) { send(created, info.ID) },
+				func(id appid.ID) { send(deleted, id) },
+			))
+
+			tt.change(t, cfg)
+
+			var got []string
+			timeout := time.After(createdAppTimeout + time.Second)
+			for {
+				select {
+				case event := <-events:
+					got = append(got, event)
+					continue
+				case <-timeout:
+				}
+				break
+			}
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestWatchAppsStop(t *testing.T) {
 	stacks := func() string {
 		buf := make([]byte, 1<<20)
 		return string(buf[:runtime.Stack(buf, true)])
@@ -197,7 +295,7 @@ func TestWatchCreatedAppsStop(t *testing.T) {
 
 	for _, waiting := range []bool{false, true} {
 		cfg, idProvider := newCreatedAppsConfig(t)
-		stop := WatchCreatedApps(t.Context(), cfg, idProvider, func(AppInfo) {})
+		stop := WatchApps(t.Context(), cfg, idProvider, func(AppInfo) {}, func(appid.ID) {})
 		if waiting {
 			require.NoError(t, cfg.AppsDir().Join("blink").Mkdir())
 			require.Eventually(t, func() bool { return strings.Contains(stacks(), "waitCreatedApp") }, time.Second, time.Millisecond)
@@ -208,7 +306,7 @@ func TestWatchCreatedAppsStop(t *testing.T) {
 		require.Less(t, time.Since(start), createdAppTimeout/2)
 		require.Eventually(t, func() bool {
 			s := stacks()
-			return !strings.Contains(s, "orchestrator.WatchCreatedApps") && !strings.Contains(s, "fsnotify")
+			return !strings.Contains(s, "orchestrator.WatchApps") && !strings.Contains(s, "fsnotify")
 		}, time.Second, 10*time.Millisecond)
 	}
 }

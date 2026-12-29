@@ -24,17 +24,18 @@ const (
 	createdAppTimeout       = 2 * time.Second
 )
 
-// WatchCreatedApps calls onCreated for each new app, also concurrently, until ctx is done or stop is called.
+// WatchApps calls onCreated for each new app and onDeleted for each entry removed from the apps and
+// releases folders, even if it was not an app, also concurrently, until ctx is done or stop is called.
 // stop waits for the running calls to return.
-func WatchCreatedApps(ctx context.Context, cfg config.Configuration, idProvider *appid.Provider, onCreated func(AppInfo)) (stop func()) {
+func WatchApps(ctx context.Context, cfg config.Configuration, idProvider *appid.Provider, onCreated func(AppInfo), onDeleted func(appid.ID)) (stop func()) {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
-		slog.Error("Unable to watch for created apps", slog.String("error", err.Error()))
+		slog.Error("Unable to watch the apps", slog.String("error", err.Error()))
 		return func() {}
 	}
 	for _, dir := range []*paths.Path{cfg.AppsDir(), cfg.ReleasesDir()} {
 		if err := watcher.Add(dir.String()); err != nil {
-			slog.Error("Unable to watch for created apps", slog.String("path", dir.String()), slog.String("error", err.Error()))
+			slog.Error("Unable to watch the apps", slog.String("path", dir.String()), slog.String("error", err.Error()))
 		}
 	}
 
@@ -47,10 +48,26 @@ func WatchCreatedApps(ctx context.Context, cfg config.Configuration, idProvider 
 			case <-ctx.Done():
 				return
 			case err := <-watcher.Errors:
-				slog.Error("Error watching for created apps", slog.String("error", err.Error()))
+				slog.Error("Error watching the apps", slog.String("error", err.Error()))
 			case event := <-watcher.Events:
 				path := paths.New(event.Name)
-				if !event.Has(fsnotify.Create) || app.IsTmpAppDir(path) || !path.IsDir() {
+				if app.IsTmpAppDir(path) {
+					continue
+				}
+				if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
+					// The watched folders notify their own removal too.
+					if path.EqualsTo(cfg.AppsDir()) || path.EqualsTo(cfg.ReleasesDir()) {
+						continue
+					}
+					id, err := idProvider.IDFromPathAllowMissing(path)
+					if err != nil {
+						slog.Error("Unable to get the id of a deleted app", slog.String("path", path.String()), slog.String("error", err.Error()))
+						continue
+					}
+					onDeleted(id)
+					continue
+				}
+				if !event.Has(fsnotify.Create) || !path.IsDir() {
 					continue
 				}
 				wg.Go(func() {

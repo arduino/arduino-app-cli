@@ -1023,18 +1023,22 @@ paths:
       - Application
   /v1/apps/events:
     get:
-      description: "A stream of Server-Sent Events (SSE) that notifies the apps status
-        and the new apps.\nThe client will receive events formatted as follows:\n\n**Event
-        'app'**:\nContains a JSON object with an informational message.\n'event: app'\n'data:
-        {\"id\":\"dXNlcjpleGFtcG\",\"name\":\"example-app-for-status-events\",\"description\":\"My
+      description: "A stream of Server-Sent Events (SSE) that notifies the apps status,
+        the new apps and the deleted ones.\nThe client will receive events formatted
+        as follows:\n\n**Event 'app'**:\nContains a JSON object with an informational
+        message.\n'event: app'\n'data: {\"id\":\"dXNlcjpleGFtcG\",\"name\":\"example-app-for-status-events\",\"description\":\"My
         app description\",\"icon\":\"\U0001F4BB\",\"status\":\"running\",\"example\":false,\"default\":false}'\n\n**Event
         'app_created'**:\nContains a JSON object with the new app. It is sent when
         an app is created, cloned, imported, renamed or installed from a release.\n'event:
         app_created'\n'data: {\"id\":\"dXNlcjpteS1hcHA\",\"name\":\"my-app\",\"description\":\"My
         app description\",\"icon\":\"\U0001F4BB\",\"status\":\"uninitialized\",\"example\":false,\"default\":false,\"release\":false}'\n\n**Event
-        'error'**:\nContains a JSON object with the details of an error.\n'event:
-        error'\n'data: {\"code\":\"INTERNAL_SERVER_ERROR\",\"message\":\"An error
-        occurred during operation\"}'\n"
+        'app_deleted'**:\nContains a JSON object with the ID of the deleted app. It
+        is sent when an app or a release is deleted or renamed: a rename also sends
+        'app_created' with the new ID.\nIt is sent for any file or folder removed
+        from the apps and releases folders, even if it was not an app.\n'event: app_deleted'\n'data:
+        {\"id\":\"dXNlcjpteS1hcHA\"}'\n\n**Event 'error'**:\nContains a JSON object
+        with the details of an error.\n'event: error'\n'data: {\"code\":\"INTERNAL_SERVER_ERROR\",\"message\":\"An
+        error occurred during operation\"}'\n"
       operationId: getAppsEvents
       responses:
         "200":

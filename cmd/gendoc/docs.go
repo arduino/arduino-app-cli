@@ -885,7 +885,7 @@ Contains a JSON object with the details of an error.
 				ContentType:   "text/event-stream",
 				DataStructure: orchestrator.LogMessage{},
 			},
-			Description: `A stream of Server-Sent Events (SSE) that notifies the apps status and the new apps.
+			Description: `A stream of Server-Sent Events (SSE) that notifies the apps status, the new apps and the deleted ones.
 The client will receive events formatted as follows:
 
 **Event 'app'**:
@@ -897,6 +897,12 @@ Contains a JSON object with an informational message.
 Contains a JSON object with the new app. It is sent when an app is created, cloned, imported, renamed or installed from a release.
 'event: app_created'
 'data: {"id":"dXNlcjpteS1hcHA","name":"my-app","description":"My app description","icon":"💻","status":"uninitialized","example":false,"default":false,"release":false}'
+
+**Event 'app_deleted'**:
+Contains a JSON object with the ID of the deleted app. It is sent when an app or a release is deleted or renamed: a rename also sends 'app_created' with the new ID.
+It is sent for any file or folder removed from the apps and releases folders, even if it was not an app.
+'event: app_deleted'
+'data: {"id":"dXNlcjpteS1hcHA"}'
 
 **Event 'error'**:
 Contains a JSON object with the details of an error.
