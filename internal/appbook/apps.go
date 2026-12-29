@@ -579,15 +579,18 @@ func editAppFolder(req AppEditRequest, editApp *app.ArduinoApp, cfg config.Confi
 			return err
 		}
 		if !newPath.EqualsTo(editable.FullPath) {
-			oldPath := editable.FullPath
+			isDefault := isDefaultApp(editApp, cfg)
 			if err := editable.FullPath.Rename(newPath); err != nil {
 				return fmt.Errorf("failed to rename app path: %w", err)
 			}
-			fatomic.Sync()
+			// Protects the folder rename. It is slow: keep it after all the writes to the app folder and default.app.
+			defer fatomic.Sync()
 			editable.FullPath = newPath
 			// The folder is already renamed: the edit must complete, so the client gets the new ID.
-			if err := moveDefaultApp(oldPath, editApp, cfg); err != nil {
-				slog.Warn("failed to update default app after renaming", slog.String("path", newPath.String()), slog.String("error", err.Error()))
+			if isDefault {
+				if err := SetDefaultApp(editApp, cfg); err != nil {
+					slog.Warn("failed to update default app after renaming", slog.String("path", newPath.String()), slog.String("error", err.Error()))
+				}
 			}
 		}
 		editable.Name = editable.Descriptor.Name
@@ -607,19 +610,15 @@ func findRenamePath(appPath *paths.Path, folderName string) (*paths.Path, error)
 	return nil, ErrAppAlreadyExists
 }
 
-func moveDefaultApp(oldPath *paths.Path, movedApp *app.ArduinoApp, cfg config.Configuration) error {
-	defaultAppFilePath := cfg.DataDir().Join(defaultAppFileName)
-	if defaultAppFilePath.NotExist() {
-		return nil
-	}
-	defaultAppPath, err := defaultAppFilePath.ReadFile()
+func isDefaultApp(a *app.ArduinoApp, cfg config.Configuration) bool {
+	defaultAppPath, err := cfg.DataDir().Join(defaultAppFileName).ReadFile()
 	if err != nil {
-		return err
+		if !os.IsNotExist(err) {
+			slog.Warn("unable to read default app file", slog.String("error", err.Error()))
+		}
+		return false
 	}
-	if string(bytes.TrimSpace(defaultAppPath)) != oldPath.String() {
-		return nil
-	}
-	return SetDefaultApp(movedApp, cfg)
+	return string(bytes.TrimSpace(defaultAppPath)) == a.FullPath.String()
 }
 
 func editAppDefaults(userApp *app.ArduinoApp, isDefault bool, cfg config.Configuration) error {
