@@ -64,6 +64,7 @@ A reserved directory, containing the TLS certificate and private key used by the
 
 - If missing, the Bricks that need them generate new ones when the App starts.
 - It is never included when the App is exported or built into a release, to avoid leaking the private key.
+- If you use your own certificates, add them again after importing or installing the App.
 - Located in root folder of the app.
 
 #### Extra files/folders
