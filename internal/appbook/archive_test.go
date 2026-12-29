@@ -66,6 +66,15 @@ func TestExportAppZip(t *testing.T) {
 			wantMissingFiles: []string{},
 		},
 		{
+			name:             "Certs directory of the app is never included",
+			appName:          "Certs App",
+			files:            []string{"app.yaml", "certs/cert.pem", "certs/key.pem", "python/certs/ca.pem"},
+			includeData:      true,
+			wantFilename:     "certs-app.zip",
+			wantFiles:        []string{"app.yaml", "python/certs/ca.pem"},
+			wantMissingFiles: []string{"certs/", "certs/cert.pem", "certs/key.pem"},
+		},
+		{
 			name:         "Empty app name uses default",
 			appName:      "",
 			files:        []string{"app.yaml", "data/foo.txt"},

@@ -538,7 +538,7 @@ func stageReleaseSrc(appToBuild app.ArduinoApp, srcDir *paths.Path, bricksIndex 
 		return fmt.Errorf("failed to create the release src dir: %w", err)
 	}
 
-	skipFilter := appbook.AppSourceFilter(false)
+	skipFilter := appbook.AppSourceFilter(appToBuild.FullPath, false)
 	entries, err := appToBuild.FullPath.ReadDirRecursiveFiltered(skipFilter, skipFilter)
 	if err != nil {
 		return fmt.Errorf("failed to read the app folder: %w", err)
@@ -783,7 +783,7 @@ func writeReleaseArchiveTo(releaseDir *paths.Path, w io.Writer) (err error) {
 	err = func() error {
 		// The same rule the staging used, except that the venv is shipped whole: a
 		// package of it may well have a data folder.
-		keep := appbook.AppSourceFilter(true)
+		keep := appbook.AppSourceFilter(releaseDir, true)
 		// A symlink is archived as it is, so it is never walked into.
 		notSymlink := func(p *paths.Path) bool {
 			info, err := p.Lstat()

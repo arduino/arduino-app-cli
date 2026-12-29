@@ -51,8 +51,13 @@ func ExportAppZip(
 
 // AppSourceFilter selects what an app is made of, dropping what is state: .cache and
 // __pycache__ are generated, the manifest is the release's and data is the board's.
-func AppSourceFilter(includeData bool) paths.ReadDirFilter {
+// The certs folder in root holds a private key; one deeper is kept, as it may be source.
+func AppSourceFilter(root *paths.Path, includeData bool) paths.ReadDirFilter {
+	certsDir := root.Join(app.CertsDirName).String()
 	return func(p *paths.Path) bool {
+		if p.String() == certsDir {
+			return false
+		}
 		switch p.Base() {
 		case ".cache", "__pycache__", app.ReleaseManifestFileName:
 			return false
@@ -67,9 +72,10 @@ func zipAppToBuffer(bricksIndex *bricksindex.BricksIndex, sourcePath string, roo
 	buf := new(bytes.Buffer)
 	zipWriter := zip.NewWriter(buf)
 
-	skipFilter := AppSourceFilter(includeData)
+	root := paths.New(sourcePath)
+	skipFilter := AppSourceFilter(root, includeData)
 
-	entries, err := paths.New(sourcePath).ReadDirRecursiveFiltered(skipFilter, skipFilter)
+	entries, err := root.ReadDirRecursiveFiltered(skipFilter, skipFilter)
 	if err != nil {
 		zipWriter.Close()
 		return nil, err

@@ -251,7 +251,9 @@ const (
 	// compose files and the python env, which the install copies as the .cache.
 	PrebuildDirName = "prebuild"
 	// DataDirName is the state the app writes, which a release ships at its root.
-	DataDirName             = "data"
+	DataDirName = "data"
+	// CertsDirName is the TLS certificate and private key the bricks generate.
+	CertsDirName            = "certs"
 	ReleaseManifestFileName = release.ReleaseManifestFileName
 )
 

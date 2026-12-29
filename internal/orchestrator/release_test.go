@@ -55,6 +55,30 @@ func TestWriteReleaseManifest(t *testing.T) {
 	assert.Equal(t, manifest.Notes, read.Notes)
 }
 
+func TestStageReleaseSrcSkipsCerts(t *testing.T) {
+	appDir := paths.New(t.TempDir())
+	for file, content := range map[string]string{
+		"app.yaml":            "name: my-app\n",
+		"python/main.py":      "pass\n",
+		"certs/cert.pem":      "cert",
+		"certs/key.pem":       "key",
+		"python/certs/ca.pem": "ca",
+	} {
+		path := appDir.Join(file)
+		require.NoError(t, path.Parent().MkdirAll())
+		require.NoError(t, path.WriteFile([]byte(content)))
+	}
+	arduinoApp, err := app.Load(appDir)
+	require.NoError(t, err)
+
+	srcDir := paths.New(t.TempDir()).Join("src")
+	require.NoError(t, stageReleaseSrc(arduinoApp, srcDir, &bricksindex.BricksIndex{}))
+
+	assert.NoDirExists(t, srcDir.Join("certs").String())
+	assert.FileExists(t, srcDir.Join("python", "main.py").String())
+	assert.FileExists(t, srcDir.Join("python", "certs", "ca.pem").String())
+}
+
 func TestWriteReleaseArchive(t *testing.T) {
 	stagingDir := paths.New(t.TempDir())
 	releaseDir := stagingDir.Join("my-app-1.0.0-unoq")
@@ -76,6 +100,7 @@ func TestWriteReleaseArchive(t *testing.T) {
 	write(0o644, "models: []\n", release.ModelsListFileName)
 	// A package of the venv may well have a data folder, which must ship.
 	write(0o644, "weights", "prebuild", ".venv", "lib", "pkg", "data", "weights.bin")
+	write(0o644, "ca", "prebuild", ".venv", "lib", "pkg", "certs", "ca.pem")
 	write(0o755, "#!/bin/sh\n", "prebuild", ".venv", "bin", "activate")
 
 	// Never walked into, and never followed: the target is archived as it is.
@@ -102,6 +127,7 @@ func TestWriteReleaseArchive(t *testing.T) {
 	assert.Equal(t, "my-app-1.0.0-unoq/release.yaml", names[1])
 
 	assert.Contains(t, names, "my-app-1.0.0-unoq/prebuild/.venv/lib/pkg/data/weights.bin")
+	assert.Contains(t, names, "my-app-1.0.0-unoq/prebuild/.venv/lib/pkg/certs/ca.pem")
 	for _, name := range names {
 		assert.NotContains(t, name, "__pycache__")
 		assert.NotContains(t, name, ".cache/")

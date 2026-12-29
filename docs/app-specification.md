@@ -58,6 +58,14 @@ A reserved directory, containing volatile data needed to run the App (e.g., the 
 - It can be safely deleted when the App is not currently running.
 - Located in root folder of the app.
 
+##### `certs` subfolder
+
+A reserved directory, containing the TLS certificate and private key used by the App.
+
+- If missing, the Bricks that need them generate new ones when the App starts.
+- It is never included when the App is exported or built into a release, to avoid leaking the private key.
+- Located in root folder of the app.
+
 #### Extra files/folders
 
 Any other file or folder is allowed. The runtime preserves these files and makes them accessible to your Python logic, but performs no automated action on them. They are bundled with the App during Import and Export operations.
