@@ -36,6 +36,11 @@ func HandlerAppStatus(
 		}
 		defer sseStream.Close()
 
+		stopWatch := orchestrator.WatchCreatedApps(r.Context(), cfg, idProvider, func(app orchestrator.AppInfo) {
+			sseStream.Send(render.SSEEvent{Type: "app_created", Data: app})
+		})
+		defer stopWatch()
+
 		result, err := orchestrator.ListApps(r.Context(), dockerCli, orchestrator.ListAppRequest{ShowExamples: true, ShowApps: true, ShowReleases: true}, idProvider, bricksIndex, cfg, platform)
 		if err != nil {
 			sseStream.SendError(render.SSEErrorData{Code: render.InternalServiceErr, Message: err.Error()})
