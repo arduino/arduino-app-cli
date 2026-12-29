@@ -73,30 +73,30 @@ func parseDockerStatusEvent(ctx context.Context, cfg config.Configuration, docke
 			return AppInfo{}, err
 		}
 
-		defaultApp, err := GetDefaultApp(cfg)
-		if err != nil {
-			slog.Warn("unable to get default app", slog.String("error", err.Error()))
-		}
-
-		// FIXME: create an helper function to transform an app.ArduinoApp into an ortchestrator.AppInfo
-		id, err := idProvider.IDFromPath(appStatus.AppPath)
-		if err != nil {
-			return AppInfo{}, err
-		}
-
-		isDefault := defaultApp != nil && defaultApp.FullPath.EqualsTo(app.FullPath)
-
-		return AppInfo{
-			ID:          id,
-			Name:        app.Descriptor.Name,
-			Description: app.Descriptor.Description,
-			Icon:        app.Descriptor.Icon,
-			Status:      appStatus.Status,
-			Example:     id.IsExample(),
-			Default:     isDefault,
-		}, nil
-
+		return newAppInfo(cfg, idProvider, app, appStatus.Status)
 	}
 	return AppInfo{}, fmt.Errorf("unable to find app path label in event")
 
+}
+
+func newAppInfo(cfg config.Configuration, idProvider *appid.Provider, app app.ArduinoApp, status Status) (AppInfo, error) {
+	defaultApp, err := GetDefaultApp(cfg)
+	if err != nil {
+		slog.Warn("unable to get default app", slog.String("error", err.Error()))
+	}
+
+	id, err := idProvider.IDFromPath(app.FullPath)
+	if err != nil {
+		return AppInfo{}, err
+	}
+
+	return AppInfo{
+		ID:          id,
+		Name:        app.Descriptor.Name,
+		Description: app.Descriptor.Description,
+		Icon:        app.Descriptor.Icon,
+		Status:      status,
+		Example:     id.IsExample(),
+		Default:     defaultApp != nil && defaultApp.FullPath.EqualsTo(app.FullPath),
+	}, nil
 }
