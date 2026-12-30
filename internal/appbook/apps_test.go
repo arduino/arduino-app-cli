@@ -56,3 +56,50 @@ func TestAppCRUD(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, list.Apps)
 }
+
+func TestRenameDefaultApp(t *testing.T) {
+	setup := func(t *testing.T) (config.Configuration, *app.ArduinoApp, *app.ArduinoApp) {
+		tmpDir := paths.New(t.TempDir())
+		t.Setenv("ARDUINO_APP_CLI__APPS_DIR", tmpDir.Join("apps").String())
+		t.Setenv("ARDUINO_APP_CLI__DATA_DIR", tmpDir.Join("data").String())
+		cfg, err := config.NewFromEnv()
+		require.NoError(t, err)
+		require.NoError(t, cfg.EnsureFolders())
+
+		create := func(name string) *app.ArduinoApp {
+			created, err := CreateApp(CreateAppRequest{Name: name}, &bricksindex.BricksIndex{}, appid.NewAppProvider(cfg, unoQPlatform), cfg)
+			require.NoError(t, err)
+			a, err := app.Load(created.ID.ToPath())
+			require.NoError(t, err)
+			return &a
+		}
+		defaultApp, otherApp := create("meteo"), create("other")
+		require.NoError(t, SetDefaultApp(defaultApp, cfg))
+		return cfg, defaultApp, otherApp
+	}
+	readDefault := func(t *testing.T, cfg config.Configuration) string {
+		data, err := cfg.DataDir().Join(defaultAppFileName).ReadFile()
+		require.NoError(t, err)
+		return string(data)
+	}
+
+	t.Run("renaming another app leaves it untouched", func(t *testing.T) {
+		cfg, defaultApp, otherApp := setup(t)
+		require.NoError(t, EditApp(AppEditRequest{Name: new("renamed")}, otherApp, cfg))
+		require.Equal(t, defaultApp.FullPath.String(), readDefault(t, cfg))
+	})
+
+	t.Run("isDefaultApp", func(t *testing.T) {
+		cfg, defaultApp, otherApp := setup(t)
+		require.True(t, isDefaultApp(defaultApp, cfg))
+		require.False(t, isDefaultApp(otherApp, cfg))
+
+		file := cfg.DataDir().Join(defaultAppFileName)
+		require.NoError(t, file.WriteFile(nil))
+		require.False(t, isDefaultApp(defaultApp, cfg))
+		require.True(t, file.Exist())
+
+		require.NoError(t, file.Remove())
+		require.False(t, isDefaultApp(defaultApp, cfg))
+	})
+}
