@@ -128,7 +128,7 @@ func BuildRelease(
 		}
 	}
 	appToBuild.Descriptor.Bricks = bricks
-	if err := checkBricks(ctx, appToBuild.Descriptor.Bricks, bricksIndex, modelsIndex, false); err != nil {
+	if err := checkBricks(ctx, appToBuild.Descriptor.Bricks, bricksIndex, modelsIndex, false, false); err != nil {
 		return BuildReleaseResult{}, nil, err
 	}
 

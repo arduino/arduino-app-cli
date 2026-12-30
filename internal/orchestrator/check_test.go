@@ -278,7 +278,7 @@ bricks:
 			appDescriptor, err := app.ParseDescriptorFile(appYaml)
 			require.NoError(t, err)
 
-			err = checkBricks(t.Context(), appDescriptor.Bricks, bricksIndex, modelIndex, true)
+			err = checkBricks(t.Context(), appDescriptor.Bricks, bricksIndex, modelIndex, true, true)
 			if tc.expectedError == nil {
 				assert.NoError(t, err, "Expected no validation errors")
 			} else {
@@ -301,12 +301,48 @@ func TestCheckBricksReturnsMissingRequiredVariableError(t *testing.T) {
 		}}},
 		&modelsindex.ModelsIndex{},
 		true,
+		true,
 	)
 
 	var missing *MissingRequiredVariableError
 	require.ErrorAs(t, err, &missing)
 	assert.Equal(t, "TOKEN", missing.Name)
 	assert.Equal(t, "arduino:cloud", missing.BrickID)
+}
+
+func TestCheckBricksRequireSecrets(t *testing.T) {
+	index := &bricksindex.BricksIndex{BuiltInBricks: []bricksindex.Brick{{
+		ID: "arduino:cloud_llm",
+		Variables: []bricksindex.BrickVariable{
+			{Name: "API_KEY", Secret: true},
+			{Name: "MODEL_NAME", Secret: false},
+		},
+	}}}
+
+	tests := []struct {
+		name           string
+		vars           map[string]string
+		requireSecrets bool
+		wantMissing    string
+	}{
+		{"missing secret allowed on build", map[string]string{"MODEL_NAME": "gpt-4o"}, false, ""},
+		{"missing non-secret fails on build", nil, false, "MODEL_NAME"},
+		{"missing secret fails on start", map[string]string{"MODEL_NAME": "gpt-4o"}, true, "API_KEY"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkBricks(t.Context(), []app.Brick{{ID: "arduino:cloud_llm", Variables: tc.vars}}, index, &modelsindex.ModelsIndex{}, tc.requireSecrets, tc.requireSecrets)
+			if tc.wantMissing == "" {
+				assert.NoError(t, err)
+				return
+			}
+			var missing *MissingRequiredVariableError
+			require.ErrorAs(t, err, &missing)
+			assert.Equal(t, tc.wantMissing, missing.Name)
+			assert.Equal(t, "arduino:cloud_llm", missing.BrickID)
+		})
+	}
 }
 
 func TestCheckBricksRejectsPinnedLocalAndBuiltInBricks(t *testing.T) {
@@ -324,6 +360,7 @@ func TestCheckBricksRejectsPinnedLocalAndBuiltInBricks(t *testing.T) {
 		},
 		index,
 		&modelsindex.ModelsIndex{},
+		true,
 		true,
 	)
 	require.EqualError(t, err, `brick "arduino:cloud" is built-in and cannot be pinned to a version`+"\n"+
