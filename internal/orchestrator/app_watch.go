@@ -51,30 +51,25 @@ func WatchApps(ctx context.Context, cfg config.Configuration, idProvider *appid.
 				slog.Error("Error watching the apps", slog.String("error", err.Error()))
 			case event := <-watcher.Events:
 				path := paths.New(event.Name)
-				if app.IsTmpAppDir(path) {
+				// The watched folders notify their own removal too.
+				if app.IsTmpAppDir(path) || path.EqualsTo(cfg.AppsDir()) || path.EqualsTo(cfg.ReleasesDir()) {
 					continue
 				}
-				if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
-					// The watched folders notify their own removal too.
-					if path.EqualsTo(cfg.AppsDir()) || path.EqualsTo(cfg.ReleasesDir()) {
-						continue
-					}
+				switch {
+				case event.Has(fsnotify.Remove | fsnotify.Rename):
 					id, err := idProvider.IDFromPathAllowMissing(path)
 					if err != nil {
 						slog.Error("Unable to get the id of a deleted app", slog.String("path", path.String()), slog.String("error", err.Error()))
 						continue
 					}
 					onDeleted(id)
-					continue
+				case event.Has(fsnotify.Create) && path.IsDir():
+					wg.Go(func() {
+						if info, ok := waitCreatedApp(ctx, cfg, idProvider, path); ok {
+							onCreated(info)
+						}
+					})
 				}
-				if !event.Has(fsnotify.Create) || !path.IsDir() {
-					continue
-				}
-				wg.Go(func() {
-					if info, ok := waitCreatedApp(ctx, cfg, idProvider, path); ok {
-						onCreated(info)
-					}
-				})
 			}
 		}
 	})
