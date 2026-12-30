@@ -47,8 +47,11 @@ install it without being asked.`,
 			}
 			archive := paths.New(args[0])
 
-			if archive == nil || archive.NotExist() {
-				feedback.Fatal(fmt.Sprintf("%s: %q not found", orchestrator.ErrBadRequest, args[0]), feedback.ErrBadArgument)
+			if archive == nil {
+				feedback.Fatal("release path cannot be empty", feedback.ErrBadArgument)
+			}
+			if archive.NotExist() {
+				feedback.Fatal(fmt.Sprintf("%s: %s not found", orchestrator.ErrBadRequest, archive), feedback.ErrBadArgument)
 			}
 			if !forceYes {
 				question := fmt.Sprintf("WARNING: '%s' can run any command on this device, with full access to the system.\n"+

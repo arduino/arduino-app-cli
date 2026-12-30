@@ -13,5 +13,5 @@ import (
 
 func TestParseFilePathEmpty(t *testing.T) {
 	_, _, err := parseFilePath("")
-	require.EqualError(t, err, `file not found: ""`)
+	require.EqualError(t, err, "zip path cannot be empty")
 }

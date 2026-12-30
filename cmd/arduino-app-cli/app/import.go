@@ -70,8 +70,11 @@ func parseFilePath(arg string) (*paths.Path, func(), error) {
 	}
 
 	path := paths.New(arg)
-	if path == nil || !path.Exist() {
-		return nil, nil, fmt.Errorf("file not found: %q", arg)
+	if path == nil {
+		return nil, nil, errors.New("zip path cannot be empty")
+	}
+	if !path.Exist() {
+		return nil, nil, fmt.Errorf("file not found: %s", arg)
 	}
 	return path, func() {}, nil
 }
