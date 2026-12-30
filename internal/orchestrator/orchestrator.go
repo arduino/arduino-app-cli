@@ -120,7 +120,7 @@ func StartApp(
 		}
 	}
 
-	if err := checkBricks(ctx, appToStart.Descriptor.Bricks, bricksIndex, modelsIndex, true); err != nil {
+	if err := checkBricks(ctx, appToStart.Descriptor.Bricks, bricksIndex, modelsIndex, true, true); err != nil {
 		return err
 	}
 
@@ -540,7 +540,7 @@ func restartInPlace(
 	if err := prepareModels(ctx, docker, appToStart.Descriptor.Bricks, bricksIndex, modelsIndex, platform, cb); err != nil {
 		return err
 	}
-	if err := checkBricks(ctx, appToStart.Descriptor.Bricks, bricksIndex, modelsIndex, true); err != nil {
+	if err := checkBricks(ctx, appToStart.Descriptor.Bricks, bricksIndex, modelsIndex, true, true); err != nil {
 		return err
 	}
 	if err := checkPortCollisions(appToStart.Descriptor, bricksIndex, servicesIndex); err != nil {

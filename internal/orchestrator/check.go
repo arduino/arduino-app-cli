@@ -49,8 +49,9 @@ func selectedModelID(brick app.Brick, definition *bricksindex.Brick) string {
 // checkBricks validates that each app brick exists in the index, that its selected model (when
 // required) is installed, and that all required brick variables are set.
 // Errors are joined so every issue is reported at once.
-// A build passes installed false: the board of the release downloads the model at prepare.
-func checkBricks(ctx context.Context, bricks []app.Brick, index *bricksindex.BricksIndex, modelIndex *modelsindex.ModelsIndex, installed bool) error {
+// A build passes installed false (the board of the release downloads the model at prepare)
+// and requireSecrets false (secrets are redacted from the release app.yaml).
+func checkBricks(ctx context.Context, bricks []app.Brick, index *bricksindex.BricksIndex, modelIndex *modelsindex.ModelsIndex, installed bool, requireSecrets bool) error {
 	var allErrors error
 	models := modelIndex.NewLookup()
 	for _, appBrick := range bricks {
@@ -103,6 +104,10 @@ func checkBricks(ctx context.Context, bricks []app.Brick, index *bricksindex.Bri
 		for _, indexBrickVariable := range indexBrick.Variables {
 			if indexBrickVariable.IsRequired() {
 				if _, exist := appBrick.Variables[indexBrickVariable.Name]; !exist {
+					if !requireSecrets && indexBrickVariable.Secret {
+						slog.Info("required secret variable is not set; it will need to be configured before starting the release", "variable", indexBrickVariable.Name, "brick", indexBrick.ID)
+						continue
+					}
 					allErrors = errors.Join(allErrors, &MissingRequiredVariableError{
 						Name:    indexBrickVariable.Name,
 						BrickID: indexBrick.ID,
