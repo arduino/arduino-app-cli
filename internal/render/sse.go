@@ -109,6 +109,9 @@ func NewSSEStream(ctx context.Context, w http.ResponseWriter) (*SSEStream, error
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Connection", "keep-alive")
 
+	// Send the headers now: the client sees the stream open without waiting for the first event.
+	flusher.Flush()
+
 	const maxStreamTime = 24 * time.Hour
 
 	// The write loop outlives the request context on purpose: it lets the handler
