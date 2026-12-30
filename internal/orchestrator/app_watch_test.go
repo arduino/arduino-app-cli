@@ -22,6 +22,9 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 )
 
+// eventsDeadline is long because a busy machine can stop the tests for some seconds.
+const eventsDeadline = 15 * time.Second
+
 func newCreatedAppsConfig(t *testing.T) (config.Configuration, *appid.Provider) {
 	t.Helper()
 	tmp := paths.New(t.TempDir())
@@ -58,14 +61,28 @@ func requireCreated(t *testing.T, events <-chan AppInfo, idProvider *appid.Provi
 
 	infos := []AppInfo{}
 	got := []appid.ID{}
-	timeout := time.After(createdAppTimeout + time.Second)
+	add := func(info AppInfo) {
+		require.Equal(t, StatusUninitialized, info.Status)
+		infos = append(infos, info)
+		got = append(got, info.ID)
+	}
+
+	deadline := time.After(eventsDeadline)
+	for len(got) < len(want) {
+		select {
+		case info := <-events:
+			add(info)
+		case <-deadline:
+			require.ElementsMatch(t, want, got)
+		}
+	}
+
+	noMore := time.After(createdAppTimeout + time.Second)
 	for {
 		select {
 		case info := <-events:
-			require.Equal(t, StatusUninitialized, info.Status)
-			infos = append(infos, info)
-			got = append(got, info.ID)
-		case <-timeout:
+			add(info)
+		case <-noMore:
 			require.ElementsMatch(t, want, got)
 			return infos
 		}
@@ -272,13 +289,23 @@ func TestWatchAppsDeleted(t *testing.T) {
 			tt.change(t, cfg)
 
 			var got []string
-			timeout := time.After(createdAppTimeout + time.Second)
+			deadline := time.After(eventsDeadline)
+			for len(got) < len(tt.want) {
+				select {
+				case event := <-events:
+					got = append(got, event)
+				case <-deadline:
+					require.Equal(t, tt.want, got)
+				}
+			}
+
+			noMore := time.After(createdAppTimeout + time.Second)
 			for {
 				select {
 				case event := <-events:
 					got = append(got, event)
 					continue
-				case <-timeout:
+				case <-noMore:
 				}
 				break
 			}
