@@ -51,13 +51,13 @@ func TestAppCRUD(t *testing.T) {
 	require.NoError(t, EditApp(AppEditRequest{Name: &name}, &a, cfg))
 	require.Equal(t, "app2", a.Name)
 
-	require.NoError(t, DeleteApp(a))
+	require.NoError(t, DeleteApp(a, cfg))
 	list, err = ListApps(ListAppRequest{ShowApps: true}, idProvider, bricks, cfg, unoQPlatform)
 	require.NoError(t, err)
 	require.Empty(t, list.Apps)
 }
 
-func TestRenameDefaultApp(t *testing.T) {
+func TestDefaultApp(t *testing.T) {
 	setup := func(t *testing.T) (config.Configuration, *app.ArduinoApp, *app.ArduinoApp) {
 		tmpDir := paths.New(t.TempDir())
 		t.Setenv("ARDUINO_APP_CLI__APPS_DIR", tmpDir.Join("apps").String())
@@ -77,29 +77,59 @@ func TestRenameDefaultApp(t *testing.T) {
 		require.NoError(t, SetDefaultApp(defaultApp, cfg))
 		return cfg, defaultApp, otherApp
 	}
+	defaultFile := func(cfg config.Configuration) *paths.Path { return cfg.DataDir().Join(defaultAppFileName) }
 	readDefault := func(t *testing.T, cfg config.Configuration) string {
-		data, err := cfg.DataDir().Join(defaultAppFileName).ReadFile()
+		data, err := defaultFile(cfg).ReadFile()
 		require.NoError(t, err)
 		return string(data)
 	}
 
-	t.Run("renaming another app leaves it untouched", func(t *testing.T) {
+	t.Run("renaming the default app moves the default to the new path", func(t *testing.T) {
+		cfg, defaultApp, _ := setup(t)
+		oldPath := defaultApp.FullPath
+		require.NoError(t, EditApp(AppEditRequest{Name: new("renamed")}, defaultApp, cfg))
+		require.False(t, defaultApp.FullPath.EqualsTo(oldPath))
+		require.Equal(t, defaultApp.FullPath.String(), readDefault(t, cfg))
+	})
+
+	t.Run("renaming another app leaves the default untouched", func(t *testing.T) {
 		cfg, defaultApp, otherApp := setup(t)
 		require.NoError(t, EditApp(AppEditRequest{Name: new("renamed")}, otherApp, cfg))
 		require.Equal(t, defaultApp.FullPath.String(), readDefault(t, cfg))
 	})
 
-	t.Run("isDefaultApp", func(t *testing.T) {
+	t.Run("a default app that does not load is reported and kept", func(t *testing.T) {
+		cfg, defaultApp, _ := setup(t)
+		hidden := defaultApp.FullPath.Parent().Join("hidden")
+		require.NoError(t, defaultApp.FullPath.Rename(hidden))
+
+		got, err := GetDefaultApp(cfg)
+		require.Error(t, err)
+		require.Nil(t, got)
+		require.Equal(t, defaultApp.FullPath.String(), readDefault(t, cfg))
+
+		require.NoError(t, hidden.Rename(defaultApp.FullPath))
+		got, err = GetDefaultApp(cfg)
+		require.NoError(t, err)
+		require.True(t, got.FullPath.EqualsTo(defaultApp.FullPath))
+	})
+
+	t.Run("deleting the default app unsets the default", func(t *testing.T) {
+		cfg, defaultApp, _ := setup(t)
+		require.NoError(t, DeleteApp(*defaultApp, cfg))
+		require.False(t, defaultFile(cfg).Exist())
+	})
+
+	t.Run("deleting another app leaves the default untouched", func(t *testing.T) {
 		cfg, defaultApp, otherApp := setup(t)
-		require.True(t, isDefaultApp(defaultApp, cfg))
-		require.False(t, isDefaultApp(otherApp, cfg))
+		require.NoError(t, DeleteApp(*otherApp, cfg))
+		require.Equal(t, defaultApp.FullPath.String(), readDefault(t, cfg))
+	})
 
-		file := cfg.DataDir().Join(defaultAppFileName)
-		require.NoError(t, file.WriteFile(nil))
-		require.False(t, isDefaultApp(defaultApp, cfg))
-		require.True(t, file.Exist())
-
-		require.NoError(t, file.Remove())
-		require.False(t, isDefaultApp(defaultApp, cfg))
+	t.Run("a default app that does not load can be unset", func(t *testing.T) {
+		cfg, defaultApp, _ := setup(t)
+		require.NoError(t, defaultApp.FullPath.Join("app.yaml").WriteFile([]byte("name: [")))
+		require.NoError(t, EditApp(AppEditRequest{Default: new(false)}, defaultApp, cfg))
+		require.False(t, defaultFile(cfg).Exist())
 	})
 }
