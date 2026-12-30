@@ -70,8 +70,8 @@ func parseFilePath(arg string) (*paths.Path, func(), error) {
 	}
 
 	path := paths.New(arg)
-	if !path.Exist() {
-		return nil, nil, fmt.Errorf("file not found: %s", arg)
+	if path == nil || !path.Exist() {
+		return nil, nil, fmt.Errorf("file not found: %q", arg)
 	}
 	return path, func() {}, nil
 }
