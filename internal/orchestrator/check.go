@@ -57,16 +57,16 @@ func checkBricks(ctx context.Context, bricks []app.Brick, index *bricksindex.Bri
 		if appBrick.Version != "" {
 			switch {
 			case index.IsLocal(appBrick.ID):
-				allErrors = errors.Join(allErrors, fmt.Errorf("brick %q is local to the app and cannot be pinned to a version", appBrick.ID))
+				allErrors = errors.Join(allErrors, withKind(ErrAppNotCompatible, fmt.Errorf("brick %q is local to the app and cannot be pinned to a version", appBrick.ID)))
 				continue
 			case index.IsBuiltIn(appBrick.ID):
-				allErrors = errors.Join(allErrors, fmt.Errorf("brick %q is built-in and cannot be pinned to a version", appBrick.ID))
+				allErrors = errors.Join(allErrors, withKind(ErrAppNotCompatible, fmt.Errorf("brick %q is built-in and cannot be pinned to a version", appBrick.ID)))
 				continue
 			}
 		}
 		indexBrick, found := index.FindBrick(appBrick.ID, appBrick.Version)
 		if !found {
-			allErrors = errors.Join(allErrors, fmt.Errorf("brick %q not found", appBrick.ID))
+			allErrors = errors.Join(allErrors, withKind(ErrAppNotCompatible, fmt.Errorf("brick %q not found", appBrick.ID)))
 			continue // Skip further validation for this brick since it doesn't exist
 		}
 
@@ -77,7 +77,7 @@ func checkBricks(ctx context.Context, bricks []app.Brick, index *bricksindex.Bri
 			case err != nil:
 				allErrors = errors.Join(allErrors, fmt.Errorf("retrieving model %q for brick %q: %w", selectedModel, appBrick.ID, err))
 			case model == nil:
-				allErrors = errors.Join(allErrors, fmt.Errorf("model %q for brick %q not found", selectedModel, appBrick.ID))
+				allErrors = errors.Join(allErrors, withKind(ErrAppNotCompatible, fmt.Errorf("model %q for brick %q not found", selectedModel, appBrick.ID)))
 			default:
 				if installed && model.Status != modelsindex.InstalledStatus {
 					allErrors = errors.Join(allErrors, fmt.Errorf("%w: model %q for brick %q is not installed", ErrNotPrepared, selectedModel, appBrick.ID))
@@ -86,7 +86,7 @@ func checkBricks(ctx context.Context, bricks []app.Brick, index *bricksindex.Bri
 				case err != nil:
 					allErrors = errors.Join(allErrors, fmt.Errorf("checking model %q for brick %q: %w", selectedModel, appBrick.ID, err))
 				case supported == nil:
-					allErrors = errors.Join(allErrors, fmt.Errorf("model %q is not compatible with brick %q", selectedModel, appBrick.ID))
+					allErrors = errors.Join(allErrors, withKind(ErrAppNotCompatible, fmt.Errorf("model %q is not compatible with brick %q", selectedModel, appBrick.ID)))
 				}
 			}
 		}
@@ -103,10 +103,10 @@ func checkBricks(ctx context.Context, bricks []app.Brick, index *bricksindex.Bri
 		for _, indexBrickVariable := range indexBrick.Variables {
 			if indexBrickVariable.IsRequired() {
 				if _, exist := appBrick.Variables[indexBrickVariable.Name]; !exist {
-					allErrors = errors.Join(allErrors, &MissingRequiredVariableError{
+					allErrors = errors.Join(allErrors, withKind(ErrAppNotCompatible, &MissingRequiredVariableError{
 						Name:    indexBrickVariable.Name,
 						BrickID: indexBrick.ID,
-					})
+					}))
 				}
 			}
 		}
@@ -277,7 +277,7 @@ func checkRequiredDevices(requiredClasses []peripherals.DeviceClass, availableDe
 func checkDevices(ctx context.Context, platform platform.Platform, bricksIndex *bricksindex.BricksIndex, appBricks []app.Brick) error {
 	requiredClasses, err := requiredDeviceClasses(bricksIndex, appBricks)
 	if err != nil {
-		return err
+		return withKind(ErrAppNotCompatible, err)
 	}
 
 	// Detect the board peripherals only when the app needs them.
@@ -286,7 +286,7 @@ func checkDevices(ctx context.Context, platform platform.Platform, bricksIndex *
 	}
 	devices, err := peripherals.Detect(ctx, platform)
 	if err != nil {
-		return err
+		return withKind(ErrAppNotCompatible, err)
 	}
-	return checkRequiredDevices(requiredClasses, devices)
+	return withKind(ErrAppNotCompatible, checkRequiredDevices(requiredClasses, devices))
 }

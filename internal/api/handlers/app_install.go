@@ -6,7 +6,6 @@
 package handlers
 
 import (
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -42,6 +41,11 @@ func HandleAppInstall(
 		file, _, err := r.FormFile("file")
 		if err != nil {
 			slog.Error("missing file parameter", "err", err)
+			// If the uploaded file is large (more than 32MB) FormFile writes it to disk as a temporary file.
+			if orchestrator.IsNoDiskSpace(err) {
+				render.EncodeResponse(w, http.StatusInternalServerError, models.ErrorResponse{Code: string(render.NoDiskSpaceErr), Details: "failed to save uploaded file"})
+				return
+			}
 			render.EncodeResponse(w, http.StatusBadRequest, models.ErrorResponse{Details: "missing required file parameter"})
 			return
 		}
@@ -53,7 +57,7 @@ func HandleAppInstall(
 		tempFile, err := paths.MkTempFile(nil, "app-install-*.tar.gz")
 		if err != nil {
 			slog.Error("unable to create temp file", "err", err)
-			render.EncodeResponse(w, http.StatusInternalServerError, models.ErrorResponse{Details: "internal server error"})
+			render.EncodeResponse(w, http.StatusInternalServerError, models.ErrorResponse{Code: string(render.GenericErr), Details: "internal server error"})
 			return
 		}
 		tempFilePath := paths.NewFromFile(tempFile)
@@ -62,7 +66,11 @@ func HandleAppInstall(
 		if _, err := io.Copy(tempFile, file); err != nil {
 			tempFile.Close()
 			slog.Error("unable to save upload to temp file", "err", err)
-			render.EncodeResponse(w, http.StatusInternalServerError, models.ErrorResponse{Details: "failed to save uploaded file"})
+			code := render.GenericErr
+			if orchestrator.IsNoDiskSpace(err) {
+				code = render.NoDiskSpaceErr
+			}
+			render.EncodeResponse(w, http.StatusInternalServerError, models.ErrorResponse{Code: string(code), Details: "failed to save uploaded file"})
 			return
 		}
 		tempFile.Close()
@@ -91,14 +99,7 @@ func HandleAppInstall(
 			}
 		})
 		if err != nil {
-			code := render.InternalServiceErr
-			switch {
-			case errors.Is(err, orchestrator.ErrAppAlreadyExists):
-				code = render.AppAlreadyExistsErr
-			case errors.Is(err, orchestrator.ErrBadRequest):
-				code = render.BadRequestErr
-			}
-			sseStream.SendError(render.SSEErrorData{Code: code, Message: err.Error()})
+			sseStream.SendError(render.SSEErrorData{Code: appErrorCode(err), Message: err.Error()})
 			return
 		}
 

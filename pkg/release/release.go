@@ -59,33 +59,13 @@ type ReleaseModel struct {
 // ReadReleaseManifest reads the manifest, the bricks list and the models list of a
 // release archive in a single pass
 func ReadReleaseManifest(archive *paths.Path) (ReleaseManifest, error) {
-	if ext := archive.Ext(); ext != ReleaseArchiveExt {
-		return ReleaseManifest{}, fmt.Errorf("%s is not a release archive: expected %q", archive.Base(), ReleaseArchiveExt)
-	}
-
-	file, err := archive.Open()
-	if err != nil {
-		return ReleaseManifest{}, fmt.Errorf("cannot open %s: %w", archive, err)
-	}
-	defer file.Close()
-
-	manifest, err := ReadReleaseManifestFromReader(file)
-	if err != nil {
-		return ReleaseManifest{}, fmt.Errorf("%s: %w", archive.Base(), err)
-	}
-	return manifest, nil
+	return readArchive(archive, ReadReleaseManifestFromReader)
 }
 
 // ReadReleaseManifestFromReader reads the manifest, the bricks list and the models list of
 // a release archive in a single pass, exactly like ReadReleaseManifest, but from an
 // already-open gzip-compressed tar stream instead of a path on disk.
 func ReadReleaseManifestFromReader(r io.Reader) (ReleaseManifest, error) {
-	gzipReader, err := gzip.NewReader(r)
-	if err != nil {
-		return ReleaseManifest{}, fmt.Errorf("is not a release archive: %w", err)
-	}
-	defer gzipReader.Close()
-
 	var manifest ReleaseManifest
 	// bricksList mirrors prebuild/bricks-list.yaml: a flat list of bricks.
 	var bricksList struct {
@@ -97,45 +77,29 @@ func ReadReleaseManifestFromReader(r io.Reader) (ReleaseManifest, error) {
 	}
 	var foundManifest, foundBricks, foundModels bool
 
-	var releaseName string
-	tarReader := tar.NewReader(gzipReader)
-	for !foundManifest || !foundBricks || !foundModels {
-		header, err := tarReader.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return ReleaseManifest{}, fmt.Errorf("cannot read tar entry: %w", err)
-		}
-
-		name := path.Clean(filepath.ToSlash(header.Name))
-		root, name, _ := strings.Cut(name, "/")
-		if releaseName == "" {
-			releaseName = root
-		}
-		if root != releaseName || root == "" || root == "." || root == ".." {
-			return ReleaseManifest{}, errors.New("is not rooted at a single release folder")
-		}
-
+	// The build writes these files first, so the walk stops before the rest of the archive.
+	err := walkRelease(r, func(name string, content io.Reader) (bool, error) {
 		switch name {
 		case ReleaseManifestFileName:
-			if err := yaml.NewDecoder(tarReader).Decode(&manifest); err != nil {
-				return ReleaseManifest{}, fmt.Errorf("cannot read the release manifest: %w", err)
+			if err := yaml.NewDecoder(content).Decode(&manifest); err != nil {
+				return false, fmt.Errorf("cannot read the release manifest: %w", err)
 			}
 			foundManifest = true
 		case BricksListFileName:
-			// decode and populate brickRelease
-			if err := yaml.NewDecoder(tarReader).Decode(&bricksList); err != nil {
-				return ReleaseManifest{}, fmt.Errorf("cannot read %s: %w", BricksListFileName, err)
+			if err := yaml.NewDecoder(content).Decode(&bricksList); err != nil {
+				return false, fmt.Errorf("cannot read %s: %w", BricksListFileName, err)
 			}
 			foundBricks = true
 		case ModelsListFileName:
-			// decode and populate modelsListRelease
-			if err := yaml.NewDecoder(tarReader).Decode(&modelsList); err != nil {
-				return ReleaseManifest{}, fmt.Errorf("cannot read %s: %w", ModelsListFileName, err)
+			if err := yaml.NewDecoder(content).Decode(&modelsList); err != nil {
+				return false, fmt.Errorf("cannot read %s: %w", ModelsListFileName, err)
 			}
 			foundModels = true
 		}
+		return !foundManifest || !foundBricks || !foundModels, nil
+	})
+	if err != nil {
+		return ReleaseManifest{}, err
 	}
 	if !foundManifest {
 		return ReleaseManifest{}, errors.New("no release manifest, it is not a release")
@@ -172,4 +136,60 @@ func (r ReleaseManifest) GetBricksInfo() []ReleaseBrick {
 
 func (r ReleaseManifest) GetModelInfo() []ReleaseModel {
 	return r.models
+}
+
+// readArchive opens the release archive found at path and reads it with read.
+func readArchive[T any](archive *paths.Path, read func(io.Reader) (T, error)) (T, error) {
+	var zero T
+	if ext := archive.Ext(); ext != ReleaseArchiveExt {
+		return zero, fmt.Errorf("%s is not a release archive: expected %q", archive.Base(), ReleaseArchiveExt)
+	}
+
+	file, err := archive.Open()
+	if err != nil {
+		return zero, fmt.Errorf("cannot open %s: %w", archive, err)
+	}
+	defer file.Close()
+
+	result, err := read(file)
+	if err != nil {
+		return zero, fmt.Errorf("%s: %w", archive.Base(), err)
+	}
+	return result, nil
+}
+
+// walkRelease calls visit for each entry of a gzip-compressed release archive, with the name
+// of the entry relative to the release folder. The walk stops when visit returns false.
+func walkRelease(r io.Reader, visit func(name string, content io.Reader) (bool, error)) error {
+	gzipReader, err := gzip.NewReader(r)
+	if err != nil {
+		return fmt.Errorf("is not a release archive: %w", err)
+	}
+	defer gzipReader.Close()
+
+	var releaseName string
+	tarReader := tar.NewReader(gzipReader)
+	for {
+		header, err := tarReader.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("cannot read tar entry: %w", err)
+		}
+
+		name := path.Clean(filepath.ToSlash(header.Name))
+		root, name, _ := strings.Cut(name, "/")
+		if releaseName == "" {
+			releaseName = root
+		}
+		if root != releaseName || root == "" || root == "." || root == ".." {
+			return errors.New("is not rooted at a single release folder")
+		}
+
+		more, err := visit(name, tarReader)
+		if err != nil || !more {
+			return err
+		}
+	}
 }

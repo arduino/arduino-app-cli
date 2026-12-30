@@ -23,6 +23,16 @@ const (
 	BadRequestErr       SSEErrCode = "bad_request"
 	AppAlreadyExistsErr SSEErrCode = "app_already_exists"
 	NotPreparedErr      SSEErrCode = "not_prepared"
+
+	GenericErr                           SSEErrCode = "generic_error"
+	NoDiskSpaceErr                       SSEErrCode = "no_disk_space"
+	AppArchiveRejectedErr                SSEErrCode = "app_archive_rejected"
+	AppYamlInvalidErr                    SSEErrCode = "app_yaml_invalid"
+	AppNotCompatibleErr                  SSEErrCode = "app_not_compatible"
+	ExtractionErr                        SSEErrCode = "extraction_error"
+	AdditionalResourceDownloadErr        SSEErrCode = "additional_resource_download_error"
+	AdditionalResourceDownloadNoSpaceErr SSEErrCode = "additional_resource_download_error_no_disk_space"
+	AnotherAppRunningErr                 SSEErrCode = "another_app_running"
 )
 
 type SSEErrorData struct {

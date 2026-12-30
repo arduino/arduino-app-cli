@@ -75,7 +75,7 @@ func InstallRelease(
 		return InstallReleaseResult{}, err
 	}
 	if !app.IsValidFolderName(releaseName) {
-		return InstallReleaseResult{}, fmt.Errorf("%w: release name %q is not valid", ErrBadRequest, releaseName)
+		return InstallReleaseResult{}, withKind(ErrArchiveRejected, fmt.Errorf("%w: release name %q is not valid", ErrBadRequest, releaseName))
 	}
 	releasePath := cfg.ReleasesDir().Join(releaseName)
 	if releasePath.Exist() {
@@ -98,21 +98,21 @@ func InstallRelease(
 	// installed from a release, and it holds more than an install reads.
 	manifest, err := readReleaseManifest(stagingDir)
 	if err != nil {
-		return InstallReleaseResult{}, fmt.Errorf("%w: %s: %v", ErrBadRequest, archive.Base(), err)
+		return InstallReleaseResult{}, withKind(ErrAppYamlInvalid, fmt.Errorf("%w: %s: %v", ErrBadRequest, archive.Base(), err))
 	}
 	// A newer layout may hold the facts elsewhere, so the ones read here are not trusted.
 	if manifest.Schema > app.ReleaseManifestSchema {
-		return InstallReleaseResult{}, fmt.Errorf("%w: %s is schema %d and needs a newer cli", ErrBadRequest, archive.Base(), manifest.Schema)
+		return InstallReleaseResult{}, withKind(ErrAppNotCompatible, fmt.Errorf("%w: %s is schema %d and needs a newer cli", ErrBadRequest, archive.Base(), manifest.Schema))
 	}
 	if manifest.Target != plat.BoardName {
-		return InstallReleaseResult{}, fmt.Errorf("%w: the release is built for %s, this board is a %s", ErrBadRequest, manifest.Target, plat.BoardName)
+		return InstallReleaseResult{}, withKind(ErrAppNotCompatible, fmt.Errorf("%w: the release is built for %s, this board is a %s", ErrBadRequest, manifest.Target, plat.BoardName))
 	}
 
 	if err := stagingDir.Join(app.DataDirName).MkdirAll(); err != nil {
 		return InstallReleaseResult{}, fmt.Errorf("failed to create the data dir: %w", err)
 	}
 	if _, err := app.Load(stagingDir); err != nil {
-		return InstallReleaseResult{}, fmt.Errorf("%w: the release does not hold a valid app: %v", ErrBadRequest, err)
+		return InstallReleaseResult{}, withKind(ErrAppYamlInvalid, fmt.Errorf("%w: the release does not hold a valid app: %v", ErrBadRequest, err))
 	}
 
 	// Checked again: another install may have taken the name while this one extracted.
@@ -250,7 +250,7 @@ func archiveReadError(archive *paths.Path, err error) error {
 	if errors.As(err, &pathErr) {
 		return fmt.Errorf("cannot read %s: %w", archive.Base(), err)
 	}
-	return fmt.Errorf("%w: %s is not a valid release archive: %v", ErrBadRequest, archive.Base(), err)
+	return withKind(ErrArchiveRejected, fmt.Errorf("%w: %s is not a valid release archive: %v", ErrBadRequest, archive.Base(), err))
 }
 
 func releaseEntryRoot(name string) (root string, entry string) {
@@ -269,14 +269,14 @@ func readReleaseName(archive *paths.Path) (string, error) {
 
 	header, err := tarReader.Next()
 	if errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("%w: %s is empty", ErrBadRequest, archive.Base())
+		return "", withKind(ErrArchiveRejected, fmt.Errorf("%w: %s is empty", ErrBadRequest, archive.Base()))
 	}
 	if err != nil {
 		return "", archiveReadError(archive, err)
 	}
 	root, _ := releaseEntryRoot(header.Name)
 	if root == "" || root == "." || root == ".." {
-		return "", fmt.Errorf("%w: %s is not rooted at a single release folder", ErrBadRequest, archive.Base())
+		return "", withKind(ErrArchiveRejected, fmt.Errorf("%w: %s is not rooted at a single release folder", ErrBadRequest, archive.Base()))
 	}
 	return root, nil
 }
@@ -309,7 +309,7 @@ func extractRelease(archive *paths.Path, releaseName string, destDir *paths.Path
 
 		root, entry := releaseEntryRoot(header.Name)
 		if root != releaseName {
-			return fmt.Errorf("%w: %s is not rooted at a single release folder", ErrBadRequest, archive.Base())
+			return withKind(ErrArchiveRejected, fmt.Errorf("%w: %s is not rooted at a single release folder", ErrBadRequest, archive.Base()))
 		}
 		if entry == "" {
 			continue
@@ -321,6 +321,7 @@ func extractRelease(archive *paths.Path, releaseName string, destDir *paths.Path
 		}
 
 		mode := header.FileInfo().Mode()
+		content := &readRecorder{reader: tarReader}
 		switch header.Typeflag {
 		case tar.TypeDir:
 			err = destRoot.MkdirAll(target, mode.Perm())
@@ -332,15 +333,33 @@ func extractRelease(archive *paths.Path, releaseName string, destDir *paths.Path
 			}
 		case tar.TypeReg:
 			if err = destRoot.MkdirAll(path.Dir(target), 0755); err == nil {
-				err = writeReleaseFile(destRoot, target, mode.Perm(), tarReader)
+				err = writeReleaseFile(destRoot, target, mode.Perm(), content)
 			}
 		default:
 			slog.Warn("skipping the release entry", slog.String("name", header.Name), slog.String("type", string(header.Typeflag)))
 		}
+		// A file cut short is the fault of the archive, not of the extraction.
+		if content.err != nil {
+			return archiveReadError(archive, content.err)
+		}
 		if err != nil {
-			return fmt.Errorf("failed to extract %s: %w", header.Name, err)
+			return withKind(ErrExtraction, fmt.Errorf("failed to extract %s: %w", header.Name, err))
 		}
 	}
+}
+
+// readRecorder keeps the read error, to tell it apart from the write errors of a copy.
+type readRecorder struct {
+	reader io.Reader
+	err    error
+}
+
+func (r *readRecorder) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.err = err
+	}
+	return n, err
 }
 
 // readReleaseManifest reads the manifest of a release that is extracted but not yet

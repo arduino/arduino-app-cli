@@ -43,6 +43,21 @@ const (
 
 var validTags = []Tag{ApplicationTag, BrickTag, AIModelsTag, SystemTag, LibrariesTag}
 
+const downloadErrorCodesDoc = `- 'additional_resource_download_error_no_disk_space': a container, model or brick
+  cannot be downloaded because the disk is full.
+- 'additional_resource_download_error': a container, model or brick cannot be
+  downloaded.
+`
+
+const startErrorCodesDoc = `
+The other error codes are:
+- 'another_app_running': another app is running or starting.
+- 'app_not_compatible': a brick, model or required variable is not valid, or a
+  required peripheral is not found.
+- 'no_disk_space': the disk is full.
+- 'INTERNAL_SERVER_ERROR': any other failure.
+`
+
 type Generator struct {
 	reflector *openapi3.Reflector
 }
@@ -607,7 +622,7 @@ is 'not_prepared'. An app installed from a release is made ready with a prepare
 (PUT /v1/apps/{appID}/prepare); otherwise the missing model must be installed
 before the app is started again.
 'data: {"code":"not_prepared","message":"the app is not prepared: the container \"...\" is not on the board"}'
-`,
+` + startErrorCodesDoc,
 			},
 			PossibleErrors: []ErrorResponse{
 				{StatusCode: http.StatusPreconditionFailed, Reference: "#/components/responses/PreconditionFailed"},
@@ -650,7 +665,7 @@ Contains a JSON object with the details of an error.
 When the containers or models the start needs are not on the board, the error code
 is 'not_prepared'.
 'data: {"code":"not_prepared","message":"the app is not prepared: the container \"...\" is not on the board"}'
-`,
+` + startErrorCodesDoc,
 			},
 			PossibleErrors: []ErrorResponse{
 				{StatusCode: http.StatusPreconditionFailed, Reference: "#/components/responses/PreconditionFailed"},
@@ -777,6 +792,20 @@ Contains a JSON object with the installed app.
 Contains a JSON object with the details of an error.
 'event: error'
 'data: {"code":"INTERNAL_SERVER_ERROR","message":"An error occurred during operation"}'
+
+The error code is one of:
+- 'app_archive_rejected': the file is not a valid release archive.
+- 'app_yaml_invalid': the release manifest or the app.yaml is missing or invalid.
+- 'app_not_compatible': the release is for another board, or needs a newer cli.
+- 'app_already_exists': the release is already installed.
+- 'extraction_error': the archive cannot be extracted, a full disk included.
+- 'no_disk_space': the disk is full.
+- 'INTERNAL_SERVER_ERROR': any other failure.
+With prepare=true, a release that is installed can also fail with:
+` + downloadErrorCodesDoc + `
+A failure before the stream opens is an HTTP error. Its code is 'no_disk_space'
+when the disk has no room for the upload, or 'generic_error' for another failure
+to save it.
 `,
 			},
 			Description: "Installs a release archive as a new app in the releases dir. The release must be built for this board, and it is read only. If prepare is true, it also downloads the containers and models the release needs to run.",
@@ -824,6 +853,11 @@ Contains a JSON object with the prepared app.
 Contains a JSON object with the details of an error.
 'event: error'
 'data: {"code":"INTERNAL_SERVER_ERROR","message":"An error occurred during operation"}'
+
+The error code is one of:
+` + downloadErrorCodesDoc + `- 'bad_request': the app is not installed from a release.
+- 'no_disk_space': the disk is full.
+- 'INTERNAL_SERVER_ERROR': any other failure.
 `,
 			},
 			PossibleErrors: []ErrorResponse{
