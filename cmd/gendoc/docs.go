@@ -893,6 +893,11 @@ Contains a JSON object with an informational message.
 'event: app'
 'data: {"id":"dXNlcjpleGFtcG","name":"example-app-for-status-events","description":"My app description","icon":"💻","status":"running","example":false,"default":false}'
 
+When the stream opens, one 'app' event with empty data is sent: it carries no app, fetch the app list to get the current state.
+This event is temporary and will be removed.
+'event: app'
+'data: {}'
+
 **Event 'app_created'**:
 Contains a JSON object with the new app. It is sent when an app is created, cloned, imported, renamed or installed from a release.
 It is not sent for apps in subfolders, or not complete within about 2 seconds.

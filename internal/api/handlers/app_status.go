@@ -14,9 +14,7 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/api/models"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
-	"github.com/arduino/arduino-app-cli/internal/orchestrator/bricksindex"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
-	"github.com/arduino/arduino-app-cli/internal/platform"
 	"github.com/arduino/arduino-app-cli/internal/render"
 )
 
@@ -27,11 +25,12 @@ type appDeletedEvent struct {
 func HandlerAppStatus(
 	dockerCli command.Cli,
 	idProvider *appid.Provider,
-	bricksIndex *bricksindex.BricksIndex,
 	cfg config.Configuration,
-	platform platform.Platform,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Subscribe before the stream opens: a client that fetches the app list on open misses no change.
+		appStatusEvents := orchestrator.AppStatusEvents(r.Context(), cfg, dockerCli, idProvider)
+
 		sseStream, err := render.NewSSEStream(r.Context(), w)
 		if err != nil {
 			slog.Error("Unable to create SSE stream", slog.String("error", err.Error()))
@@ -54,17 +53,10 @@ func HandlerAppStatus(
 			defer stopWatch()
 		}
 
-		result, err := orchestrator.ListApps(r.Context(), dockerCli, orchestrator.ListAppRequest{ShowExamples: true, ShowApps: true, ShowReleases: true}, idProvider, bricksIndex, cfg, platform)
-		if err != nil {
-			sseStream.SendError(render.SSEErrorData{Code: render.InternalServiceErr, Message: err.Error()})
-		}
-		for _, app := range result.Apps {
-			if app.Status != "" {
-				sseStream.Send(render.SSEEvent{Type: "app", Data: app})
-			}
-		}
+		// TODO: remove when App Lab fetches the app list on open. Until then it does so only on an "app" event.
+		sseStream.Send(render.SSEEvent{Type: "app", Data: struct{}{}})
 
-		for appStatus, err := range orchestrator.AppStatusEvents(r.Context(), cfg, dockerCli, idProvider) {
+		for appStatus, err := range appStatusEvents {
 			if err != nil {
 				sseStream.SendError(render.SSEErrorData{Code: render.InternalServiceErr, Message: err.Error()})
 				continue
