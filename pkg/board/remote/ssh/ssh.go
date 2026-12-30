@@ -246,11 +246,19 @@ func (a *SSHConnection) Forward(ctx context.Context, localPort int, remotePort i
 				}
 				defer remoteConn.Close()
 
-				// Bidirectional copy
-				var wg sync.WaitGroup
-				wg.Go(func() { copyAndLog(remoteConn, localConn) })
-				wg.Go(func() { copyAndLog(localConn, remoteConn) })
-				wg.Wait()
+				go func() {
+					_, err := io.Copy(remoteConn, localConn)
+					// Both errors only mean that the board closed first.
+					if err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.EOF) {
+						slog.Warn("failed to copy connection", slog.Any("error", err))
+					}
+					// The client may still be waiting for the response: end only this direction.
+					if c, ok := remoteConn.(interface{ CloseWrite() error }); ok {
+						_ = c.CloseWrite()
+					}
+				}()
+				// Do not wait for the other copy: it ends only when localConn is closed.
+				copyAndLog(localConn, remoteConn)
 			}(localConn, remotePort)
 		}
 	}()
