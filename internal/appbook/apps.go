@@ -581,8 +581,8 @@ func editAppFolder(req AppEditRequest, editApp *app.ArduinoApp, cfg config.Confi
 			if err := editable.FullPath.Rename(newPath); err != nil {
 				return fmt.Errorf("failed to rename app path: %w", err)
 			}
-			// Protects the folder rename. It is slow: keep it after all the writes to the app folder and default.app.
-			defer fatomic.Sync()
+			// The rename must be on disk before default.app points to the new path.
+			fatomic.Sync()
 			editable.FullPath = newPath
 			// The folder is already renamed: the edit must complete, so the client gets the new ID.
 			if isDefault {
