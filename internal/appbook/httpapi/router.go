@@ -57,7 +57,7 @@ func Register(
 	mux.Handle("POST /v1/apps", HandleAppCreate(bricksIndex, idProvider, cfg))
 	mux.Handle("GET /v1/apps/{appID}", HandleAppDetails(bricksIndex, idProvider, cfg, hooks))
 	mux.Handle("PATCH /v1/apps/{appID}", HandleAppDetailsEdits(bricksIndex, idProvider, cfg, hooks))
-	mux.Handle("DELETE /v1/apps/{appID}", HandleAppDelete(idProvider, hooks.DestroyApp))
+	mux.Handle("DELETE /v1/apps/{appID}", HandleAppDelete(idProvider, cfg, hooks.DestroyApp))
 	mux.Handle("POST /v1/apps/{appID}/clone", HandleAppClone(idProvider, cfg))
 	mux.Handle("GET /v1/apps/{appID}/export", HandleAppExport(idProvider, bricksIndex))
 	mux.Handle("POST /v1/apps/import", HandleAppImport(cfg, idProvider))

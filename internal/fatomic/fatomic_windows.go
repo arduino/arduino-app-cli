@@ -24,3 +24,8 @@ func WriteFile(filename string, data []byte, perm os.FileMode, opts ...any) erro
 	}
 	return nil
 }
+
+// Remove deletes filename. It does not sync: see WriteFile.
+func Remove(filename string) error {
+	return os.Remove(filename)
+}

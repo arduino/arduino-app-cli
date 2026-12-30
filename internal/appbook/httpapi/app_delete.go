@@ -13,11 +13,13 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/appbook"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/app"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
+	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/render"
 )
 
 func HandleAppDelete(
 	idProvider *appid.Provider,
+	cfg config.Configuration,
 	destroyApp func(context.Context, app.ArduinoApp) error,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +42,7 @@ func HandleAppDelete(
 
 		err = destroyApp(r.Context(), app)
 		if err == nil {
-			err = appbook.DeleteApp(app)
+			err = appbook.DeleteApp(app, cfg)
 		}
 		if err != nil {
 			slog.Error("Unable to delete the app", slog.String("error", err.Error()))

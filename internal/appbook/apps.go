@@ -419,10 +419,16 @@ func CloneApp(
 	return CloneAppResponse{ID: id}, nil
 }
 
-// DeleteApp removes the app folder.
-func DeleteApp(app app.ArduinoApp) error {
+// DeleteApp deletes the app folder, and unsets the default app if it is this app.
+func DeleteApp(app app.ArduinoApp, cfg config.Configuration) error {
+	isDefault := isDefaultApp(&app, cfg)
 	if err := app.FullPath.RemoveAll(); err != nil {
 		return err
+	}
+	if isDefault {
+		if err := SetDefaultApp(nil, cfg); err != nil {
+			slog.Warn("failed to unset default app after deleting it", slog.String("error", err.Error()))
+		}
 	}
 	fatomic.Sync()
 	return nil
@@ -470,12 +476,9 @@ func SetDefaultApp(app *app.ArduinoApp, cfg config.Configuration) error {
 
 	// Remove the default app file if the app is nil.
 	if app == nil {
-		err := defaultAppPath.Remove()
-		if err != nil {
+		if err := fatomic.Remove(defaultAppPath.String()); err != nil {
 			slog.Warn("failed to remove default app file", slog.String("path", defaultAppPath.String()), slog.String("error", err.Error()))
-			return nil
 		}
-		fatomic.Sync()
 		return nil
 	}
 
@@ -494,18 +497,13 @@ func GetDefaultApp(cfg config.Configuration) (*app.ArduinoApp, error) {
 	}
 	defaultAppPath = bytes.TrimSpace(defaultAppPath)
 	if len(defaultAppPath) == 0 {
-		// If the file is empty, we remove it
-		slog.Warn("default app file is empty", slog.String("path", string(defaultAppPath)))
-		_ = defaultAppFilePath.Remove()
 		return nil, nil
 	}
 
+	// The file is kept when the app does not load: a rename can be in progress.
 	app, err := app.Load(paths.New(string(defaultAppPath)))
 	if err != nil {
-		// If the app is not valid, we remove the file
-		slog.Warn("default app is not valid", slog.String("path", string(defaultAppPath)), slog.String("error", err.Error()))
-		_ = defaultAppFilePath.Remove()
-		return nil, err
+		return nil, fmt.Errorf("default app %q is not valid: %w", defaultAppPath, err)
 	}
 
 	return &app, nil
@@ -583,8 +581,8 @@ func editAppFolder(req AppEditRequest, editApp *app.ArduinoApp, cfg config.Confi
 			if err := editable.FullPath.Rename(newPath); err != nil {
 				return fmt.Errorf("failed to rename app path: %w", err)
 			}
-			// Protects the folder rename. It is slow: keep it after all the writes to the app folder and default.app.
-			defer fatomic.Sync()
+			// The rename must be on disk before default.app points to the new path.
+			fatomic.Sync()
 			editable.FullPath = newPath
 			// The folder is already renamed: the edit must complete, so the client gets the new ID.
 			if isDefault {
@@ -610,14 +608,9 @@ func findRenamePath(appPath *paths.Path, folderName string) (*paths.Path, error)
 	return nil, ErrAppAlreadyExists
 }
 
+// isDefaultApp compares only the paths: it does not load the default app, which can be missing.
 func isDefaultApp(a *app.ArduinoApp, cfg config.Configuration) bool {
-	defaultAppPath, err := cfg.DataDir().Join(defaultAppFileName).ReadFile()
-	if err != nil {
-		if !os.IsNotExist(err) {
-			slog.Warn("unable to read default app file", slog.String("error", err.Error()))
-		}
-		return false
-	}
+	defaultAppPath, _ := cfg.DataDir().Join(defaultAppFileName).ReadFile()
 	return string(bytes.TrimSpace(defaultAppPath)) == a.FullPath.String()
 }
 
@@ -629,18 +622,8 @@ func editAppDefaults(userApp *app.ArduinoApp, isDefault bool, cfg config.Configu
 		return nil
 	}
 
-	defaultApp, err := GetDefaultApp(cfg)
-	if err != nil {
-		return fmt.Errorf("failed to get default app: %w", err)
-	}
-
-	// No default app set, nothing to unset.
-	if defaultApp == nil {
-		return nil
-	}
-
 	// Unset only if the current default is the same as the app being edited.
-	if defaultApp.FullPath.String() == userApp.FullPath.String() {
+	if isDefaultApp(userApp, cfg) {
 		if err := SetDefaultApp(nil, cfg); err != nil {
 			return fmt.Errorf("failed to unset default app: %w", err)
 		}
