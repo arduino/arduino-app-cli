@@ -20,6 +20,18 @@ func WriteFile(filename string, data []byte, perm os.FileMode, opts ...renameio.
 		return err
 	}
 	// renameio syncs the file but not the directory, so the rename can be lost.
+	return syncDir(filename)
+}
+
+// Remove deletes filename, and syncs its directory to disk.
+func Remove(filename string) error {
+	if err := os.Remove(filename); err != nil {
+		return err
+	}
+	return syncDir(filename)
+}
+
+func syncDir(filename string) error {
 	dir, err := os.Open(filepath.Dir(filename))
 	if err != nil {
 		return err

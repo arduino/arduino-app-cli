@@ -470,12 +470,9 @@ func SetDefaultApp(app *app.ArduinoApp, cfg config.Configuration) error {
 
 	// Remove the default app file if the app is nil.
 	if app == nil {
-		err := defaultAppPath.Remove()
-		if err != nil {
+		if err := fatomic.Remove(defaultAppPath.String()); err != nil {
 			slog.Warn("failed to remove default app file", slog.String("path", defaultAppPath.String()), slog.String("error", err.Error()))
-			return nil
 		}
-		fatomic.Sync()
 		return nil
 	}
 
