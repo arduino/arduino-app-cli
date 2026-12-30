@@ -72,7 +72,7 @@ func collectEvents[E any](events <-chan E, n int) []E {
 // requireCreated checks that the given apps, and no others, are notified once each.
 func requireCreated(t *testing.T, events <-chan AppInfo, idProvider *appid.Provider, ids ...string) []AppInfo {
 	t.Helper()
-	want := []appid.ID{}
+	want := make([]appid.ID, 0, len(ids))
 	for _, id := range ids {
 		parsed, err := idProvider.ParseID(id)
 		require.NoError(t, err)
@@ -80,7 +80,7 @@ func requireCreated(t *testing.T, events <-chan AppInfo, idProvider *appid.Provi
 	}
 
 	infos := collectEvents(events, len(want))
-	got := []appid.ID{}
+	got := make([]appid.ID, 0, len(infos))
 	for _, info := range infos {
 		require.Equal(t, StatusUninitialized, info.Status)
 		got = append(got, info.ID)
