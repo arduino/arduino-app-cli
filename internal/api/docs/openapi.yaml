@@ -1029,8 +1029,10 @@ paths:
         message.\n'event: app'\n'data: {\"id\":\"dXNlcjpleGFtcG\",\"name\":\"example-app-for-status-events\",\"description\":\"My
         app description\",\"icon\":\"\U0001F4BB\",\"status\":\"running\",\"example\":false,\"default\":false}'\n\n**Event
         'app_created'**:\nContains a JSON object with the new app. It is sent when
-        an app is created, cloned, imported, renamed or installed from a release.\n'event:
-        app_created'\n'data: {\"id\":\"dXNlcjpteS1hcHA\",\"name\":\"my-app\",\"description\":\"My
+        an app is created, cloned, imported, renamed or installed from a release.\nIt
+        is not sent for apps in subfolders, or not complete within about 2 seconds.\nAfter
+        a rename it may have the old name and 'default' set to false: reload the app
+        list to get the current values.\n'event: app_created'\n'data: {\"id\":\"dXNlcjpteS1hcHA\",\"name\":\"my-app\",\"description\":\"My
         app description\",\"icon\":\"\U0001F4BB\",\"status\":\"uninitialized\",\"example\":false,\"default\":false,\"release\":false}'\n\n**Event
         'app_deleted'**:\nContains a JSON object with the ID of the deleted app. It
         is sent when an app or a release is deleted or renamed: a rename also sends

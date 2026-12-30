@@ -895,6 +895,8 @@ Contains a JSON object with an informational message.
 
 **Event 'app_created'**:
 Contains a JSON object with the new app. It is sent when an app is created, cloned, imported, renamed or installed from a release.
+It is not sent for apps in subfolders, or not complete within about 2 seconds.
+After a rename it may have the old name and 'default' set to false: reload the app list to get the current values.
 'event: app_created'
 'data: {"id":"dXNlcjpteS1hcHA","name":"my-app","description":"My app description","icon":"💻","status":"uninitialized","example":false,"default":false,"release":false}'
 
