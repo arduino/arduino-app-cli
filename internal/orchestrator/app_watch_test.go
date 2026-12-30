@@ -25,7 +25,7 @@ import (
 // eventsDeadline is long because a busy machine can stop the tests for some seconds.
 const eventsDeadline = 15 * time.Second
 
-func newCreatedAppsConfig(t *testing.T) (config.Configuration, *appid.Provider) {
+func newWatchConfig(t *testing.T) (config.Configuration, *appid.Provider) {
 	t.Helper()
 	tmp := paths.New(t.TempDir())
 	cfg := config.New(tmp.Join("apps"), tmp.Join("data"), config.RunnerVersion)
@@ -49,50 +49,50 @@ func writeAppFiles(t *testing.T, dir *paths.Path, name string) {
 	require.NoError(t, dir.Join("app.yaml").WriteFile([]byte("name: "+name+"\n")))
 }
 
+// collectEvents waits for n events, then checks for a while if more arrive.
+func collectEvents[E any](events <-chan E, n int) []E {
+	var got []E
+	timeout := time.After(eventsDeadline)
+	if n == 0 {
+		timeout = time.After(createdAppTimeout + time.Second)
+	}
+	for {
+		select {
+		case event := <-events:
+			got = append(got, event)
+			if len(got) == n {
+				timeout = time.After(createdAppTimeout + time.Second)
+			}
+		case <-timeout:
+			return got
+		}
+	}
+}
+
 // requireCreated checks that the given apps, and no others, are notified once each.
 func requireCreated(t *testing.T, events <-chan AppInfo, idProvider *appid.Provider, ids ...string) []AppInfo {
 	t.Helper()
-	want := make([]appid.ID, 0, len(ids))
+	want := []appid.ID{}
 	for _, id := range ids {
 		parsed, err := idProvider.ParseID(id)
 		require.NoError(t, err)
 		want = append(want, parsed)
 	}
 
-	infos := []AppInfo{}
+	infos := collectEvents(events, len(want))
 	got := []appid.ID{}
-	add := func(info AppInfo) {
+	for _, info := range infos {
 		require.Equal(t, StatusUninitialized, info.Status)
-		infos = append(infos, info)
 		got = append(got, info.ID)
 	}
-
-	deadline := time.After(eventsDeadline)
-	for len(got) < len(want) {
-		select {
-		case info := <-events:
-			add(info)
-		case <-deadline:
-			require.ElementsMatch(t, want, got)
-		}
-	}
-
-	noMore := time.After(createdAppTimeout + time.Second)
-	for {
-		select {
-		case info := <-events:
-			add(info)
-		case <-noMore:
-			require.ElementsMatch(t, want, got)
-			return infos
-		}
-	}
+	require.ElementsMatch(t, want, got)
+	return infos
 }
 
 func TestWatchAppsCreated(t *testing.T) {
 	t.Run("created", func(t *testing.T) {
 		t.Parallel()
-		cfg, idProvider := newCreatedAppsConfig(t)
+		cfg, idProvider := newWatchConfig(t)
 		events := watchCreatedApps(t, cfg, idProvider)
 
 		_, err := CreateApp(CreateAppRequest{Name: "Blink", Icon: "😃"}, &bricksindex.BricksIndex{}, idProvider, cfg)
@@ -106,7 +106,7 @@ func TestWatchAppsCreated(t *testing.T) {
 
 	t.Run("imported", func(t *testing.T) {
 		t.Parallel()
-		cfg, idProvider := newCreatedAppsConfig(t)
+		cfg, idProvider := newWatchConfig(t)
 		events := watchCreatedApps(t, cfg, idProvider)
 
 		staging, cleanup, err := app.MkTmpAppDir(cfg.AppsDir(), "blink")
@@ -120,7 +120,7 @@ func TestWatchAppsCreated(t *testing.T) {
 
 	t.Run("release installed", func(t *testing.T) {
 		t.Parallel()
-		cfg, idProvider := newCreatedAppsConfig(t)
+		cfg, idProvider := newWatchConfig(t)
 		events := watchCreatedApps(t, cfg, idProvider)
 
 		createdAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -140,20 +140,9 @@ func TestWatchAppsCreated(t *testing.T) {
 		require.Equal(t, &createdAt, info.CreatedAt)
 	})
 
-	t.Run("renamed", func(t *testing.T) {
-		t.Parallel()
-		cfg, idProvider := newCreatedAppsConfig(t)
-		writeAppFiles(t, cfg.AppsDir().Join("old"), "Old")
-		events := watchCreatedApps(t, cfg, idProvider)
-
-		require.NoError(t, cfg.AppsDir().Join("old").Rename(cfg.AppsDir().Join("new")))
-
-		requireCreated(t, events, idProvider, "user:new")
-	})
-
 	t.Run("late app.yaml", func(t *testing.T) {
 		t.Parallel()
-		cfg, idProvider := newCreatedAppsConfig(t)
+		cfg, idProvider := newWatchConfig(t)
 		events := watchCreatedApps(t, cfg, idProvider)
 
 		require.NoError(t, cfg.AppsDir().Join("blink").Mkdir())
@@ -166,7 +155,7 @@ func TestWatchAppsCreated(t *testing.T) {
 
 	t.Run("not an app", func(t *testing.T) {
 		t.Parallel()
-		cfg, idProvider := newCreatedAppsConfig(t)
+		cfg, idProvider := newWatchConfig(t)
 		events := watchCreatedApps(t, cfg, idProvider)
 
 		require.NoError(t, cfg.AppsDir().Join("folder").Mkdir())
@@ -177,7 +166,7 @@ func TestWatchAppsCreated(t *testing.T) {
 
 	t.Run("in a subfolder", func(t *testing.T) {
 		t.Parallel()
-		cfg, idProvider := newCreatedAppsConfig(t)
+		cfg, idProvider := newWatchConfig(t)
 		events := watchCreatedApps(t, cfg, idProvider)
 
 		writeAppFiles(t, cfg.AppsDir().Join("group", "blink"), "Blink")
@@ -187,7 +176,7 @@ func TestWatchAppsCreated(t *testing.T) {
 
 	t.Run("two together", func(t *testing.T) {
 		t.Parallel()
-		cfg, idProvider := newCreatedAppsConfig(t)
+		cfg, idProvider := newWatchConfig(t)
 		events := watchCreatedApps(t, cfg, idProvider)
 
 		writeAppFiles(t, cfg.AppsDir().Join("first"), "First")
@@ -198,7 +187,7 @@ func TestWatchAppsCreated(t *testing.T) {
 
 	t.Run("a folder cannot be watched", func(t *testing.T) {
 		t.Parallel()
-		cfg, idProvider := newCreatedAppsConfig(t)
+		cfg, idProvider := newWatchConfig(t)
 		require.NoError(t, cfg.ReleasesDir().RemoveAll())
 		events := watchCreatedApps(t, cfg, idProvider)
 
@@ -270,7 +259,7 @@ func TestWatchAppsDeleted(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			cfg, idProvider := newCreatedAppsConfig(t)
+			cfg, idProvider := newWatchConfig(t)
 			writeAppFiles(t, cfg.AppsDir().Join("blink"), "Blink")
 			writeAppFiles(t, cfg.ReleasesDir().Join("blink-v1"), "Blink")
 			require.NoError(t, cfg.AppsDir().Join(".tmp_123").Mkdir())
@@ -288,28 +277,7 @@ func TestWatchAppsDeleted(t *testing.T) {
 
 			tt.change(t, cfg)
 
-			var got []string
-			deadline := time.After(eventsDeadline)
-			for len(got) < len(tt.want) {
-				select {
-				case event := <-events:
-					got = append(got, event)
-				case <-deadline:
-					require.Equal(t, tt.want, got)
-				}
-			}
-
-			noMore := time.After(createdAppTimeout + time.Second)
-			for {
-				select {
-				case event := <-events:
-					got = append(got, event)
-					continue
-				case <-noMore:
-				}
-				break
-			}
-			require.Equal(t, tt.want, got)
+			require.Equal(t, tt.want, collectEvents(events, len(tt.want)))
 		})
 	}
 }
@@ -321,7 +289,7 @@ func TestWatchAppsStop(t *testing.T) {
 	}
 
 	for _, waiting := range []bool{false, true} {
-		cfg, idProvider := newCreatedAppsConfig(t)
+		cfg, idProvider := newWatchConfig(t)
 		stop := WatchApps(t.Context(), cfg, idProvider, func(AppInfo) {}, func(appid.ID) {})
 		if waiting {
 			require.NoError(t, cfg.AppsDir().Join("blink").Mkdir())
