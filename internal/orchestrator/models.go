@@ -172,7 +172,11 @@ func checkForModelReferences(ctx context.Context, dockerClient command.Cli,
 		}
 		for _, b := range app.Descriptor.Bricks {
 			if b.Model == modelId {
-				references[app.Name] = struct{}{}
+				// Bundled examples do not prevent uninstalling a model, but a running
+				// app, examples included, still holds the model in use.
+				if !a.Example {
+					references[app.Name] = struct{}{}
+				}
 				if a.Status == StatusRunning || a.Status == StatusStarting {
 					runningAppReference = &app
 				}
