@@ -20,6 +20,10 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/render"
 )
 
+type appDeletedEvent struct {
+	ID appid.ID `json:"id"`
+}
+
 func HandlerAppStatus(
 	dockerCli command.Cli,
 	idProvider *appid.Provider,
@@ -35,6 +39,20 @@ func HandlerAppStatus(
 			return
 		}
 		defer sseStream.Close()
+
+		stopWatch, err := orchestrator.WatchApps(r.Context(), cfg, idProvider,
+			func(app orchestrator.AppInfo) {
+				sseStream.Send(render.SSEEvent{Type: "app_created", Data: app})
+			},
+			func(id appid.ID) {
+				sseStream.Send(render.SSEEvent{Type: "app_deleted", Data: appDeletedEvent{ID: id}})
+			},
+		)
+		if err != nil {
+			slog.Error("Unable to watch the apps", slog.String("error", err.Error()))
+		} else {
+			defer stopWatch()
+		}
 
 		result, err := orchestrator.ListApps(r.Context(), dockerCli, orchestrator.ListAppRequest{ShowExamples: true, ShowApps: true, ShowReleases: true}, idProvider, bricksIndex, cfg, platform)
 		if err != nil {
