@@ -133,6 +133,10 @@ func HandleAppBuild(
 // client can filter the stream down to a single build it triggered.
 func HandleAppBuildEvents(broker *releasebuild.EventBroker) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Subscribe before the stream opens: the client may act as soon as it opens.
+		events, unsubscribe := broker.Subscribe()
+		defer unsubscribe()
+
 		sseStream, err := render.NewSSEStream(r.Context(), w)
 		if err != nil {
 			slog.Error("unable to create SSE stream", slog.String("error", err.Error()))
@@ -140,9 +144,6 @@ func HandleAppBuildEvents(broker *releasebuild.EventBroker) http.HandlerFunc {
 			return
 		}
 		defer sseStream.Close()
-
-		events, unsubscribe := broker.Subscribe()
-		defer unsubscribe()
 
 		for {
 			select {

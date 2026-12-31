@@ -124,6 +124,10 @@ func HandleUpdateEvents(updater *update.Manager) http.HandlerFunc {
 			return
 		}
 
+		// Subscribe before the stream opens: the client may act as soon as it opens.
+		ch := updater.Subscribe()
+		defer updater.Unsubscribe(ch)
+
 		sseStream, err := render.NewSSEStream(r.Context(), w)
 		if err != nil {
 			slog.Error("Unable to create SSE stream", slog.String("error", err.Error()))
@@ -131,9 +135,6 @@ func HandleUpdateEvents(updater *update.Manager) http.HandlerFunc {
 			return
 		}
 		defer sseStream.Close()
-
-		ch := updater.Subscribe()
-		defer updater.Unsubscribe(ch)
 
 		forward := func(event update.Event) {
 			switch event.Type {
