@@ -40,7 +40,7 @@ func HandlerAppStatus(
 		}
 		defer sseStream.Close()
 
-		stopWatch := orchestrator.WatchApps(r.Context(), cfg, idProvider,
+		stopWatch, err := orchestrator.WatchApps(r.Context(), cfg, idProvider,
 			func(app orchestrator.AppInfo) {
 				sseStream.Send(render.SSEEvent{Type: "app_created", Data: app})
 			},
@@ -48,7 +48,11 @@ func HandlerAppStatus(
 				sseStream.Send(render.SSEEvent{Type: "app_deleted", Data: appDeletedEvent{ID: id}})
 			},
 		)
-		defer stopWatch()
+		if err != nil {
+			slog.Error("Unable to watch the apps", slog.String("error", err.Error()))
+		} else {
+			defer stopWatch()
+		}
 
 		result, err := orchestrator.ListApps(r.Context(), dockerCli, orchestrator.ListAppRequest{ShowExamples: true, ShowApps: true, ShowReleases: true}, idProvider, bricksIndex, cfg, platform)
 		if err != nil {

@@ -7,6 +7,7 @@ package orchestrator
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -26,12 +27,11 @@ const (
 
 // WatchApps calls onCreated for each new app and onDeleted for each entry removed from the apps and
 // releases folders, even if it was not an app, also concurrently, until ctx is done or stop is called.
-// stop waits for the running calls to return.
-func WatchApps(ctx context.Context, cfg config.Configuration, idProvider *appid.Provider, onCreated func(AppInfo), onDeleted func(appid.ID)) (stop func()) {
+// stop waits for the running calls to return. A folder that cannot be watched is only logged.
+func WatchApps(ctx context.Context, cfg config.Configuration, idProvider *appid.Provider, onCreated func(AppInfo), onDeleted func(appid.ID)) (stop func(), err error) {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
-		slog.Error("Unable to watch the apps", slog.String("error", err.Error()))
-		return func() {}
+		return nil, fmt.Errorf("unable to create the apps watcher: %w", err)
 	}
 	for _, dir := range []*paths.Path{cfg.AppsDir(), cfg.ReleasesDir()} {
 		if err := watcher.Add(dir.String()); err != nil {
@@ -76,7 +76,7 @@ func WatchApps(ctx context.Context, cfg config.Configuration, idProvider *appid.
 	return func() {
 		cancel()
 		wg.Wait()
-	}
+	}, nil
 }
 
 // waitCreatedApp retries because the files of an app are written after its folder.

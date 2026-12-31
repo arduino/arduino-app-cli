@@ -37,7 +37,8 @@ func newWatchConfig(t *testing.T) (config.Configuration, *appid.Provider) {
 func watchCreatedApps(t *testing.T, cfg config.Configuration, idProvider *appid.Provider) <-chan AppInfo {
 	t.Helper()
 	events := make(chan AppInfo, 10)
-	stop := WatchApps(t.Context(), cfg, idProvider, func(info AppInfo) { events <- info }, func(appid.ID) {})
+	stop, err := WatchApps(t.Context(), cfg, idProvider, func(info AppInfo) { events <- info }, func(appid.ID) {})
+	require.NoError(t, err)
 	t.Cleanup(stop)
 	return events
 }
@@ -270,10 +271,12 @@ func TestWatchAppsDeleted(t *testing.T) {
 				assert.NoError(t, err)
 				events <- event + string(decoded)
 			}
-			t.Cleanup(WatchApps(t.Context(), cfg, idProvider,
+			stop, err := WatchApps(t.Context(), cfg, idProvider,
 				func(info AppInfo) { send(created, info.ID) },
 				func(id appid.ID) { send(deleted, id) },
-			))
+			)
+			require.NoError(t, err)
+			t.Cleanup(stop)
 
 			tt.change(t, cfg)
 
@@ -290,7 +293,8 @@ func TestWatchAppsStop(t *testing.T) {
 
 	for _, waiting := range []bool{false, true} {
 		cfg, idProvider := newWatchConfig(t)
-		stop := WatchApps(t.Context(), cfg, idProvider, func(AppInfo) {}, func(appid.ID) {})
+		stop, err := WatchApps(t.Context(), cfg, idProvider, func(AppInfo) {}, func(appid.ID) {})
+		require.NoError(t, err)
 		if waiting {
 			require.NoError(t, cfg.AppsDir().Join("blink").Mkdir())
 			require.Eventually(t, func() bool { return strings.Contains(stacks(), "waitCreatedApp") }, time.Second, time.Millisecond)
