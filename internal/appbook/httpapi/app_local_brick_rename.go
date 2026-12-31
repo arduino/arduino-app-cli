@@ -51,7 +51,7 @@ func HandleAppLocalBrickRename(brickService *bricks.Service, idProvider *appid.P
 			return
 		}
 
-		newID, err := generator.BrickIDFromName(req.Name)
+		newID, err := generator.UniqueBrickIDFromName(a, req.Name, oldID)
 		if err != nil {
 			render.EncodeResponse(w, http.StatusBadRequest, render.ErrorResponse{Details: err.Error()})
 			return

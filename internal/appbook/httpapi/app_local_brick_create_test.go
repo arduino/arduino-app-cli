@@ -18,7 +18,6 @@ import (
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/appid"
 	"github.com/arduino/arduino-app-cli/internal/orchestrator/config"
 	"github.com/arduino/arduino-app-cli/internal/platform"
-	"github.com/arduino/arduino-app-cli/internal/render"
 )
 
 func TestHandleAppLocalBrickCreate(t *testing.T) {
@@ -45,7 +44,7 @@ func TestHandleAppLocalBrickCreate(t *testing.T) {
 
 	handler := HandleAppLocalBrickCreate(idProvider)
 
-	t.Run("fails when local brick already exists with the same ID even if folder differs", func(t *testing.T) {
+	t.Run("generates a unique ID when normalized ID already exists even if folder differs", func(t *testing.T) {
 		body := bytes.NewBufferString(`{"name": "my_test"}`)
 		req := httptest.NewRequest(http.MethodPost, "/v1/apps/"+appID.String()+"/bricks", body)
 		req.SetPathValue("appID", appID.String())
@@ -53,11 +52,35 @@ func TestHandleAppLocalBrickCreate(t *testing.T) {
 
 		handler.ServeHTTP(w, req)
 
-		require.Equal(t, http.StatusConflict, w.Code)
-		var errResp render.ErrorResponse
-		require.NoError(t, json.NewDecoder(w.Body).Decode(&errResp))
-		require.Equal(t, "a local brick with the same id 'my_test' already exists", errResp.Details)
-		require.False(t, testAppDir.Join("bricks", "my_test").Exist())
+		require.Equal(t, http.StatusCreated, w.Code)
+		var resp AppLocalBrickCreateResponse
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+		require.Equal(t, "my_test_2", resp.ID)
+		require.True(t, testAppDir.Join("bricks", "my_test_2").Exist())
+	})
+
+	t.Run("creates bricks with different names that normalize to the same base ID", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			expectedID string
+		}{
+			{name: "AA AA", expectedID: "aa_aa"},
+			{name: "Aa AA!", expectedID: "aa_aa_2"},
+			{name: "aa-aa", expectedID: "aa_aa_3"},
+		} {
+			body := bytes.NewBufferString(`{"name": "` + tc.name + `"}`)
+			req := httptest.NewRequest(http.MethodPost, "/v1/apps/"+appID.String()+"/bricks", body)
+			req.SetPathValue("appID", appID.String())
+			w := httptest.NewRecorder()
+
+			handler.ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusCreated, w.Code)
+			var resp AppLocalBrickCreateResponse
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+			require.Equal(t, tc.expectedID, resp.ID)
+			require.True(t, testAppDir.Join("bricks", tc.expectedID).Exist())
+		}
 	})
 
 	t.Run("successfully creates local brick when ID is unique", func(t *testing.T) {

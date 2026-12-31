@@ -54,20 +54,34 @@ func TestAppBrick(t *testing.T) {
 		require.Empty(t, listedBricks(t))
 	})
 
-	t.Run("new fails when the brick exists", func(t *testing.T) {
-		_, stderr, err := cli.Run(t.Context(), "app", "brick", "new", appDir.String(), "my-sensor")
-		requireExitCode(t, err, feedback.ErrBadArgument)
-		require.Contains(t, stderr, `A local brick with id "my_sensor" already exists`)
+	t.Run("new disambiguates id when another name normalizes to the same id", func(t *testing.T) {
+		stdout, stderr, err := cli.Run(t.Context(), "app", "brick", "new", appDir.String(), "my-sensor", "--format", "json")
+		require.NoError(t, err, "stdout: %s\nstderr: %s", stdout, stderr)
+
+		var result struct {
+			Brick string `json:"brick"`
+			Path  string `json:"path"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(stdout), &result))
+		require.Equal(t, "my_sensor_2", result.Brick)
+		require.True(t, appDir.Join("bricks", "my_sensor_2", "brick_config.yaml").Exist())
 	})
 
-	t.Run("new fails when the id exists in a folder with another name", func(t *testing.T) {
+	t.Run("new disambiguates id when the id exists in a folder with another name", func(t *testing.T) {
 		stdout, stderr, err := cli.Run(t.Context(), "app", "brick", "new", appDir.String(), "original")
 		require.NoError(t, err, "stdout: %s\nstderr: %s", stdout, stderr)
 		require.NoError(t, appDir.Join("bricks", "original", "brick_config.yaml").WriteFile([]byte("id: changed\nname: Changed\n")))
 
-		_, stderr, err = cli.Run(t.Context(), "app", "brick", "new", appDir.String(), "changed")
-		requireExitCode(t, err, feedback.ErrBadArgument)
-		require.Contains(t, stderr, `A local brick with id "changed" already exists`)
+		stdout, stderr, err = cli.Run(t.Context(), "app", "brick", "new", appDir.String(), "changed", "--format", "json")
+		require.NoError(t, err, "stdout: %s\nstderr: %s", stdout, stderr)
+
+		var result struct {
+			Brick string `json:"brick"`
+			Path  string `json:"path"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(stdout), &result))
+		require.Equal(t, "changed_2", result.Brick)
+		require.True(t, appDir.Join("bricks", "changed_2", "brick_config.yaml").Exist())
 		require.False(t, appDir.Join("bricks", "changed").Exist())
 	})
 

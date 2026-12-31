@@ -75,7 +75,7 @@ func brickNewHandler(appRef, name string) {
 		feedback.Fatal(err.Error(), feedback.ErrBadArgument)
 	}
 
-	id, err := generator.BrickIDFromName(name)
+	id, err := generator.UniqueBrickIDFromName(editableApp, name, "")
 	if err != nil {
 		feedback.Fatal(err.Error(), feedback.ErrBadArgument)
 	}
