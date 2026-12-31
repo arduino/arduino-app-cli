@@ -8,7 +8,9 @@ package orchestrator
 import (
 	"testing"
 
+	"github.com/arduino/go-paths-helper"
 	"github.com/moby/moby/api/types/container"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -33,6 +35,13 @@ func TestParseAppStatus(t *testing.T) {
 			statusMessage:  []string{"Created", "Paused", "Exited (137)"},
 			isMain:         []bool{true, false, false},
 			want:           StatusStopped,
+		},
+		{
+			name:           "one container running and one only created",
+			containerState: []container.ContainerState{container.StateCreated, container.StateRunning},
+			statusMessage:  []string{"Created", "Up 5 minutes"},
+			isMain:         []bool{true, false},
+			want:           StatusStarting,
 		},
 		{
 			name:           "failed container",
@@ -127,10 +136,61 @@ func TestParseAppStatus(t *testing.T) {
 					Status: tc.statusMessage[i],
 				})
 			}
-			res := parseAppStatus(input)
+			res := parseAppStatuses(input)
 			require.Len(t, res, 1)
 			require.Equal(t, tc.want, res[0].Status)
 			require.Equal(t, "path1", res[0].AppPath.String())
+		})
+	}
+}
+
+func TestAppStatusFromContainers(t *testing.T) {
+	assert.Equal(t, StatusUninitialized, appStatusFromContainers(nil, appStatusNoAction))
+}
+
+func Test_parseAppStatus(t *testing.T) {
+	tests := []struct {
+		name       string
+		containers []container.Summary
+		want       []AppStatusInfo
+	}{
+		{
+			name: "one container exit with code 137",
+			containers: []container.Summary{
+				{
+					ID: "id1",
+					Labels: map[string]string{
+						DockerAppLabel:         "true",
+						DockerAppLauncherLabel: "true",
+						DockerAppMainLabel:     "true",
+						DockerAppPathLabel:     "/home/arduino/ArduinoApps/myapp",
+					},
+					State:  container.StateRunning,
+					Status: "running",
+				},
+				{
+					ID: "id2",
+					Labels: map[string]string{
+						DockerAppLabel:         "true",
+						DockerAppLauncherLabel: "true",
+						DockerAppPathLabel:     "/home/arduino/ArduinoApps/myapp",
+					},
+					State:  container.StateExited,
+					Status: "Exited (137) 24 minutes ago",
+				},
+			},
+			want: []AppStatusInfo{
+				{
+					AppPath: paths.New("/home/arduino/ArduinoApps/myapp"),
+					Status:  "failed",
+				},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := parseAppStatuses(tt.containers)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
