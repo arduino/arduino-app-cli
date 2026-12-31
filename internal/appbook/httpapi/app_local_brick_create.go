@@ -48,7 +48,7 @@ func HandleAppLocalBrickCreate(idProvider *appid.Provider) http.HandlerFunc {
 			return
 		}
 
-		id, err := generator.BrickIDFromName(req.Name)
+		id, err := generator.UniqueBrickIDFromName(app, req.Name, "")
 		if err != nil {
 			render.EncodeResponse(w, http.StatusBadRequest, render.ErrorResponse{Details: err.Error()})
 			return

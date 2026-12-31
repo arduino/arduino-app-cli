@@ -244,6 +244,37 @@ func BrickIDFromName(name string) (string, error) {
 	return id, nil
 }
 
+// UniqueBrickIDFromName derives a unique local brick id from name for the given app.
+// If the base id derived from name is already taken by another brick (either by id or
+// by folder name), a numeric suffix (_2, _3, ...) is appended until a free id is found.
+// Pass excludeID when renaming an existing brick so it does not conflict with itself.
+func UniqueBrickIDFromName(a app.Editable, name string, excludeID string) (string, error) {
+	baseID, err := BrickIDFromName(name)
+	if err != nil {
+		return "", err
+	}
+
+	isTaken := func(candidate string) bool {
+		if candidate == excludeID {
+			return false
+		}
+		if a.GetBricksPath().Join(candidate).Exist() {
+			return true
+		}
+		return slices.ContainsFunc(a.LocalBricks, func(b bricksindex.Brick) bool { return b.ID == candidate })
+	}
+
+	if !isTaken(baseID) {
+		return baseID, nil
+	}
+	for i := 2; ; i++ {
+		candidate := fmt.Sprintf("%s_%d", baseID, i)
+		if !isTaken(candidate) {
+			return candidate, nil
+		}
+	}
+}
+
 // GenerateLocalBrick creates a local brick in the bricks folder of the app.
 func GenerateLocalBrick(a app.Editable, id string, name string) error {
 	brickDir := a.GetBricksPath().Join(id)
