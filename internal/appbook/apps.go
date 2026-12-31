@@ -330,7 +330,7 @@ func CloneApp(
 	req CloneAppRequest,
 	idProvider *appid.Provider,
 	cfg config.Configuration,
-) (response CloneAppResponse, cloneErr error) {
+) (CloneAppResponse, error) {
 	originPath := req.FromID.ToPath()
 	if !originPath.Exist() {
 		return CloneAppResponse{}, ErrAppDoesntExists
@@ -354,16 +354,12 @@ func CloneApp(
 			}
 		}
 	}
-	if err := dstPath.MkdirAll(); err != nil {
-		return CloneAppResponse{}, fmt.Errorf("failed to create app directory: %w", err)
+	// The app is moved to its final path only when it is complete.
+	tmpPath, cleanup, err := app.MkTmpAppDir(cfg.AppsDir(), dstPath.Base())
+	if err != nil {
+		return CloneAppResponse{}, fmt.Errorf("failed to create temp app directory: %w", err)
 	}
-
-	// In case something during the clone operation fails we remove the dst path
-	defer func() {
-		if cloneErr != nil {
-			_ = dstPath.RemoveAll()
-		}
-	}()
+	defer cleanup()
 
 	// The manifest stays behind: a copy of a release is an app, and is edited.
 	list, err := originPath.ReadDir(paths.FilterOutNames(".cache", "data", app.ReleaseManifestFileName))
@@ -372,11 +368,11 @@ func CloneApp(
 	}
 	for _, file := range list {
 		if file.IsDir() {
-			if err := file.CopyDirTo(dstPath.Join(file.Base())); err != nil {
+			if err := file.CopyDirTo(tmpPath.Join(file.Base())); err != nil {
 				return CloneAppResponse{}, fmt.Errorf("failed to copy directory: %w", err)
 			}
 		} else {
-			if err := file.CopyTo(dstPath.Join(file.Base())); err != nil {
+			if err := file.CopyTo(tmpPath.Join(file.Base())); err != nil {
 				return CloneAppResponse{}, fmt.Errorf("failed to copy file: %w", err)
 			}
 		}
@@ -384,7 +380,7 @@ func CloneApp(
 
 	if (req.Name != nil && *req.Name != "") || (req.Icon != nil && *req.Icon != "") {
 
-		appYamlPath := dstPath.Join("app.yaml")
+		appYamlPath := tmpPath.Join("app.yaml")
 		if !appYamlPath.Exist() {
 			return CloneAppResponse{}, fmt.Errorf("app.yaml not found in cloned app")
 		}
@@ -409,6 +405,14 @@ func CloneApp(
 		if err := appYamlPath.WriteFile(newDescriptor); err != nil {
 			return CloneAppResponse{}, fmt.Errorf("failed to write app.yaml file: %w", err)
 		}
+	}
+
+	if dstPath.Exist() {
+		return CloneAppResponse{}, ErrAppAlreadyExists
+	}
+	fatomic.Sync()
+	if err := tmpPath.Rename(dstPath); err != nil {
+		return CloneAppResponse{}, fmt.Errorf("failed to move the cloned app to its final path: %w", err)
 	}
 	fatomic.Sync()
 
@@ -571,30 +575,45 @@ func editAppFolder(req AppEditRequest, editApp *app.ArduinoApp, cfg config.Confi
 		return fmt.Errorf("%w: %w", app.ErrInvalidApp, err)
 	}
 
-	if req.Name != nil {
-		newPath, err := findRenamePath(editable.FullPath, slug.Make(*req.Name))
-		if err != nil {
-			return err
-		}
-		if !newPath.EqualsTo(editable.FullPath) {
-			isDefault := isDefaultApp(editApp, cfg)
-			if err := editable.FullPath.Rename(newPath); err != nil {
-				return fmt.Errorf("failed to rename app path: %w", err)
-			}
-			// The rename must be on disk before default.app points to the new path.
-			fatomic.Sync()
-			editable.FullPath = newPath
-			// The folder is already renamed: the edit must complete, so the client gets the new ID.
-			if isDefault {
-				if err := SetDefaultApp(editApp, cfg); err != nil {
-					slog.Warn("failed to update default app after renaming", slog.String("path", newPath.String()), slog.String("error", err.Error()))
-				}
-			}
-		}
-		editable.Name = editable.Descriptor.Name
+	if req.Name == nil {
+		return editable.Save()
 	}
 
-	return editable.Save()
+	newPath, err := findRenamePath(editable.FullPath, slug.Make(*req.Name))
+	if err != nil {
+		return err
+	}
+	if newPath.EqualsTo(editable.FullPath) {
+		editable.Name = editable.Descriptor.Name
+		return editable.Save()
+	}
+
+	// app.yaml is saved before the rename, so the new folder never has the old name.
+	oldDescriptor, err := editable.GetDescriptorPath().ReadFile()
+	if err != nil {
+		return fmt.Errorf("failed to read app.yaml file: %w", err)
+	}
+	if err := editable.Save(); err != nil {
+		return err
+	}
+	isDefault := isDefaultApp(editApp, cfg)
+	if err := editable.FullPath.Rename(newPath); err != nil {
+		if restoreErr := fatomic.WriteFile(editable.GetDescriptorPath().String(), oldDescriptor, 0644); restoreErr != nil {
+			slog.Error("failed to restore app.yaml", slog.String("path", editable.FullPath.String()), slog.String("error", restoreErr.Error()))
+		}
+		return fmt.Errorf("failed to rename app path: %w", err)
+	}
+	// The rename must be on disk before default.app points to the new path.
+	fatomic.Sync()
+	editable.FullPath = newPath
+	editable.Name = editable.Descriptor.Name
+	// The folder is already renamed: the edit must complete, so the client gets the new ID.
+	if isDefault {
+		if err := SetDefaultApp(editApp, cfg); err != nil {
+			slog.Warn("failed to update default app after renaming", slog.String("path", newPath.String()), slog.String("error", err.Error()))
+		}
+	}
+	return nil
 }
 
 func findRenamePath(appPath *paths.Path, folderName string) (*paths.Path, error) {
